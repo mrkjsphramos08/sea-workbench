@@ -148,21 +148,26 @@ export function DilutionRecordsTab({
           }
         />
 
-        <div className="overflow-x-auto">
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label="Dilution records table"
+          className="overflow-x-auto"
+        >
           <table className="w-full text-[12px] border-collapse">
             <thead className="bg-[#F8F9FA] border-b border-[#E5E7EB]">
-              <tr className="text-left text-[10.5px] uppercase tracking-[0.04em] text-[#6B7280]">
-                <th className="px-3 py-2 min-w-[140px]">Linked Sample</th>
-                <th className="px-2 py-2">Stage</th>
-                <th className="px-2 py-2 text-right w-24">Factor (×)</th>
-                <th className="px-2 py-2 text-right w-24">Source (mL)</th>
-                <th className="px-2 py-2 text-right w-24">Final (mL)</th>
-                <th className="px-2 py-2 text-right w-20">Ratio</th>
-                <th className="px-2 py-2 min-w-[165px]">Instrument Output Basis</th>
-                <th className="px-2 py-2 min-w-[125px]">Prep Ref</th>
-                <th className="px-2 py-2">Verification</th>
-                <th className="px-2 py-2 min-w-[170px]">Notes</th>
-                <th className="px-2 py-2 w-8" />
+              <tr className="text-left text-[11px] font-semibold tracking-[0.01em] text-[#4B5563]">
+                <th scope="col" className="px-3 py-2 min-w-[155px]">Linked Sample</th>
+                <th scope="col" className="px-2 py-2 min-w-[90px]">Stage</th>
+                <th scope="col" className="px-2 py-2 text-right w-24">Factor (×)</th>
+                <th scope="col" className="px-2 py-2 text-right w-24">Source (mL)</th>
+                <th scope="col" className="px-2 py-2 text-right w-24">Final (mL)</th>
+                <th scope="col" className="px-2 py-2 text-right w-20">Ratio</th>
+                <th scope="col" className="px-2 py-2 min-w-[175px]">Instrument Output Basis</th>
+                <th scope="col" className="px-2 py-2 min-w-[125px]">Prep Ref</th>
+                <th scope="col" className="px-2 py-2 min-w-[115px]">Verification</th>
+                <th scope="col" className="px-2 py-2 min-w-[170px]">Notes</th>
+                <th scope="col" className="px-2 py-2 w-8"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F3F4F6]">
@@ -192,6 +197,7 @@ export function DilutionRecordsTab({
                     >
                       <td className="px-2 py-1.5">
                         <select
+                          aria-label={`Linked sample for ${rec.sampleId}`}
                           value={rec.sampleMeasurementId ?? ''}
                           onChange={(e) => {
                             const sample = session.sampleMeasurements.find(
@@ -202,7 +208,7 @@ export function DilutionRecordsTab({
                               sampleId: sample ? sample.sampleId : rec.sampleId,
                             });
                           }}
-                          className="h-7 px-1.5 text-[11.5px] font-mono bg-[#F3F4F6] border border-[#E5E7EB] rounded-[4px] w-full"
+                          className="h-7 px-1.5 text-[11.5px] font-mono bg-[#F3F4F6] border border-[#E5E7EB] rounded-[4px] w-full min-w-[145px]"
                         >
                           <option value="">— Unlinked ({rec.sampleId}) —</option>
                           {session.sampleMeasurements.map((s) => (
@@ -214,13 +220,14 @@ export function DilutionRecordsTab({
                       </td>
                       <td className="px-2 py-1.5">
                         <select
+                          aria-label={`Dilution stage for ${rec.sampleId}`}
                           value={rec.stage}
                           onChange={(e) =>
                             onUpdateDilutionRecord(rec.id, {
                               stage: e.target.value as DilutionRecord['stage'],
                             })
                           }
-                          className="h-7 px-1.5 text-[11.5px] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[4px]"
+                          className="h-7 px-1.5 text-[11.5px] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[4px] min-w-[80px]"
                         >
                           <option value="Initial">Initial</option>
                           <option value="Final">Final</option>
@@ -231,6 +238,7 @@ export function DilutionRecordsTab({
                         <NumericInput
                           compact
                           min={0}
+                          ariaLabel={`Dilution factor for ${rec.sampleId}`}
                           value={rec.dilutionFactor}
                           onChange={(v) =>
                             onUpdateDilutionRecord(rec.id, { dilutionFactor: v })
@@ -241,6 +249,7 @@ export function DilutionRecordsTab({
                         <NumericInput
                           compact
                           min={0}
+                          ariaLabel={`Source volume in mL for ${rec.sampleId}`}
                           value={rec.sourceVolumeMl}
                           onChange={(v) =>
                             onUpdateDilutionRecord(rec.id, { sourceVolumeMl: v })
@@ -251,6 +260,7 @@ export function DilutionRecordsTab({
                         <NumericInput
                           compact
                           min={0}
+                          ariaLabel={`Final volume in mL for ${rec.sampleId}`}
                           value={rec.finalVolumeMl}
                           onChange={(v) =>
                             onUpdateDilutionRecord(rec.id, { finalVolumeMl: v })
@@ -262,6 +272,7 @@ export function DilutionRecordsTab({
                       </td>
                       <td className="px-2 py-1.5">
                         <select
+                          aria-label={`Instrument output basis for ${rec.sampleId}`}
                           value={rec.reportedValueBasis}
                           onChange={(e) =>
                             onUpdateDilutionRecord(rec.id, {
@@ -269,7 +280,7 @@ export function DilutionRecordsTab({
                                 .value as ReportedValueBasis,
                             })
                           }
-                          className="h-7 px-1.5 text-[11px] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[4px] w-full"
+                          className="h-7 px-1.5 text-[11px] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[4px] w-full min-w-[165px]"
                         >
                           <option value="as_measured_diluted">
                             As-Measured (Diluted)
@@ -283,6 +294,7 @@ export function DilutionRecordsTab({
                       <td className="px-2 py-1.5">
                         <input
                           type="text"
+                          aria-label={`Preparation reference for ${rec.sampleId}`}
                           value={rec.preparationReference}
                           placeholder="Prep log ref..."
                           onChange={(e) =>
@@ -304,7 +316,7 @@ export function DilutionRecordsTab({
                                   .value as VerificationStatus,
                               })
                             }
-                            className="h-7 px-1 text-[11px] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[4px]"
+                            className="h-7 px-1.5 text-[11px] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[4px] min-w-[105px]"
                           >
                             <option value="unverified">Unverified</option>
                             <option value="internal_check">Internal Check</option>
@@ -315,6 +327,7 @@ export function DilutionRecordsTab({
                       <td className="px-2 py-1.5">
                         <input
                           type="text"
+                          aria-label={`Dilution notes for ${rec.sampleId}`}
                           value={rec.notes}
                           placeholder="Notes..."
                           onChange={(e) =>

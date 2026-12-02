@@ -6,7 +6,10 @@ import {
   BookmarkPlus,
   Download,
   FileJson,
+  GitCompare,
+  SlidersHorizontal,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   AnalyticalComparisonConfig,
@@ -45,7 +48,6 @@ import {
   FieldLabel,
   NumericInput,
   Panel,
-  PanelHeader,
   ProvenanceIndicator,
   inputBaseClass,
 } from '../../components/ui/Primitives';
@@ -86,6 +88,9 @@ export function AnalyticalFiguresComparisonTab({
   onDeleteFigurePreset,
   onUpdateComparison,
 }: AnalyticalFiguresComparisonTabProps) {
+  const [showCustomize, setShowCustomize] = useState(false);
+  const [showComparePanel, setShowComparePanel] = useState(false);
+  const [showExportsPanel, setShowExportsPanel] = useState(false);
   const [presetName, setPresetName] = useState('');
 
   const selectedComparisonSessions = useMemo(() => {
@@ -126,7 +131,10 @@ export function AnalyticalFiguresComparisonTab({
   };
 
   const handlePlotTypeChange = (nextType: AnalyticalFigurePlotType) => {
-    const defaults = createDefaultAnalyticalFigureConfig(nextType, session.figureConfig.title);
+    const defaults = createDefaultAnalyticalFigureConfig(
+      nextType,
+      session.figureConfig.title
+    );
     onUpdateFigureConfig({
       plotType: nextType,
       xAxisTitle: defaults.xAxisTitle,
@@ -150,304 +158,113 @@ export function AnalyticalFiguresComparisonTab({
   };
 
   const cfg = session.figureConfig;
+  const isCompareExpanded =
+    showComparePanel || cfg.plotType === 'multi_session_comparison';
 
   return (
-    <div className="space-y-4">
-      {/* Analytical Figure Studio */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <Panel className="lg:col-span-5">
-          <PanelHeader
-            title="Analytical Figure Studio"
-            subtitle="Publication-grade plot customization with standalone SVG & high-DPI PNG export."
-          />
-          <div className="p-4 space-y-3">
-            <div>
-              <FieldLabel>Plot Type</FieldLabel>
-              <select
-                value={cfg.plotType}
-                onChange={(e) =>
-                  handlePlotTypeChange(e.target.value as AnalyticalFigurePlotType)
-                }
-                className={inputBaseClass}
-              >
-                {PLOT_TYPES.map((p) => (
-                  <option key={p.value} value={p.value}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+    <div className="space-y-3">
+      {/* Compact Figure-First Top Toolbar */}
+      <div className="bg-white border border-[#E5E7EB] rounded-[6px] px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+          <select
+            id="ana-fig-plot-type"
+            aria-label="Analytical plot type"
+            value={cfg.plotType}
+            onChange={(e) =>
+              handlePlotTypeChange(e.target.value as AnalyticalFigurePlotType)
+            }
+            className="h-7 px-2 text-[12px] font-medium bg-[#F8F9FA] border border-[#E5E7EB] rounded-[5px] text-[#111827] max-w-[270px]"
+          >
+            {PLOT_TYPES.map((p) => (
+              <option key={p.value} value={p.value}>
+                {p.label}
+              </option>
+            ))}
+          </select>
 
-            <div>
-              <FieldLabel>Figure Title</FieldLabel>
-              <input
-                type="text"
-                value={cfg.title}
-                onChange={(e) => onUpdateFigureConfig({ title: e.target.value })}
-                className={inputBaseClass}
-              />
-            </div>
+          <label className="inline-flex items-center gap-1.5 h-7 px-2 text-[11.5px] text-[#374151] bg-[#F8F9FA] border border-[#E5E7EB] rounded-[5px] cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={cfg.grayscaleMode}
+              onChange={(e) =>
+                onUpdateFigureConfig({ grayscaleMode: e.target.checked })
+              }
+              className="accent-[#0F52BA]"
+            />
+            <span>Grayscale</span>
+          </label>
+        </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <FieldLabel>X-Axis Title</FieldLabel>
-                <input
-                  type="text"
-                  value={cfg.xAxisTitle}
-                  onChange={(e) =>
-                    onUpdateFigureConfig({ xAxisTitle: e.target.value })
-                  }
-                  className={inputBaseClass}
-                />
-              </div>
-              <div>
-                <FieldLabel>X Unit</FieldLabel>
-                <input
-                  type="text"
-                  value={cfg.xAxisUnit}
-                  onChange={(e) =>
-                    onUpdateFigureConfig({ xAxisUnit: e.target.value })
-                  }
-                  className={`${inputBaseClass} font-mono`}
-                />
-              </div>
-              <div>
-                <FieldLabel>Y-Axis Title</FieldLabel>
-                <input
-                  type="text"
-                  value={cfg.yAxisTitle}
-                  onChange={(e) =>
-                    onUpdateFigureConfig({ yAxisTitle: e.target.value })
-                  }
-                  className={inputBaseClass}
-                />
-              </div>
-              <div>
-                <FieldLabel>Y Unit</FieldLabel>
-                <input
-                  type="text"
-                  value={cfg.yAxisUnit}
-                  onChange={(e) =>
-                    onUpdateFigureConfig({ yAxisUnit: e.target.value })
-                  }
-                  className={`${inputBaseClass} font-mono`}
-                />
-              </div>
-            </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {session.savedFigures.length > 0 && (
+            <select
+              aria-label="Load saved analytical figure preset"
+              value=""
+              onChange={(e) => {
+                if (e.target.value) onLoadFigurePreset(e.target.value);
+              }}
+              className="h-7 px-2 text-[11.5px] bg-[#F8F9FA] border border-[#E5E7EB] rounded-[5px] text-[#374151] max-w-[160px]"
+            >
+              <option value="">Presets ({session.savedFigures.length})</option>
+              {session.savedFigures.map((fig) => (
+                <option key={fig.id} value={fig.id}>
+                  {fig.name}
+                </option>
+              ))}
+            </select>
+          )}
 
-            <div className="grid grid-cols-4 gap-2">
-              <div>
-                <FieldLabel>X Min</FieldLabel>
-                <NumericInput
-                  value={cfg.xMin}
-                  onChange={(v) => onUpdateFigureConfig({ xMin: v })}
-                  placeholder="Auto"
-                />
-              </div>
-              <div>
-                <FieldLabel>X Max</FieldLabel>
-                <NumericInput
-                  value={cfg.xMax}
-                  onChange={(v) => onUpdateFigureConfig({ xMax: v })}
-                  placeholder="Auto"
-                />
-              </div>
-              <div>
-                <FieldLabel>Y Min</FieldLabel>
-                <NumericInput
-                  value={cfg.yMin}
-                  onChange={(v) => onUpdateFigureConfig({ yMin: v })}
-                  placeholder="Auto"
-                />
-              </div>
-              <div>
-                <FieldLabel>Y Max</FieldLabel>
-                <NumericInput
-                  value={cfg.yMax}
-                  onChange={(v) => onUpdateFigureConfig({ yMax: v })}
-                  placeholder="Auto"
-                />
-              </div>
-            </div>
+          <button
+            type="button"
+            aria-expanded={isCompareExpanded}
+            onClick={() => setShowComparePanel((v) => !v)}
+            className={`inline-flex items-center gap-1.5 h-7 px-2.5 text-[11.5px] font-medium rounded-[5px] border cursor-pointer transition-colors ${
+              isCompareExpanded
+                ? 'bg-[#EFF6FF] border-[#BFDBFE] text-[#0F52BA]'
+                : 'bg-white border-[#E5E7EB] text-[#374151] hover:bg-[#F8F9FA]'
+            }`}
+          >
+            <GitCompare className="w-3.5 h-3.5" strokeWidth={1.75} />
+            <span>Compare ({comparison.entries.length})</span>
+          </button>
 
-            <div className="grid grid-cols-3 gap-2">
-              <div>
-                <FieldLabel>Tick Density</FieldLabel>
-                <select
-                  value={cfg.tickDensity}
-                  onChange={(e) =>
-                    onUpdateFigureConfig({
-                      tickDensity: e.target.value as TickDensity,
-                    })
-                  }
-                  className={inputBaseClass}
-                >
-                  <option value="compact">Compact</option>
-                  <option value="standard">Standard</option>
-                  <option value="dense">Dense</option>
-                </select>
-              </div>
-              <div>
-                <FieldLabel>Line Style</FieldLabel>
-                <select
-                  value={cfg.lineStyle}
-                  onChange={(e) =>
-                    onUpdateFigureConfig({
-                      lineStyle: e.target.value as LineStyle,
-                    })
-                  }
-                  className={inputBaseClass}
-                >
-                  <option value="solid">Solid</option>
-                  <option value="dashed">Dashed</option>
-                  <option value="dotted">Dotted</option>
-                </select>
-              </div>
-              <div>
-                <FieldLabel>Legend</FieldLabel>
-                <select
-                  value={cfg.legendPosition}
-                  onChange={(e) =>
-                    onUpdateFigureConfig({
-                      legendPosition: e.target.value as LegendPosition,
-                    })
-                  }
-                  className={inputBaseClass}
-                >
-                  <option value="top">Top</option>
-                  <option value="bottom">Bottom</option>
-                  <option value="none">Hidden</option>
-                </select>
-              </div>
-            </div>
+          <button
+            type="button"
+            aria-expanded={showExportsPanel}
+            onClick={() => setShowExportsPanel((v) => !v)}
+            className={`inline-flex items-center gap-1.5 h-7 px-2.5 text-[11.5px] font-medium rounded-[5px] border cursor-pointer transition-colors ${
+              showExportsPanel
+                ? 'bg-[#EFF6FF] border-[#BFDBFE] text-[#0F52BA]'
+                : 'bg-white border-[#E5E7EB] text-[#374151] hover:bg-[#F8F9FA]'
+            }`}
+          >
+            <Download className="w-3.5 h-3.5" strokeWidth={1.75} />
+            <span>Data Exports</span>
+          </button>
 
-            <div className="grid grid-cols-3 gap-2">
-              <div>
-                <FieldLabel>Export Scale</FieldLabel>
-                <select
-                  value={cfg.exportScale}
-                  onChange={(e) =>
-                    onUpdateFigureConfig({
-                      exportScale: Number(e.target.value) as 1 | 2 | 3,
-                    })
-                  }
-                  className={inputBaseClass}
-                >
-                  <option value={1}>1× (Screen)</option>
-                  <option value={2}>2× (High DPI)</option>
-                  <option value={3}>3× (Print)</option>
-                </select>
-              </div>
-              <div>
-                <FieldLabel>Accent Color</FieldLabel>
-                <input
-                  type="color"
-                  value={cfg.primaryColor}
-                  onChange={(e) =>
-                    onUpdateFigureConfig({ primaryColor: e.target.value })
-                  }
-                  className="w-full h-8 p-1 bg-[#F3F4F6] border border-[#E5E7EB] rounded-[6px]"
-                />
-              </div>
-              <div className="flex flex-col justify-end gap-1 pb-0.5 text-[12px]">
-                <label className="flex items-center gap-1.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={cfg.showGridlines}
-                    onChange={(e) =>
-                      onUpdateFigureConfig({ showGridlines: e.target.checked })
-                    }
-                  />
-                  Gridlines
-                </label>
-                <label className="flex items-center gap-1.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={cfg.grayscaleMode}
-                    onChange={(e) =>
-                      onUpdateFigureConfig({ grayscaleMode: e.target.checked })
-                    }
-                  />
-                  Grayscale
-                </label>
-              </div>
-            </div>
+          <button
+            type="button"
+            aria-expanded={showCustomize}
+            onClick={() => setShowCustomize((v) => !v)}
+            className={`inline-flex items-center gap-1.5 h-7 px-2.5 text-[11.5px] font-medium rounded-[5px] border cursor-pointer transition-colors ${
+              showCustomize
+                ? 'bg-[#EFF6FF] border-[#BFDBFE] text-[#0F52BA]'
+                : 'bg-white border-[#E5E7EB] text-[#374151] hover:bg-[#F8F9FA]'
+            }`}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" strokeWidth={1.75} />
+            <span>Customize</span>
+          </button>
+        </div>
+      </div>
 
-            {/* Saved Presets */}
-            <div className="pt-3 border-t border-[#E5E7EB] space-y-2">
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  value={presetName}
-                  onChange={(e) => setPresetName(e.target.value)}
-                  placeholder="Preset name for A4 report..."
-                  className={`${inputBaseClass} flex-1`}
-                />
-                <Button
-                  size="sm"
-                  variant="primary"
-                  onClick={() => {
-                    onSaveFigurePreset(presetName);
-                    setPresetName('');
-                  }}
-                >
-                  <BookmarkPlus className="w-3.5 h-3.5" />
-                  Save
-                </Button>
-              </div>
-              {session.savedFigures.length > 0 && (
-                <div className="space-y-1">
-                  {session.savedFigures.map((fig) => {
-                    const repro = evaluateFigureReproducibility(
-                      experiment,
-                      'analytical',
-                      fig,
-                      session.id
-                    );
-                    return (
-                      <div
-                        key={fig.id}
-                        className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-[#F8F9FA] border border-[#E5E7EB] rounded-[6px] text-[12px]"
-                      >
-                        <div className="min-w-0 flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => onLoadFigurePreset(fig.id)}
-                            className="text-left font-medium text-[#111827] hover:text-[#0F52BA] truncate cursor-pointer"
-                          >
-                            {fig.name}
-                          </button>
-                          <span
-                            title={repro.message}
-                            className={`px-1 py-0.25 border text-[9.5px] font-mono shrink-0 ${
-                              repro.status === 'saved_current'
-                                ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#065F46]'
-                                : repro.status === 'legacy_untracked'
-                                  ? 'bg-[#F3F4F6] border-[#E5E7EB] text-[#4B5563]'
-                                  : 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]'
-                            }`}
-                          >
-                            {repro.label}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          aria-label={`Delete preset ${fig.name}`}
-                          onClick={() => onDeleteFigurePreset(fig.id)}
-                          className="p-1 text-[#6B7280] hover:text-[#991B1B] cursor-pointer shrink-0"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
-        </Panel>
-
-        <div className="lg:col-span-7 space-y-4">
+      {/* Main Figure Canvas + Collapsible Right Customize Drawer */}
+      <div
+        className={`grid grid-cols-1 gap-3 items-start ${
+          showCustomize ? 'lg:grid-cols-12' : ''
+        }`}
+      >
+        <div className={showCustomize ? 'lg:col-span-8' : ''}>
           <AnalyticalFigureCanvas
             session={session}
             calibrationDataset={activeCalDataset}
@@ -458,17 +275,322 @@ export function AnalyticalFiguresComparisonTab({
             filePrefix={`${experiment.experimentId}-${session.sessionId}`}
           />
         </div>
+
+        {showCustomize && (
+          <Panel className="lg:col-span-4">
+            <div className="px-3 py-2 border-b border-[#E5E7EB] flex items-center justify-between">
+              <span className="text-[12px] font-semibold text-[#111827]">
+                Figure Settings &amp; Presets
+              </span>
+              <button
+                type="button"
+                aria-label="Close analytical figure settings"
+                onClick={() => setShowCustomize(false)}
+                className="p-1 text-[#6B7280] hover:text-[#111827] cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" strokeWidth={1.75} />
+              </button>
+            </div>
+            <div className="p-3 space-y-3 text-[12px] max-h-[540px] overflow-y-auto">
+              <div>
+                <FieldLabel htmlFor="ana-fig-title">Figure Title</FieldLabel>
+                <input
+                  id="ana-fig-title"
+                  type="text"
+                  value={cfg.title}
+                  onChange={(e) => onUpdateFigureConfig({ title: e.target.value })}
+                  className={inputBaseClass}
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div className="min-w-0">
+                  <FieldLabel htmlFor="ana-fig-x-title">X-Axis Title</FieldLabel>
+                  <input
+                    id="ana-fig-x-title"
+                    type="text"
+                    value={cfg.xAxisTitle}
+                    onChange={(e) =>
+                      onUpdateFigureConfig({ xAxisTitle: e.target.value })
+                    }
+                    className={inputBaseClass}
+                  />
+                </div>
+                <div className="min-w-0">
+                  <FieldLabel htmlFor="ana-fig-x-unit">X Unit</FieldLabel>
+                  <input
+                    id="ana-fig-x-unit"
+                    type="text"
+                    value={cfg.xAxisUnit}
+                    onChange={(e) =>
+                      onUpdateFigureConfig({ xAxisUnit: e.target.value })
+                    }
+                    className={`${inputBaseClass} font-mono`}
+                  />
+                </div>
+                <div className="min-w-0">
+                  <FieldLabel htmlFor="ana-fig-y-title">Y-Axis Title</FieldLabel>
+                  <input
+                    id="ana-fig-y-title"
+                    type="text"
+                    value={cfg.yAxisTitle}
+                    onChange={(e) =>
+                      onUpdateFigureConfig({ yAxisTitle: e.target.value })
+                    }
+                    className={inputBaseClass}
+                  />
+                </div>
+                <div className="min-w-0">
+                  <FieldLabel htmlFor="ana-fig-y-unit">Y Unit</FieldLabel>
+                  <input
+                    id="ana-fig-y-unit"
+                    type="text"
+                    value={cfg.yAxisUnit}
+                    onChange={(e) =>
+                      onUpdateFigureConfig({ yAxisUnit: e.target.value })
+                    }
+                    className={`${inputBaseClass} font-mono`}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#E5E7EB]">
+                <div className="min-w-0">
+                  <FieldLabel htmlFor="ana-fig-xmin">X Min</FieldLabel>
+                  <NumericInput
+                    id="ana-fig-xmin"
+                    value={cfg.xMin}
+                    onChange={(v) => onUpdateFigureConfig({ xMin: v })}
+                    placeholder="Auto"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <FieldLabel htmlFor="ana-fig-xmax">X Max</FieldLabel>
+                  <NumericInput
+                    id="ana-fig-xmax"
+                    value={cfg.xMax}
+                    onChange={(v) => onUpdateFigureConfig({ xMax: v })}
+                    placeholder="Auto"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <FieldLabel htmlFor="ana-fig-ymin">Y Min</FieldLabel>
+                  <NumericInput
+                    id="ana-fig-ymin"
+                    value={cfg.yMin}
+                    onChange={(v) => onUpdateFigureConfig({ yMin: v })}
+                    placeholder="Auto"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <FieldLabel htmlFor="ana-fig-ymax">Y Max</FieldLabel>
+                  <NumericInput
+                    id="ana-fig-ymax"
+                    value={cfg.yMax}
+                    onChange={(v) => onUpdateFigureConfig({ yMax: v })}
+                    placeholder="Auto"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <div className="min-w-0">
+                  <FieldLabel htmlFor="ana-fig-ticks">Ticks</FieldLabel>
+                  <select
+                    id="ana-fig-ticks"
+                    value={cfg.tickDensity}
+                    onChange={(e) =>
+                      onUpdateFigureConfig({
+                        tickDensity: e.target.value as TickDensity,
+                      })
+                    }
+                    className={inputBaseClass}
+                  >
+                    <option value="compact">Compact</option>
+                    <option value="standard">Standard</option>
+                    <option value="dense">Dense</option>
+                  </select>
+                </div>
+                <div className="min-w-0">
+                  <FieldLabel htmlFor="ana-fig-line-style">Line</FieldLabel>
+                  <select
+                    id="ana-fig-line-style"
+                    value={cfg.lineStyle}
+                    onChange={(e) =>
+                      onUpdateFigureConfig({
+                        lineStyle: e.target.value as LineStyle,
+                      })
+                    }
+                    className={inputBaseClass}
+                  >
+                    <option value="solid">Solid</option>
+                    <option value="dashed">Dashed</option>
+                    <option value="dotted">Dotted</option>
+                  </select>
+                </div>
+                <div className="min-w-0">
+                  <FieldLabel htmlFor="ana-fig-legend">Legend</FieldLabel>
+                  <select
+                    id="ana-fig-legend"
+                    value={cfg.legendPosition}
+                    onChange={(e) =>
+                      onUpdateFigureConfig({
+                        legendPosition: e.target.value as LegendPosition,
+                      })
+                    }
+                    className={inputBaseClass}
+                  >
+                    <option value="top">Top</option>
+                    <option value="bottom">Bottom</option>
+                    <option value="none">Hidden</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 items-end">
+                <div className="min-w-0">
+                  <FieldLabel htmlFor="ana-fig-scale">Export Scale</FieldLabel>
+                  <select
+                    id="ana-fig-scale"
+                    value={cfg.exportScale}
+                    onChange={(e) =>
+                      onUpdateFigureConfig({
+                        exportScale: Number(e.target.value) as 1 | 2 | 3,
+                      })
+                    }
+                    className={inputBaseClass}
+                  >
+                    <option value={1}>1× (Screen)</option>
+                    <option value={2}>2× (High DPI)</option>
+                    <option value={3}>3× (Print)</option>
+                  </select>
+                </div>
+                <div className="min-w-0">
+                  <FieldLabel htmlFor="ana-fig-color">Accent Color</FieldLabel>
+                  <div className="flex items-center gap-2 h-8 px-1.5 bg-[#F3F4F6] border border-[#E5E7EB] rounded-[6px]">
+                    <input
+                      id="ana-fig-color"
+                      type="color"
+                      value={cfg.primaryColor}
+                      onChange={(e) =>
+                        onUpdateFigureConfig({ primaryColor: e.target.value })
+                      }
+                      className="w-6 h-5 p-0 bg-transparent border-0 cursor-pointer shrink-0"
+                    />
+                    <span className="font-mono text-[11px] text-[#374151] uppercase truncate">
+                      {cfg.primaryColor}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-4 text-[11.5px] text-[#374151]">
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={cfg.showGridlines}
+                    onChange={(e) =>
+                      onUpdateFigureConfig({ showGridlines: e.target.checked })
+                    }
+                    className="accent-[#0F52BA]"
+                  />
+                  Gridlines
+                </label>
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={cfg.grayscaleMode}
+                    onChange={(e) =>
+                      onUpdateFigureConfig({ grayscaleMode: e.target.checked })
+                    }
+                    className="accent-[#0F52BA]"
+                  />
+                  Grayscale
+                </label>
+              </div>
+
+              {/* Saved Presets */}
+              <div className="pt-2 border-t border-[#E5E7EB] space-y-2">
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    aria-label="Analytical figure preset name"
+                    value={presetName}
+                    onChange={(e) => setPresetName(e.target.value)}
+                    placeholder="Preset name for A4 report..."
+                    className={`${inputBaseClass} flex-1`}
+                  />
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    onClick={() => {
+                      onSaveFigurePreset(presetName);
+                      setPresetName('');
+                    }}
+                  >
+                    <BookmarkPlus className="w-3.5 h-3.5" />
+                    Save
+                  </Button>
+                </div>
+                {session.savedFigures.length > 0 && (
+                  <div className="space-y-1">
+                    {session.savedFigures.map((fig) => {
+                      const repro = evaluateFigureReproducibility(
+                        experiment,
+                        'analytical',
+                        fig,
+                        session.id
+                      );
+                      return (
+                        <div
+                          key={fig.id}
+                          className="flex items-center justify-between gap-2 px-2 py-1 bg-[#F8F9FA] border border-[#E5E7EB] rounded-[5px] text-[11.5px]"
+                        >
+                          <div className="min-w-0 flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => onLoadFigurePreset(fig.id)}
+                              className="text-left font-medium text-[#111827] hover:text-[#0F52BA] truncate cursor-pointer"
+                            >
+                              {fig.name}
+                            </button>
+                            <span
+                              title={repro.message}
+                              className={`px-1 border text-[9.5px] font-mono shrink-0 ${
+                                repro.status === 'saved_current'
+                                  ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#065F46]'
+                                  : repro.status === 'legacy_untracked'
+                                    ? 'bg-[#F3F4F6] border-[#E5E7EB] text-[#4B5563]'
+                                    : 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]'
+                              }`}
+                            >
+                              {repro.label}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            aria-label={`Delete preset ${fig.name}`}
+                            onClick={() => onDeleteFigurePreset(fig.id)}
+                            className="p-0.5 text-[#6B7280] hover:text-[#991B1B] cursor-pointer shrink-0"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          </Panel>
+        )}
       </div>
 
-      {/* Comparative Analytical Analysis */}
-      <Panel>
-        <PanelHeader
-          title="Comparative Analytical Analysis Across Sessions"
-          subtitle="Descriptive comparison of concentration distributions, calibration slopes/R², residuals, and open quality flags. Never ranks instruments or claims method equivalence."
-        />
-        <div className="p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
+      {/* Collapsible Multi-Session Comparison Table */}
+      {isCompareExpanded && (
+        <Panel>
+          <div className="px-3 py-2 border-b border-[#E5E7EB] flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-[11px] uppercase font-semibold text-[#6B7280]">
                 Sessions:
               </span>
@@ -479,7 +601,7 @@ export function AnalyticalFiguresComparisonTab({
                 return (
                   <label
                     key={s.id}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border text-[12px] cursor-pointer ${
+                    className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[5px] border text-[11.5px] cursor-pointer ${
                       checked
                         ? 'border-[#0F52BA] bg-[#EFF6FF]/40 text-[#111827] font-medium'
                         : 'border-[#E5E7EB] bg-white text-[#4B5563]'
@@ -489,284 +611,310 @@ export function AnalyticalFiguresComparisonTab({
                       type="checkbox"
                       checked={checked}
                       onChange={() => toggleSessionInComparison(s.id)}
+                      className="accent-[#0F52BA]"
                     />
                     <span className="font-mono">{s.sessionId}</span> ({s.technique})
                   </label>
                 );
               })}
             </div>
-            <div className="flex items-center gap-2">
-              <label className="text-[11.5px] text-[#6B7280]">Analyte Filter:</label>
+            <div className="flex items-center gap-1.5">
+              <label
+                htmlFor="ana-cmp-analyte-filter"
+                className="text-[11.5px] text-[#6B7280]"
+              >
+                Analyte:
+              </label>
               <input
+                id="ana-cmp-analyte-filter"
                 type="text"
                 value={experiment.analyticalComparison?.compareAnalyteSymbol ?? ''}
                 onChange={(e) =>
                   onUpdateComparison({ compareAnalyteSymbol: e.target.value })
                 }
                 placeholder="e.g. Pt"
-                className="h-7 px-2 text-[12px] font-mono bg-[#F3F4F6] border border-[#E5E7EB] rounded-[6px] w-24"
+                className="h-7 px-2 text-[11.5px] font-mono bg-[#F3F4F6] border border-[#E5E7EB] rounded-[5px] w-20 placeholder:text-[#6B7280]"
               />
             </div>
           </div>
 
-          {comparison.warnings.length > 0 && (
-            <div className="space-y-1.5">
-              {comparison.warnings.map((w, idx) => (
-                <div
-                  key={idx}
-                  className="px-3 py-2 bg-[#FFFBEB] border border-[#FDE68A] rounded-[6px] text-[12px] text-[#92400E] flex items-start gap-2"
-                >
-                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{w}</span>
-                </div>
-              ))}
-            </div>
-          )}
-
-          <div className="overflow-x-auto border border-[#E5E7EB] rounded-[6px]">
-            <table className="w-full text-[12px] border-collapse">
-              <thead className="bg-[#F8F9FA] border-b border-[#E5E7EB]">
-                <tr className="text-left text-[10.5px] uppercase text-[#6B7280]">
-                  <th className="px-3 py-2">Session</th>
-                  <th className="px-3 py-2">Technique & Line</th>
-                  <th className="px-3 py-2 text-right">n (Inc / Total)</th>
-                  <th className="px-3 py-2 text-right">Mean ± SD</th>
-                  <th className="px-3 py-2 text-right">Cal. R²</th>
-                  <th className="px-3 py-2 text-right">Max |Residual|</th>
-                  <th className="px-3 py-2 text-right">Open Issues</th>
-                  <th className="px-3 py-2">Provenance</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#F3F4F6]">
-                {comparison.entries.map((entry) => (
-                  <tr key={entry.sessionId}>
-                    <td className="px-3 py-2">
-                      <div className="font-mono font-semibold text-[#111827]">
-                        {entry.sessionCode}
-                      </div>
-                      <div className="text-[11px] text-[#6B7280]">
-                        {entry.instrumentLabel}
-                      </div>
-                    </td>
-                    <td className="px-3 py-2">
-                      {entry.technique} ·{' '}
-                      <span className="font-mono">
-                        {entry.analyteSymbol}
-                        {entry.wavelengthNm ? ` ${entry.wavelengthNm} nm` : ''}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2 font-mono text-right tabular-nums">
-                      {entry.includedSampleCount} / {entry.sampleCount}
-                    </td>
-                    <td className="px-3 py-2 font-mono text-right tabular-nums">
-                      {entry.concentrationStats.value.mean !== null
-                        ? `${entry.concentrationStats.value.mean.toFixed(2)} ± ${
-                            entry.concentrationStats.value.sampleStdDev !== null
-                              ? entry.concentrationStats.value.sampleStdDev.toFixed(2)
-                              : '—'
-                          } ${entry.concUnit}`
-                        : '—'}
-                    </td>
-                    <td className="px-3 py-2 font-mono text-right tabular-nums">
-                      {entry.calibrationR2 !== null
-                        ? entry.calibrationR2.toFixed(6)
-                        : '—'}
-                    </td>
-                    <td className="px-3 py-2 font-mono text-right tabular-nums">
-                      {entry.calibrationResidualMaxAbs !== null
-                        ? entry.calibrationResidualMaxAbs.toFixed(2)
-                        : '—'}
-                    </td>
-                    <td className="px-3 py-2 font-mono text-right tabular-nums">
-                      {entry.openQualityIssues}
-                    </td>
-                    <td className="px-3 py-2">
-                      <ProvenanceIndicator provenance={entry.provenance} />
-                    </td>
-                  </tr>
+          <div className="p-3 space-y-2.5">
+            {comparison.warnings.length > 0 && (
+              <div className="space-y-1">
+                {comparison.warnings.map((w, idx) => (
+                  <div
+                    key={idx}
+                    className="px-2.5 py-1.5 bg-[#FFFBEB] border border-[#FDE68A] rounded-[5px] text-[11.5px] text-[#92400E] flex items-start gap-2"
+                  >
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span>{w}</span>
+                  </div>
                 ))}
-              </tbody>
-            </table>
+              </div>
+            )}
+
+            <div
+              tabIndex={0}
+              role="region"
+              aria-label="Comparative analytical session summary table"
+              className="overflow-x-auto border border-[#E5E7EB] rounded-[6px]"
+            >
+              <table className="w-full text-[12px] border-collapse">
+                <thead className="bg-[#F8F9FA] border-b border-[#E5E7EB]">
+                  <tr className="text-left text-[11px] font-semibold tracking-[0.01em] text-[#4B5563]">
+                    <th scope="col" className="px-2.5 py-1.5">Session</th>
+                    <th scope="col" className="px-2.5 py-1.5">Technique</th>
+                    <th scope="col" className="px-2.5 py-1.5 text-right">n</th>
+                    <th scope="col" className="px-2.5 py-1.5 text-right">Mean ± SD</th>
+                    <th scope="col" className="px-2.5 py-1.5 text-right">Cal. R²</th>
+                    <th scope="col" className="px-2.5 py-1.5 text-right">Max |Res|</th>
+                    <th scope="col" className="px-2.5 py-1.5 text-right">Issues</th>
+                    <th scope="col" className="px-2.5 py-1.5">Provenance</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#F3F4F6]">
+                  {comparison.entries.map((entry) => (
+                    <tr key={entry.sessionId}>
+                      <td className="px-2.5 py-1.5">
+                        <span className="font-mono font-semibold text-[#111827]">
+                          {entry.sessionCode}
+                        </span>{' '}
+                        <span className="text-[11px] text-[#6B7280]">
+                          {entry.instrumentLabel}
+                        </span>
+                      </td>
+                      <td className="px-2.5 py-1.5">
+                        {entry.technique} ·{' '}
+                        <span className="font-mono">
+                          {entry.analyteSymbol}
+                          {entry.wavelengthNm ? ` ${entry.wavelengthNm} nm` : ''}
+                        </span>
+                      </td>
+                      <td className="px-2.5 py-1.5 font-mono text-right tabular-nums">
+                        {entry.includedSampleCount}/{entry.sampleCount}
+                      </td>
+                      <td className="px-2.5 py-1.5 font-mono text-right tabular-nums">
+                        {entry.concentrationStats.value.mean !== null
+                          ? `${entry.concentrationStats.value.mean.toFixed(2)} ± ${
+                              entry.concentrationStats.value.sampleStdDev !== null
+                                ? entry.concentrationStats.value.sampleStdDev.toFixed(2)
+                                : '—'
+                            } ${entry.concUnit}`
+                          : '—'}
+                      </td>
+                      <td className="px-2.5 py-1.5 font-mono text-right tabular-nums">
+                        {entry.calibrationR2 !== null
+                          ? entry.calibrationR2.toFixed(6)
+                          : '—'}
+                      </td>
+                      <td className="px-2.5 py-1.5 font-mono text-right tabular-nums">
+                        {entry.calibrationResidualMaxAbs !== null
+                          ? entry.calibrationResidualMaxAbs.toFixed(2)
+                          : '—'}
+                      </td>
+                      <td className="px-2.5 py-1.5 font-mono text-right tabular-nums">
+                        {entry.openQualityIssues}
+                      </td>
+                      <td className="px-2.5 py-1.5">
+                        <ProvenanceIndicator provenance={entry.provenance} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
-        </div>
-      </Panel>
+        </Panel>
+      )}
 
-      {/* Comprehensive Analytical Export Center */}
-      <Panel>
-        <PanelHeader
-          title="Traceable Analytical Data Exports"
-          subtitle="All exports preserve internal UUIDs, explicit units, provenance tags, exclusion reasons, scientific review status, and synthetic fixture flags."
-        />
-        <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-          <Button
-            variant="secondary"
-            className="justify-start"
-            onClick={() =>
-              triggerFileDownload(
-                exportAnalyticalSessionSamplesCsv(
-                  { experimentId: experiment.experimentId },
-                  session
-                ),
-                `${experiment.experimentId}-${session.sessionId}-samples.csv`,
-                'text/csv;charset=utf-8'
-              )
-            }
-          >
-            <Download className="w-3.5 h-3.5 text-[#0F52BA]" />
-            Raw Sample Measurements (CSV)
-          </Button>
-
-          <Button
-            variant="secondary"
-            className="justify-start"
-            disabled={!activeCalDataset}
-            onClick={() =>
-              activeCalDataset &&
-              triggerFileDownload(
-                exportCalibrationDatasetCsv(
-                  { experimentId: experiment.experimentId },
-                  session,
-                  activeCalDataset
-                ),
-                `${experiment.experimentId}-${activeCalDataset.calibrationId}-standards.csv`,
-                'text/csv;charset=utf-8'
-              )
-            }
-          >
-            <Download className="w-3.5 h-3.5 text-[#0F52BA]" />
-            Calibration Standards (CSV)
-          </Button>
-
-          <Button
-            variant="secondary"
-            className="justify-start"
-            disabled={!activeCalDataset || !calibrationAnalysis}
-            onClick={() =>
-              activeCalDataset &&
-              calibrationAnalysis &&
-              triggerFileDownload(
-                exportExploratoryRegressionSummaryCsv(
-                  experiment.experimentId,
-                  session,
-                  activeCalDataset,
-                  calibrationAnalysis
-                ),
-                `${experiment.experimentId}-${activeCalDataset.calibrationId}-regression.csv`,
-                'text/csv;charset=utf-8'
-              )
-            }
-          >
-            <Download className="w-3.5 h-3.5 text-[#0F52BA]" />
-            Exploratory Regression Summary (CSV)
-          </Button>
-
-          <Button
-            variant="secondary"
-            className="justify-start"
-            disabled={!activeCalDataset || !calibrationAnalysis}
-            onClick={() =>
-              activeCalDataset &&
-              calibrationAnalysis &&
-              triggerFileDownload(
-                exportRegressionResidualsCsv(
-                  experiment.experimentId,
-                  session,
-                  activeCalDataset,
-                  calibrationAnalysis
-                ),
-                `${experiment.experimentId}-${activeCalDataset.calibrationId}-residuals.csv`,
-                'text/csv;charset=utf-8'
-              )
-            }
-          >
-            <Download className="w-3.5 h-3.5 text-[#0F52BA]" />
-            Regression Residuals (CSV)
-          </Button>
-
-          <Button
-            variant="secondary"
-            className="justify-start"
-            onClick={() =>
-              triggerFileDownload(
-                exportAnalyticalReplicateStatsCsv(
-                  experiment.experimentId,
-                  session,
-                  replicateGroups
-                ),
-                `${experiment.experimentId}-${session.sessionId}-replicates.csv`,
-                'text/csv;charset=utf-8'
-              )
-            }
-          >
-            <Download className="w-3.5 h-3.5 text-[#0F52BA]" />
-            Replicate Statistics (CSV)
-          </Button>
-
-          <Button
-            variant="secondary"
-            className="justify-start"
-            onClick={() =>
-              triggerFileDownload(
-                exportDilutionRecordsCsv(experiment.experimentId, session),
-                `${experiment.experimentId}-${session.sessionId}-dilutions.csv`,
-                'text/csv;charset=utf-8'
-              )
-            }
-          >
-            <Download className="w-3.5 h-3.5 text-[#0F52BA]" />
-            Dilution Metadata Records (CSV)
-          </Button>
-
-          <Button
-            variant="secondary"
-            className="justify-start"
-            onClick={() =>
-              triggerFileDownload(
-                exportQualityReviewCsv(
-                  experiment.experimentId,
-                  session,
-                  qualityIssues
-                ),
-                `${experiment.experimentId}-${session.sessionId}-quality-review.csv`,
-                'text/csv;charset=utf-8'
-              )
-            }
-          >
-            <Download className="w-3.5 h-3.5 text-[#0F52BA]" />
-            Quality Review Findings (CSV)
-          </Button>
-
-          <Button
-            variant="secondary"
-            className="justify-start"
-            onClick={() =>
-              triggerFileDownload(
-                exportMeasurementLinkageCsv(experiment),
-                `${experiment.experimentId}-measurement-linkage.csv`,
-                'text/csv;charset=utf-8'
-              )
-            }
-          >
-            <Download className="w-3.5 h-3.5 text-[#0F52BA]" />
-            Survey–Analytical Linkage (CSV)
-          </Button>
-
-          <Button
-            variant="secondary"
-            className="justify-start"
-            onClick={() =>
-              triggerFileDownload(
-                serializeAnalyticalSessionJson(experiment, session),
-                `${experiment.experimentId}-${session.sessionId}.json`,
-                'application/json;charset=utf-8'
-              )
-            }
-          >
-            <FileJson className="w-3.5 h-3.5 text-[#0F52BA]" />
-            Full Analytical Session (JSON)
-          </Button>
-        </div>
-      </Panel>
+      {/* Collapsible Traceable Analytical Exports Drawer */}
+      {showExportsPanel && (
+        <Panel>
+          <div className="px-3 py-2 border-b border-[#E5E7EB] flex items-center justify-between">
+            <span className="text-[12px] font-semibold text-[#111827]">
+              Analytical Data Exports (CSV &amp; JSON)
+            </span>
+            <button
+              type="button"
+              aria-label="Close analytical exports"
+              onClick={() => setShowExportsPanel(false)}
+              className="p-0.5 text-[#6B7280] hover:text-[#111827] cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" strokeWidth={1.75} />
+            </button>
+          </div>
+          <div className="p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              className="justify-start"
+              onClick={() =>
+                triggerFileDownload(
+                  exportAnalyticalSessionSamplesCsv(
+                    { experimentId: experiment.experimentId },
+                    session
+                  ),
+                  `${experiment.experimentId}-${session.sessionId}-samples.csv`,
+                  'text/csv;charset=utf-8'
+                )
+              }
+            >
+              <Download className="w-3.5 h-3.5 text-[#0F52BA]" />
+              Sample Measurements (CSV)
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="justify-start"
+              disabled={!activeCalDataset}
+              onClick={() =>
+                activeCalDataset &&
+                triggerFileDownload(
+                  exportCalibrationDatasetCsv(
+                    { experimentId: experiment.experimentId },
+                    session,
+                    activeCalDataset
+                  ),
+                  `${experiment.experimentId}-${activeCalDataset.calibrationId}-standards.csv`,
+                  'text/csv;charset=utf-8'
+                )
+              }
+            >
+              <Download className="w-3.5 h-3.5 text-[#0F52BA]" />
+              Calibration Standards (CSV)
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="justify-start"
+              disabled={!activeCalDataset || !calibrationAnalysis}
+              onClick={() =>
+                activeCalDataset &&
+                calibrationAnalysis &&
+                triggerFileDownload(
+                  exportExploratoryRegressionSummaryCsv(
+                    experiment.experimentId,
+                    session,
+                    activeCalDataset,
+                    calibrationAnalysis
+                  ),
+                  `${experiment.experimentId}-${activeCalDataset.calibrationId}-regression.csv`,
+                  'text/csv;charset=utf-8'
+                )
+              }
+            >
+              <Download className="w-3.5 h-3.5 text-[#0F52BA]" />
+              Regression Summary (CSV)
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="justify-start"
+              disabled={!activeCalDataset || !calibrationAnalysis}
+              onClick={() =>
+                activeCalDataset &&
+                calibrationAnalysis &&
+                triggerFileDownload(
+                  exportRegressionResidualsCsv(
+                    experiment.experimentId,
+                    session,
+                    activeCalDataset,
+                    calibrationAnalysis
+                  ),
+                  `${experiment.experimentId}-${activeCalDataset.calibrationId}-residuals.csv`,
+                  'text/csv;charset=utf-8'
+                )
+              }
+            >
+              <Download className="w-3.5 h-3.5 text-[#0F52BA]" />
+              Regression Residuals (CSV)
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="justify-start"
+              onClick={() =>
+                triggerFileDownload(
+                  exportAnalyticalReplicateStatsCsv(
+                    experiment.experimentId,
+                    session,
+                    replicateGroups
+                  ),
+                  `${experiment.experimentId}-${session.sessionId}-replicates.csv`,
+                  'text/csv;charset=utf-8'
+                )
+              }
+            >
+              <Download className="w-3.5 h-3.5 text-[#0F52BA]" />
+              Replicate Stats (CSV)
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="justify-start"
+              onClick={() =>
+                triggerFileDownload(
+                  exportDilutionRecordsCsv(experiment.experimentId, session),
+                  `${experiment.experimentId}-${session.sessionId}-dilutions.csv`,
+                  'text/csv;charset=utf-8'
+                )
+              }
+            >
+              <Download className="w-3.5 h-3.5 text-[#0F52BA]" />
+              Dilution Records (CSV)
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="justify-start"
+              onClick={() =>
+                triggerFileDownload(
+                  exportQualityReviewCsv(
+                    experiment.experimentId,
+                    session,
+                    qualityIssues
+                  ),
+                  `${experiment.experimentId}-${session.sessionId}-quality-review.csv`,
+                  'text/csv;charset=utf-8'
+                )
+              }
+            >
+              <Download className="w-3.5 h-3.5 text-[#0F52BA]" />
+              Quality Review (CSV)
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="justify-start"
+              onClick={() =>
+                triggerFileDownload(
+                  exportMeasurementLinkageCsv(experiment),
+                  `${experiment.experimentId}-measurement-linkage.csv`,
+                  'text/csv;charset=utf-8'
+                )
+              }
+            >
+              <Download className="w-3.5 h-3.5 text-[#0F52BA]" />
+              Survey–Analytical Links (CSV)
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="justify-start"
+              onClick={() =>
+                triggerFileDownload(
+                  serializeAnalyticalSessionJson(experiment, session),
+                  `${experiment.experimentId}-${session.sessionId}.json`,
+                  'application/json;charset=utf-8'
+                )
+              }
+            >
+              <FileJson className="w-3.5 h-3.5 text-[#0F52BA]" />
+              Full Session (JSON)
+            </Button>
+          </div>
+        </Panel>
+      )}
     </div>
   );
 }

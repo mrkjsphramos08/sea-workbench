@@ -23,7 +23,7 @@ import {
 } from '../../domain/models/types';
 import { searchWorkspaceRecords } from '../../domain/calculations/seaMath';
 import { useWorkbenchStore } from '../../store/useWorkbenchStore';
-import { Badge } from '../../components/ui/Primitives';
+import { Badge, formatProvenanceLabel } from '../../components/ui/Primitives';
 
 interface WorkspaceSearchModalProps {
   open: boolean;
@@ -70,12 +70,26 @@ export function WorkspaceSearchModal({
   >('all');
   const [includeSyntheticDemo, setIncludeSyntheticDemo] = useState(true);
   const inputRef = useRef<HTMLInputElement>(null);
+  const previousActiveRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (open) {
-      window.setTimeout(() => {
+      previousActiveRef.current =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+      const timer = window.setTimeout(() => {
         inputRef.current?.focus();
       }, 20);
+      return () => {
+        window.clearTimeout(timer);
+        if (
+          previousActiveRef.current &&
+          document.contains(previousActiveRef.current)
+        ) {
+          previousActiveRef.current.focus();
+        }
+      };
     }
   }, [open]);
 
@@ -172,7 +186,7 @@ export function WorkspaceSearchModal({
       aria-label="Workspace Research Search"
     >
       <div
-        className="w-full max-w-3xl bg-white border border-[#E5E7EB] shadow-xl overflow-hidden flex flex-col max-h-[82vh]"
+        className="w-full max-w-3xl bg-white border border-[#E5E7EB] rounded-[8px] shadow-xl overflow-hidden flex flex-col max-h-[82vh]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Search Input Header */}
@@ -184,14 +198,14 @@ export function WorkspaceSearchModal({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search projects, experiments, samples (UPT-05, ICP-BLK-02), supports, precursors, references, observations, snapshots..."
-            className="w-full bg-transparent text-sm text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none"
+            className="w-full bg-transparent text-sm text-[#111827] placeholder:text-[#6B7280] rounded-[4px]"
             aria-label="Workspace search query"
           />
           {query && (
             <button
               type="button"
               onClick={() => setQuery('')}
-              className="text-xs text-[#6B7280] hover:text-[#111827] px-1.5 py-0.5 border border-[#E5E7EB] bg-white"
+              className="text-xs text-[#6B7280] hover:text-[#111827] px-2 py-0.5 rounded-[6px] border border-[#E5E7EB] bg-white cursor-pointer"
             >
               Clear
             </button>
@@ -199,7 +213,8 @@ export function WorkspaceSearchModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-1 text-[#6B7280] hover:text-[#111827]"
+            aria-label="Close search"
+            className="p-1 rounded-[6px] text-[#6B7280] hover:text-[#111827] hover:bg-[#E5E7EB] cursor-pointer"
             title="Close search (Esc)"
           >
             <X className="w-4 h-4" />
@@ -214,9 +229,9 @@ export function WorkspaceSearchModal({
                 key={cat.id}
                 type="button"
                 onClick={() => setCategoryFilter(cat.id)}
-                className={`px-2 py-1 text-[11px] font-medium border transition-colors ${
+                className={`px-2 py-1 text-[11px] font-medium rounded-[6px] border transition-colors cursor-pointer ${
                   categoryFilter === cat.id
-                    ? 'bg-[#0F52BA] text-white border-[#0F52BA]'
+                    ? 'bg-[#111827] text-white border-[#111827]'
                     : 'bg-[#F8F9FA] text-[#4B5563] border-[#E5E7EB] hover:text-[#111827]'
                 }`}
               >
@@ -231,7 +246,7 @@ export function WorkspaceSearchModal({
                 )
               }
               aria-label="Filter search category"
-              className="px-2 py-1 text-[11px] border border-[#E5E7EB] bg-white text-[#111827]"
+              className="px-2 py-1 text-[11px] rounded-[6px] border border-[#E5E7EB] bg-white text-[#111827]"
             >
               {CATEGORY_FILTERS.map((cat) => (
                 <option key={cat.id} value={cat.id}>
@@ -241,8 +256,12 @@ export function WorkspaceSearchModal({
             </select>
           </div>
 
-          <label className="inline-flex items-center gap-1.5 text-[11px] text-[#4B5563] cursor-pointer">
+          <label
+            htmlFor="workspace-search-include-demo"
+            className="inline-flex items-center gap-1.5 text-[11px] text-[#4B5563] cursor-pointer"
+          >
             <input
+              id="workspace-search-include-demo"
               type="checkbox"
               checked={includeSyntheticDemo}
               onChange={(e) => setIncludeSyntheticDemo(e.target.checked)}
@@ -253,7 +272,7 @@ export function WorkspaceSearchModal({
         </div>
 
         {/* Results List */}
-        <div className="flex-1 overflow-y-auto divide-y divide-[#E5E7EB]">
+        <div className="flex-1 overflow-y-auto overscroll-contain divide-y divide-[#E5E7EB]">
           {results.length === 0 ? (
             <div className="p-8 text-center">
               <p className="text-sm font-medium text-[#111827]">
@@ -295,7 +314,9 @@ export function WorkspaceSearchModal({
                       {res.provenance === 'synthetic_demo' ? (
                         <Badge variant="demo">Synthetic Demo</Badge>
                       ) : (
-                        <Badge variant="neutral">{res.provenance}</Badge>
+                        <Badge variant="neutral">
+                          {formatProvenanceLabel(res.provenance)}
+                        </Badge>
                       )}
                       {!res.isAvailable && (
                         <span className="inline-flex items-center gap-1 text-[10px] text-[#B91C1C] font-medium">
@@ -321,7 +342,7 @@ export function WorkspaceSearchModal({
                       <ArrowRight className="w-3.5 h-3.5" />
                     </>
                   ) : (
-                    <span className="text-[#9CA3AF]">Deleted</span>
+                    <span className="text-[#6B7280]">Deleted</span>
                   )}
                 </div>
               </button>

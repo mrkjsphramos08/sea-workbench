@@ -22,7 +22,7 @@ import {
   ConsolidatedReviewItem,
   buildConsolidatedReviewItems,
 } from '../../domain/calculations/workflowEngine';
-import { Panel, StatusText } from '../../components/ui/Primitives';
+import { Button, Panel, StatusText } from '../../components/ui/Primitives';
 
 interface ResearchReviewCenterTabProps {
   experiment: Experiment;
@@ -158,7 +158,7 @@ export function ResearchReviewCenterTab({
     <div className="space-y-4">
       {/* Summary KPIs */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <div className="bg-white border border-[#E5E7EB] px-3 py-2.5">
+        <div className="bg-white border border-[#E5E7EB] rounded-[8px] px-3 py-2.5">
           <div className="text-[10px] font-mono uppercase tracking-wider text-[#6B7280]">
             Total Review Items
           </div>
@@ -166,7 +166,7 @@ export function ResearchReviewCenterTab({
             {items.length}
           </div>
         </div>
-        <div className="bg-white border border-[#E5E7EB] px-3 py-2.5">
+        <div className="bg-white border border-[#E5E7EB] rounded-[8px] px-3 py-2.5">
           <div className="text-[10px] font-mono uppercase tracking-wider text-[#6B7280]">
             Open / Under Review
           </div>
@@ -174,7 +174,7 @@ export function ResearchReviewCenterTab({
             {openCount}
           </div>
         </div>
-        <div className="bg-white border border-[#E5E7EB] px-3 py-2.5">
+        <div className="bg-white border border-[#E5E7EB] rounded-[8px] px-3 py-2.5">
           <div className="text-[10px] font-mono uppercase tracking-wider text-[#6B7280]">
             Resolved / Documented
           </div>
@@ -182,7 +182,7 @@ export function ResearchReviewCenterTab({
             {resolvedCount}
           </div>
         </div>
-        <div className="bg-white border border-[#E5E7EB] px-3 py-2.5">
+        <div className="bg-white border border-[#E5E7EB] rounded-[8px] px-3 py-2.5">
           <div className="text-[10px] font-mono uppercase tracking-wider text-[#6B7280]">
             Figure Source Checks
           </div>
@@ -193,7 +193,7 @@ export function ResearchReviewCenterTab({
       </div>
 
       {/* Category & Status Filters */}
-      <div className="bg-white border border-[#E5E7EB] p-3 flex flex-wrap items-center justify-between gap-2">
+      <div className="bg-white border border-[#E5E7EB] rounded-[8px] p-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           {(
             [
@@ -206,9 +206,9 @@ export function ResearchReviewCenterTab({
               key={id}
               type="button"
               onClick={() => setStatusFilter(id)}
-              className={`h-7 px-2.5 text-[11px] font-medium border ${
+              className={`h-7 px-2.5 text-[11px] font-medium rounded-[6px] border cursor-pointer ${
                 statusFilter === id
-                  ? 'border-[#0F52BA] bg-[#0F52BA] text-white'
+                  ? 'border-[#111827] bg-[#111827] text-white'
                   : 'border-[#E5E7EB] bg-white text-[#4B5563] hover:text-[#111827]'
               }`}
             >
@@ -222,7 +222,7 @@ export function ResearchReviewCenterTab({
           onChange={(e) =>
             setGroupFilter(e.target.value as 'all' | ConsolidatedReviewGroup)
           }
-          className="h-7 px-2.5 text-[11px] border border-[#E5E7EB] bg-[#F8F9FA] text-[#111827]"
+          className="h-7 px-2.5 text-[11px] rounded-[6px] border border-[#E5E7EB] bg-[#F8F9FA] text-[#111827]"
         >
           <option value="all">All 11 Review Categories</option>
           {(
@@ -302,7 +302,7 @@ export function ResearchReviewCenterTab({
                         <button
                           type="button"
                           onClick={() => startEdit(item)}
-                          className="h-7 px-2.5 text-[11px] font-medium border border-[#E5E7EB] bg-white text-[#111827] hover:border-[#0F52BA] hover:text-[#0F52BA]"
+                          className="h-7 px-2.5 text-[11px] font-medium rounded-[6px] border border-[#E5E7EB] bg-white text-[#111827] hover:border-[#0F52BA] hover:text-[#0F52BA] cursor-pointer"
                         >
                           Update Status
                         </button>
@@ -310,7 +310,7 @@ export function ResearchReviewCenterTab({
                       <button
                         type="button"
                         onClick={() => onNavigate(item.navContext)}
-                        className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-medium border border-[#0F52BA] text-[#0F52BA] hover:bg-[#0F52BA] hover:text-white transition-colors"
+                        className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-medium rounded-[6px] border border-[#0F52BA] text-[#0F52BA] hover:bg-[#0F52BA] hover:text-white transition-colors cursor-pointer"
                       >
                         Inspect Source
                         <ArrowUpRight className="h-3 w-3" />
@@ -319,12 +319,16 @@ export function ResearchReviewCenterTab({
                   </div>
 
                   {isEditing && (
-                    <div className="bg-[#F8F9FA] border border-[#E5E7EB] p-2.5 space-y-2">
+                    <div className="bg-[#F8F9FA] border border-[#E5E7EB] rounded-[6px] p-2.5 space-y-2">
                       <div className="flex flex-wrap items-center gap-2">
-                        <label className="text-[11px] font-medium text-[#374151]">
+                        <label
+                          htmlFor={`review-status-${item.issueKey}`}
+                          className="text-[11px] font-medium text-[#374151]"
+                        >
                           Authoritative Review Status:
                         </label>
                         <select
+                          id={`review-status-${item.issueKey}`}
                           aria-label="Authoritative review status"
                           value={editStatus}
                           onChange={(e) =>
@@ -332,7 +336,7 @@ export function ResearchReviewCenterTab({
                               e.target.value as AnalyticalReviewStatus
                             )
                           }
-                          className="h-7 px-2 text-[11px] border border-[#E5E7EB] bg-white text-[#111827]"
+                          className="h-7 px-2 text-[11px] rounded-[6px] border border-[#E5E7EB] bg-white text-[#111827]"
                         >
                           {ANALYTICAL_REVIEW_STATUSES.map((st) => (
                             <option key={st} value={st}>
@@ -347,23 +351,23 @@ export function ResearchReviewCenterTab({
                         value={editNote}
                         onChange={(e) => setEditNote(e.target.value)}
                         placeholder="Document researcher review rationale..."
-                        className="w-full p-2 text-[12px] border border-[#E5E7EB] bg-white focus:outline-none focus:border-[#0F52BA]"
+                        className="w-full p-2 text-[12px] rounded-[6px] border border-[#E5E7EB] bg-white placeholder:text-[#6B7280] focus:border-[#0F52BA]"
                       />
                       <div className="flex justify-end gap-2">
-                        <button
-                          type="button"
+                        <Button
+                          variant="secondary"
+                          size="sm"
                           onClick={() => setEditingKey(null)}
-                          className="h-7 px-2.5 text-[11px] border border-[#E5E7EB] bg-white text-[#4B5563]"
                         >
                           Cancel
-                        </button>
-                        <button
-                          type="button"
+                        </Button>
+                        <Button
+                          variant="primary"
+                          size="sm"
                           onClick={() => handleSaveAnalyticalStatus(item)}
-                          className="h-7 px-3 text-[11px] font-medium bg-[#0F52BA] text-white"
                         >
                           Save Authoritative Review
-                        </button>
+                        </Button>
                       </div>
                     </div>
                   )}

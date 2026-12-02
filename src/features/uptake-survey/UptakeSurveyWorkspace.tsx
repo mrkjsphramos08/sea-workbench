@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
   BarChart3,
@@ -8,10 +8,10 @@ import {
   Copy,
   FileSpreadsheet,
   FlaskConical,
-  LayoutDashboard,
+  Info,
   LineChart,
+  MoreHorizontal,
   Plus,
-  Search,
   Trash2,
 } from 'lucide-react';
 import {
@@ -33,8 +33,7 @@ import {
   ConfirmDialog,
   FieldLabel,
   Modal,
-  ProvenanceIndicator,
-  WorkspaceHeader,
+  handleTabListKeyDown,
   inputBaseClass,
 } from '../../components/ui/Primitives';
 import { SurveyOverviewTab } from './SurveyOverviewTab';
@@ -114,11 +113,11 @@ const WORKSPACE_TABS: Array<{
   label: string;
   icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
 }> = [
-  { id: 'overview', label: 'Survey Overview', icon: LayoutDashboard },
-  { id: 'data', label: 'Measurement Data', icon: FileSpreadsheet },
-  { id: 'analysis', label: 'Statistical Analysis', icon: BarChart3 },
-  { id: 'figures', label: 'Figures & Comparison', icon: LineChart },
-  { id: 'interpretation', label: 'Research Interpretation', icon: BookOpen },
+  { id: 'data', label: 'Table', icon: FileSpreadsheet },
+  { id: 'figures', label: 'Figure', icon: LineChart },
+  { id: 'analysis', label: 'Stats', icon: BarChart3 },
+  { id: 'interpretation', label: 'Notes', icon: BookOpen },
+  { id: 'overview', label: 'Info', icon: Info },
 ];
 
 export function UptakeSurveyWorkspace(props: UptakeSurveyWorkspaceProps) {
@@ -128,7 +127,7 @@ export function UptakeSurveyWorkspace(props: UptakeSurveyWorkspaceProps) {
     tab: SurveyWorkspaceTab;
   }>({
     nonce: props.navigationNonce,
-    tab: props.requestedTab ?? 'overview',
+    tab: props.requestedTab ?? 'data',
   });
   const activeTab: SurveyWorkspaceTab =
     props.requestedTab &&
@@ -139,16 +138,36 @@ export function UptakeSurveyWorkspace(props: UptakeSurveyWorkspaceProps) {
   const setActiveTab = (tab: SurveyWorkspaceTab) => {
     setTabState({ nonce: props.navigationNonce, tab });
   };
-  const [datasetSearch, setDatasetSearch] = useState('');
-  const [datasetModeFilter, setDatasetModeFilter] = useState<
-    'all' | 'uptake' | 'pzc' | 'archived'
-  >('all');
+  const [showArchivedDatasets, setShowArchivedDatasets] = useState(false);
+  const [actionsMenuOpen, setActionsMenuOpen] = useState(false);
+  const actionsMenuRef = useRef<HTMLDivElement>(null);
   const [newDatasetModalOpen, setNewDatasetModalOpen] = useState(false);
   const [newDsTitle, setNewDsTitle] = useState('');
   const [newDsMode, setNewDsMode] = useState<SurveyMode>('uptake');
   const [newDsObjective, setNewDsObjective] = useState('');
   const [deleteDatasetTarget, setDeleteDatasetTarget] =
     useState<SurveyDataset | null>(null);
+
+  useEffect(() => {
+    if (!actionsMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (
+        actionsMenuRef.current &&
+        !actionsMenuRef.current.contains(e.target as Node)
+      ) {
+        setActionsMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setActionsMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [actionsMenuOpen]);
 
   const activeDataset = useMemo(() => {
     return (
@@ -160,23 +179,19 @@ export function UptakeSurveyWorkspace(props: UptakeSurveyWorkspaceProps) {
     );
   }, [experiment.surveyDatasets, experiment.activeSurveyDatasetId]);
 
-  const filteredDatasets = useMemo(() => {
-    const q = datasetSearch.trim().toLowerCase();
+  const archivedCount = useMemo(
+    () => experiment.surveyDatasets.filter((d) => d.status === 'Archived').length,
+    [experiment.surveyDatasets]
+  );
+
+  const visibleDatasets = useMemo(() => {
     return experiment.surveyDatasets.filter((ds) => {
-      if (datasetModeFilter === 'archived') {
-        if (ds.status !== 'Archived') return false;
-      } else {
-        if (ds.status === 'Archived') return false;
-        if (datasetModeFilter !== 'all' && ds.mode !== datasetModeFilter)
-          return false;
-      }
-      if (q) {
-        const hay = `${ds.datasetId} ${ds.title} ${ds.objective}`.toLowerCase();
-        if (!hay.includes(q)) return false;
+      if (!showArchivedDatasets && ds.status === 'Archived') {
+        return activeDataset?.id === ds.id;
       }
       return true;
     });
-  }, [experiment.surveyDatasets, datasetSearch, datasetModeFilter]);
+  }, [experiment.surveyDatasets, showArchivedDatasets, activeDataset]);
 
   const handleCreateDatasetSubmit = () => {
     if (!newDsTitle.trim()) return;
@@ -213,228 +228,174 @@ export function UptakeSurveyWorkspace(props: UptakeSurveyWorkspaceProps) {
   }
 
   return (
-    <div className="space-y-4">
-      <WorkspaceHeader
-        title="Uptake & PZC Research Workspace"
-        description="Organize multi-series uptake and PZC/pH-shift datasets, manage explicit replicate groups, customize publication figures, compare series, and document traceable interpretations."
-        metadata={
-          <>
-            <span>
-              Experiment:{' '}
-              <strong className="font-mono text-[#0F52BA]">
-                {experiment.experimentId}
-              </strong>
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              Active Series:{' '}
-              <strong className="font-mono text-[#111827]">
-                {activeDataset.datasetId}
-              </strong>{' '}
-              ({activeDataset.mode === 'pzc' ? 'PZC / pH Shift' : 'Uptake'})
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              Datasets:{' '}
-              <strong className="font-mono tabular-nums text-[#111827]">
-                {experiment.surveyDatasets.length}
-              </strong>
-            </span>
-            <span aria-hidden="true">·</span>
-            <ProvenanceIndicator provenance={activeDataset.provenance} />
-          </>
-        }
-        actions={
-          <>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => props.onLoadSyntheticDataset(activeDataset.mode)}
-            >
-              <FlaskConical className="w-3.5 h-3.5" strokeWidth={1.75} />
-              Load Synthetic Demo Series
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => {
-                setNewDsMode(activeDataset.mode);
-                setNewDatasetModalOpen(true);
-              }}
-            >
-              <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
-              New Dataset
-            </Button>
-          </>
-        }
-      />
-
-      {/* Compact Multi-Dataset Switcher & Management Bar */}
-      <section
-        aria-label="Survey dataset selector and management"
-        className="bg-white border border-[#E5E7EB] rounded-[8px] p-3 space-y-2.5"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <Search
-                className="w-3.5 h-3.5 text-[#6B7280] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                strokeWidth={1.75}
-              />
-              <input
-                type="text"
-                aria-label="Filter survey datasets"
-                value={datasetSearch}
-                onChange={(e) => setDatasetSearch(e.target.value)}
-                placeholder="Filter datasets..."
-                className="h-7 pl-8 pr-2.5 w-44 text-[12px] bg-[#F8F9FA] border border-[#E5E7EB] rounded-[5px] focus:bg-white focus:border-[#0F52BA]"
-              />
-            </div>
-            <select
-              aria-label="Filter datasets by type"
-              value={datasetModeFilter}
-              onChange={(e) =>
-                setDatasetModeFilter(
-                  e.target.value as 'all' | 'uptake' | 'pzc' | 'archived'
-                )
-              }
-              className="h-7 px-2 text-[12px] bg-[#F8F9FA] border border-[#E5E7EB] rounded-[5px]"
-            >
-              <option value="all">
-                Active Datasets (
-                {
-                  experiment.surveyDatasets.filter((d) => d.status !== 'Archived')
-                    .length
-                }
-                )
+    <div className="space-y-2.5">
+      {/* Unified Compact Workspace Bar: Dataset Selector + Actions + Segmented Views */}
+      <div className="bg-white border border-[#E5E7EB] rounded-[6px] px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 min-w-0 flex-1">
+          <h1 className="sr-only">Survey Data — {experiment.experimentId}</h1>
+          <select
+            aria-label="Select survey dataset"
+            value={activeDataset.id}
+            onChange={(e) => props.onSelectDataset(e.target.value)}
+            className="h-7 max-w-[300px] sm:max-w-[360px] min-w-[160px] px-2 text-[12px] font-medium text-[#111827] bg-[#F8F9FA] border border-[#E5E7EB] rounded-[5px] hover:border-[#D1D5DB] focus:bg-white focus:border-[#0F52BA] truncate cursor-pointer"
+          >
+            {visibleDatasets.map((ds) => (
+              <option key={ds.id} value={ds.id}>
+                {ds.datasetId} · {ds.title} ({ds.mode === 'pzc' ? 'PZC' : 'Uptake'})
+                {ds.status === 'Archived' ? ' [Archived]' : ''}
               </option>
-              <option value="uptake">Uptake Only</option>
-              <option value="pzc">PZC / pH Shift Only</option>
-              <option value="archived">
-                Archived (
-                {
-                  experiment.surveyDatasets.filter((d) => d.status === 'Archived')
-                    .length
-                }
-                )
-              </option>
-            </select>
-          </div>
+            ))}
+          </select>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => props.onDuplicateDataset(activeDataset.id)}
-            >
-              <Copy className="w-3 h-3" strokeWidth={1.75} />
-              Duplicate Series
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => props.onArchiveDataset(activeDataset.id)}
-            >
-              <Archive className="w-3 h-3" strokeWidth={1.75} />
-              {activeDataset.status === 'Archived' ? 'Restore' : 'Archive'}
-            </Button>
-            <Button
-              variant="danger"
-              size="sm"
-              disabled={experiment.surveyDatasets.length <= 1}
-              onClick={() => setDeleteDatasetTarget(activeDataset)}
-            >
-              <Trash2 className="w-3 h-3" strokeWidth={1.75} />
-              Delete
-            </Button>
-          </div>
-        </div>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              setNewDsMode(activeDataset.mode);
+              setNewDatasetModalOpen(true);
+            }}
+          >
+            <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
+            <span className="hidden sm:inline">New</span>
+          </Button>
 
-        {/* Dataset Cards Strip */}
-        <div className="flex items-stretch gap-2 overflow-x-auto pb-0.5">
-          {filteredDatasets.length === 0 ? (
-            <div className="text-[12px] text-[#6B7280] py-1">
-              No datasets match the current filter.
-            </div>
-          ) : (
-            filteredDatasets.map((ds) => {
-              const isSelected = ds.id === activeDataset.id;
-              return (
+          {/* Compact Dataset Actions Dropdown */}
+          <div ref={actionsMenuRef} className="relative">
+            <Button
+              variant="ghost"
+              size="sm"
+              ariaLabel="Dataset actions"
+              aria-expanded={actionsMenuOpen}
+              aria-haspopup="menu"
+              onClick={() => setActionsMenuOpen((v) => !v)}
+              className="px-1.5 border border-[#E5E7EB]"
+            >
+              <MoreHorizontal className="w-3.5 h-3.5" strokeWidth={1.75} />
+            </Button>
+
+            {actionsMenuOpen && (
+              <div
+                role="menu"
+                aria-label="Survey dataset actions"
+                className="absolute left-0 mt-1 w-52 bg-white border border-[#D1D5DB] rounded-[6px] py-1 z-40 shadow-sm text-[12px]"
+              >
                 <button
-                  key={ds.id}
                   type="button"
-                  onClick={() => props.onSelectDataset(ds.id)}
-                  className={`text-left px-3 py-2 rounded-[6px] border min-w-[210px] max-w-[270px] shrink-0 transition-colors cursor-pointer ${
-                    isSelected
-                      ? 'bg-[#EFF6FF] border-[#0F52BA]'
-                      : 'bg-[#F8F9FA] border-[#E5E7EB] hover:bg-white hover:border-[#D1D5DB]'
-                  }`}
+                  role="menuitem"
+                  onClick={() => {
+                    setActionsMenuOpen(false);
+                    props.onLoadSyntheticDataset(activeDataset.mode);
+                  }}
+                  className="w-full px-3 py-1.5 text-left text-[#111827] hover:bg-[#F3F4F6] flex items-center gap-2 cursor-pointer"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      className={`font-mono text-[11.5px] font-semibold ${
-                        isSelected ? 'text-[#0F52BA]' : 'text-[#111827]'
-                      }`}
-                    >
-                      {ds.datasetId}
-                    </span>
-                    <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded-[3px] border border-[#E5E7EB] bg-white text-[#4B5563]">
-                      {ds.mode === 'pzc' ? 'PZC' : 'Uptake'}
-                    </span>
-                  </div>
-                  <div className="text-[12px] font-medium text-[#111827] truncate mt-0.5">
-                    {ds.title}
-                  </div>
-                  <div className="text-[10.5px] font-mono text-[#6B7280] mt-0.5">
-                    {ds.measurements.length} rows · {ds.savedFigures.length}{' '}
-                    fig · {ds.annotations.length} notes
-                  </div>
+                  <FlaskConical className="w-3.5 h-3.5 text-[#4B5563]" />
+                  Load Synthetic Demo Series
                 </button>
-              );
-            })
-          )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setActionsMenuOpen(false);
+                    props.onDuplicateDataset(activeDataset.id);
+                  }}
+                  className="w-full px-3 py-1.5 text-left text-[#111827] hover:bg-[#F3F4F6] flex items-center gap-2 cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5 text-[#4B5563]" />
+                  Duplicate Dataset
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setActionsMenuOpen(false);
+                    props.onArchiveDataset(activeDataset.id);
+                  }}
+                  className="w-full px-3 py-1.5 text-left text-[#111827] hover:bg-[#F3F4F6] flex items-center gap-2 cursor-pointer"
+                >
+                  <Archive className="w-3.5 h-3.5 text-[#4B5563]" />
+                  {activeDataset.status === 'Archived'
+                    ? 'Restore Dataset'
+                    : 'Archive Dataset'}
+                </button>
+                {archivedCount > 0 && (
+                  <label className="w-full px-3 py-1.5 text-left text-[#4B5563] hover:bg-[#F3F4F6] flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={showArchivedDatasets}
+                      onChange={(e) => setShowArchivedDatasets(e.target.checked)}
+                      className="accent-[#0F52BA]"
+                    />
+                    <span>Show Archived ({archivedCount})</span>
+                  </label>
+                )}
+                <div className="my-1 border-t border-[#E5E7EB]" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={experiment.surveyDatasets.length <= 1}
+                  onClick={() => {
+                    setActionsMenuOpen(false);
+                    setDeleteDatasetTarget(activeDataset);
+                  }}
+                  className="w-full px-3 py-1.5 text-left text-[#991B1B] hover:bg-[#FEF2F2] disabled:opacity-40 flex items-center gap-2 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Delete Dataset
+                </button>
+              </div>
+            )}
+          </div>
         </div>
-      </section>
 
-      {/* Compact 5-View Horizontal Navigation Bar (Global Sidebar Unchanged) */}
-      <nav
-        aria-label="Uptake and PZC research views"
-        role="tablist"
-        className="flex items-center gap-1 overflow-x-auto border-b border-[#E5E7EB]"
-      >
-        {WORKSPACE_TABS.map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              onClick={() => setActiveTab(tab.id)}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 text-[12.5px] font-medium border-b-2 whitespace-nowrap transition-colors cursor-pointer -mb-px ${
-                isActive
-                  ? 'border-[#0F52BA] text-[#0F52BA] bg-white'
-                  : 'border-transparent text-[#4B5563] hover:text-[#111827] hover:bg-[#F3F4F6]/70'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
-              <span>{tab.label}</span>
-              {tab.id === 'data' && (
-                <span className="font-mono text-[10.5px] text-[#6B7280]">
-                  ({activeDataset.measurements.length})
-                </span>
-              )}
-              {tab.id === 'interpretation' &&
-                activeDataset.annotations.length > 0 && (
+        {/* Segmented Task Views */}
+        <nav
+          aria-label="Uptake and PZC research views"
+          role="tablist"
+          className="inline-flex items-center p-0.5 bg-[#F3F4F6] border border-[#E5E7EB] rounded-[6px] overflow-x-auto max-w-full"
+        >
+          {WORKSPACE_TABS.map((tab, idx) => {
+            const Icon = tab.icon;
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                tabIndex={isActive ? 0 : -1}
+                onClick={() => setActiveTab(tab.id)}
+                onKeyDown={(e) =>
+                  handleTabListKeyDown(
+                    e,
+                    WORKSPACE_TABS.map((t) => t.id),
+                    idx,
+                    setActiveTab
+                  )
+                }
+                className={`inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-medium rounded-[4px] whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  isActive
+                    ? 'bg-white text-[#0F52BA] border border-[#E5E7EB]'
+                    : 'text-[#4B5563] hover:text-[#111827] border border-transparent'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                <span>{tab.label}</span>
+                {tab.id === 'data' && (
                   <span className="font-mono text-[10.5px] text-[#6B7280]">
-                    ({activeDataset.annotations.length})
+                    ({activeDataset.measurements.length})
                   </span>
                 )}
-            </button>
-          );
-        })}
-      </nav>
+                {tab.id === 'interpretation' &&
+                  activeDataset.annotations.length > 0 && (
+                    <span className="font-mono text-[10.5px] text-[#6B7280]">
+                      ({activeDataset.annotations.length})
+                    </span>
+                  )}
+              </button>
+            );
+          })}
+        </nav>
+      </div>
 
       {/* Active View Panel */}
       <div>

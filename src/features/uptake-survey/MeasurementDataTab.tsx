@@ -36,8 +36,8 @@ import {
   NumericInput,
   PROVENANCE_LABELS,
   Panel,
-  PanelHeader,
   compactCellInputClass,
+  formatQualityStatus,
   inputBaseClass,
 } from '../../components/ui/Primitives';
 import { CsvImportModal } from './CsvImportModal';
@@ -371,60 +371,14 @@ export function MeasurementDataTab({
   const isPzc = dataset.mode === 'pzc';
 
   return (
-    <div className="space-y-4">
-      {/* Analytical Discrepancy Banner */}
-      {(linkAlerts.discrepancies > 0 || linkAlerts.unavailable > 0) && (
-        <div className="px-3.5 py-2.5 bg-[#FFFBEB] border border-[#FDE68A] rounded-[6px] text-[12px] text-[#92400E] flex items-center gap-2.5">
-          <AlertTriangle className="w-4 h-4 shrink-0" strokeWidth={1.75} />
-          <div>
-            <strong>Analytical Linkage Review:</strong>{' '}
-            {linkAlerts.discrepancies > 0 &&
-              `${linkAlerts.discrepancies} linked concentration record(s) differ by more than ±${dataset.analysisConfig.discrepancyTolerancePpm} ppm. `}
-            {linkAlerts.unavailable > 0 &&
-              `${linkAlerts.unavailable} linked analytical record(s) are unavailable. `}
-            Click <strong>Review</strong> in the Analytical Link column to
-            inspect or explicitly copy values without silent overwriting.
-          </div>
-        </div>
-      )}
-
+    <div className="space-y-2.5">
       <Panel>
-        <PanelHeader
-          title={`Measurement Data Table — ${dataset.datasetId}`}
-          subtitle="Structured laboratory data entry with sticky Sample ID, keyboard navigation, CSV/spreadsheet import, and explicit analytical linkage."
-          actions={
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setImportModalOpen(true)}
-              >
-                <Upload className="w-3.5 h-3.5" strokeWidth={1.75} />
-                Import CSV / Paste
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={handleExportCsv}
-                disabled={rows.length === 0}
-              >
-                <Download className="w-3.5 h-3.5" strokeWidth={1.75} />
-                Export CSV
-              </Button>
-              <Button variant="primary" size="sm" onClick={onAddRow}>
-                <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
-                Add Row
-              </Button>
-            </div>
-          }
-        />
-
-        {/* Filter, Search, Column Visibility & Bulk Actions Toolbar */}
-        <div className="px-4 py-3 border-b border-[#E5E7EB] bg-[#F8F9FA] flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
+        {/* Single Excel-Style Action & Filter Toolbar */}
+        <div className="px-2.5 py-1.5 border-b border-[#E5E7EB] bg-[#F8F9FA] flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             <div className="relative">
               <Search
-                className="w-3.5 h-3.5 text-[#6B7280] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                className="w-3.5 h-3.5 text-[#6B7280] absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none"
                 strokeWidth={1.75}
               />
               <input
@@ -435,8 +389,8 @@ export function MeasurementDataTab({
                   setSearchQuery(e.target.value);
                   setCurrentPage(1);
                 }}
-                placeholder="Search sample, group, notes..."
-                className="h-8 pl-8 pr-2.5 w-52 text-[12px] bg-white border border-[#E5E7EB] rounded-[6px] focus:border-[#0F52BA]"
+                placeholder="Filter rows..."
+                className="h-7 pl-7 pr-2 w-36 sm:w-44 text-[12px] bg-white border border-[#E5E7EB] rounded-[5px] focus:border-[#0F52BA]"
               />
             </div>
 
@@ -447,7 +401,7 @@ export function MeasurementDataTab({
                 setGroupFilter(e.target.value);
                 setCurrentPage(1);
               }}
-              className="h-8 px-2 text-[12px] bg-white border border-[#E5E7EB] rounded-[6px]"
+              className="h-7 px-2 text-[12px] bg-white border border-[#E5E7EB] rounded-[5px]"
             >
               <option value="ALL">All Groups ({distinctGroups.length})</option>
               {distinctGroups.map((g) => (
@@ -464,9 +418,9 @@ export function MeasurementDataTab({
                 setQualityFilter(e.target.value);
                 setCurrentPage(1);
               }}
-              className="h-8 px-2 text-[12px] bg-white border border-[#E5E7EB] rounded-[6px]"
+              className="h-7 px-2 text-[12px] bg-white border border-[#E5E7EB] rounded-[5px]"
             >
-              <option value="ALL">All Statuses</option>
+              <option value="ALL">All Status</option>
               {QUALITY_OPTIONS.map((q) => (
                 <option key={q.value} value={q.value}>
                   {q.label}
@@ -481,7 +435,7 @@ export function MeasurementDataTab({
                 setProvenanceFilter(e.target.value);
                 setCurrentPage(1);
               }}
-              className="h-8 px-2 text-[12px] bg-white border border-[#E5E7EB] rounded-[6px]"
+              className="hidden xl:block h-7 px-2 text-[12px] bg-white border border-[#E5E7EB] rounded-[5px]"
             >
               <option value="ALL">All Provenance</option>
               {ROW_PROVENANCE_OPTIONS.map((p) => (
@@ -498,10 +452,10 @@ export function MeasurementDataTab({
                 onClick={() => setShowColumnMenu((v) => !v)}
               >
                 <Columns3 className="w-3.5 h-3.5" strokeWidth={1.75} />
-                Columns
+                <span className="hidden sm:inline">Columns</span>
               </Button>
               {showColumnMenu && (
-                <div className="absolute left-0 mt-1 w-52 bg-white border border-[#D1D5DB] rounded-[6px] p-2.5 z-30 space-y-1">
+                <div className="absolute left-0 mt-1 w-52 bg-white border border-[#D1D5DB] rounded-[6px] p-2.5 z-30 shadow-sm space-y-1">
                   <div className="text-[10.5px] uppercase tracking-[0.05em] text-[#6B7280] font-semibold pb-1 border-b border-[#E5E7EB]">
                     Visible Columns
                   </div>
@@ -527,13 +481,26 @@ export function MeasurementDataTab({
                 </div>
               )}
             </div>
+
+            {/* Compact Inline Analytical Linkage Alert Chip */}
+            {(linkAlerts.discrepancies > 0 || linkAlerts.unavailable > 0) && (
+              <span
+                title={`Analytical linkage review: ${linkAlerts.discrepancies} discrepancy (±${dataset.analysisConfig.discrepancyTolerancePpm} ppm), ${linkAlerts.unavailable} unavailable. Click Review in the Analytical Link column.`}
+                className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#FFFBEB] border border-[#FDE68A] rounded-[4px] text-[11px] font-medium text-[#92400E]"
+              >
+                <AlertTriangle className="w-3 h-3 shrink-0" strokeWidth={1.75} />
+                <span>
+                  {linkAlerts.discrepancies + linkAlerts.unavailable} link review
+                </span>
+              </span>
+            )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             {validSelectedIds.length > 0 && (
               <>
-                <span className="text-[11.5px] font-mono text-[#0F52BA]">
-                  {validSelectedIds.length} selected
+                <span className="text-[11px] font-mono text-[#0F52BA]">
+                  {validSelectedIds.length} sel
                 </span>
                 <Button
                   variant="secondary"
@@ -544,7 +511,7 @@ export function MeasurementDataTab({
                   }}
                 >
                   <Copy className="w-3 h-3" strokeWidth={1.75} />
-                  Duplicate Selected
+                  Duplicate
                 </Button>
                 <Button
                   variant="danger"
@@ -552,37 +519,47 @@ export function MeasurementDataTab({
                   onClick={() => setBulkDeleteConfirmOpen(true)}
                 >
                   <Trash2 className="w-3 h-3" strokeWidth={1.75} />
-                  Delete Selected
+                  Delete
                 </Button>
+                <span className="h-4 w-px bg-[#E5E7EB] mx-0.5" aria-hidden="true" />
               </>
             )}
 
-            <div className="flex items-center gap-1.5 text-[11.5px] text-[#4B5563]">
-              <span>Rows/page:</span>
-              <select
-                aria-label="Rows per page"
-                value={pageSize}
-                onChange={(e) => {
-                  setPageSize(Number(e.target.value));
-                  setCurrentPage(1);
-                }}
-                className="h-7 px-1.5 text-[11.5px] font-mono bg-white border border-[#E5E7EB] rounded-[5px]"
-              >
-                <option value={25}>25</option>
-                <option value={50}>50</option>
-                <option value={100}>100</option>
-                <option value={0}>All ({rows.length})</option>
-              </select>
-            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setImportModalOpen(true)}
+            >
+              <Upload className="w-3.5 h-3.5" strokeWidth={1.75} />
+              Import
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={handleExportCsv}
+              disabled={rows.length === 0}
+            >
+              <Download className="w-3.5 h-3.5" strokeWidth={1.75} />
+              CSV
+            </Button>
+            <Button variant="primary" size="sm" onClick={onAddRow}>
+              <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
+              Add Row
+            </Button>
           </div>
         </div>
 
         {/* Scrollable Scientific Table with Sticky Header and Sticky Sample ID */}
-        <div className="overflow-x-auto max-h-[540px] overflow-y-auto">
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label="Survey measurement data table"
+          className="overflow-x-auto max-h-[calc(100vh-195px)] min-h-[380px] overflow-y-auto"
+        >
           <table className="w-full text-left border-collapse text-[12px]">
             <thead className="sticky top-0 z-20 bg-[#F8F9FA] border-b border-[#E5E7EB]">
-              <tr className="text-[10.5px] uppercase tracking-[0.04em] text-[#4B5563]">
-                <th className="py-2 px-2 w-8 sticky left-0 z-30 bg-[#F8F9FA]">
+              <tr className="text-[11px] font-semibold tracking-[0.01em] text-[#4B5563]">
+                <th scope="col" className="py-2 px-2 w-8 sticky left-0 z-30 bg-[#F8F9FA]">
                   <input
                     type="checkbox"
                     aria-label="Select all rows on page"
@@ -594,7 +571,7 @@ export function MeasurementDataTab({
                     className="accent-[#0F52BA]"
                   />
                 </th>
-                <th className="py-2 px-2 font-medium min-w-[105px] sticky left-8 z-30 bg-[#F8F9FA] border-r border-[#E5E7EB]">
+                <th scope="col" className="py-2 px-2 min-w-[105px] sticky left-8 z-30 bg-[#F8F9FA] border-r border-[#E5E7EB]">
                   <button
                     type="button"
                     onClick={() => toggleSort('sampleId')}
@@ -605,7 +582,7 @@ export function MeasurementDataTab({
                   </button>
                 </th>
                 {visibleCols.group && (
-                  <th className="py-2 px-2 font-medium min-w-[96px]">
+                  <th scope="col" className="py-2 px-2 min-w-[96px]">
                     <button
                       type="button"
                       onClick={() => toggleSort('sampleGroupId')}
@@ -617,15 +594,15 @@ export function MeasurementDataTab({
                   </th>
                 )}
                 {visibleCols.replicate && (
-                  <th className="py-2 px-2 font-medium min-w-[58px]">Rep</th>
+                  <th scope="col" className="py-2 px-2 min-w-[58px]">Rep</th>
                 )}
                 {visibleCols.targetPh && (
-                  <th className="py-2 px-2 font-medium text-right min-w-[78px]">
+                  <th scope="col" className="py-2 px-2 text-right min-w-[78px]">
                     Target pHi
                   </th>
                 )}
                 {visibleCols.initialPh && (
-                  <th className="py-2 px-2 font-medium text-right min-w-[82px]">
+                  <th scope="col" className="py-2 px-2 text-right min-w-[82px]">
                     <button
                       type="button"
                       onClick={() => toggleSort('measuredInitialPh')}
@@ -637,7 +614,7 @@ export function MeasurementDataTab({
                   </th>
                 )}
                 {visibleCols.finalPh && (
-                  <th className="py-2 px-2 font-medium text-right min-w-[82px]">
+                  <th scope="col" className="py-2 px-2 text-right min-w-[82px]">
                     <button
                       type="button"
                       onClick={() => toggleSort('measuredFinalPh')}
@@ -649,7 +626,7 @@ export function MeasurementDataTab({
                   </th>
                 )}
                 {visibleCols.deltaPh && (
-                  <th className="py-2 px-2 font-medium text-right min-w-[68px]">
+                  <th scope="col" className="py-2 px-2 text-right min-w-[68px]">
                     <button
                       type="button"
                       onClick={() => toggleSort('deltaPh')}
@@ -661,27 +638,27 @@ export function MeasurementDataTab({
                   </th>
                 )}
                 {!isPzc && visibleCols.initialConc && (
-                  <th className="py-2 px-2 font-medium text-right min-w-[84px]">
+                  <th scope="col" className="py-2 px-2 text-right min-w-[84px]">
                     C₀ (ppm)
                   </th>
                 )}
                 {!isPzc && visibleCols.finalConc && (
-                  <th className="py-2 px-2 font-medium text-right min-w-[84px]">
+                  <th scope="col" className="py-2 px-2 text-right min-w-[84px]">
                     Cf (ppm)
                   </th>
                 )}
                 {visibleCols.mass && (
-                  <th className="py-2 px-2 font-medium text-right min-w-[78px]">
+                  <th scope="col" className="py-2 px-2 text-right min-w-[78px]">
                     Mass (mg)
                   </th>
                 )}
                 {visibleCols.volume && (
-                  <th className="py-2 px-2 font-medium text-right min-w-[74px]">
+                  <th scope="col" className="py-2 px-2 text-right min-w-[74px]">
                     Vol (mL)
                   </th>
                 )}
                 {!isPzc && visibleCols.uptake && (
-                  <th className="py-2 px-2 font-medium text-right min-w-[96px]">
+                  <th scope="col" className="py-2 px-2 text-right min-w-[96px]">
                     <button
                       type="button"
                       onClick={() => toggleSort('recordedUptakeUmolM2')}
@@ -693,12 +670,12 @@ export function MeasurementDataTab({
                   </th>
                 )}
                 {!isPzc && visibleCols.analyticalLink && (
-                  <th className="py-2 px-2 font-medium min-w-[98px]">
+                  <th scope="col" className="py-2 px-2 min-w-[98px]">
                     Analytical Link
                   </th>
                 )}
                 {visibleCols.quality && (
-                  <th className="py-2 px-2 font-medium min-w-[116px]">
+                  <th scope="col" className="py-2 px-2 min-w-[116px]">
                     <button
                       type="button"
                       onClick={() => toggleSort('qualityStatus')}
@@ -710,14 +687,14 @@ export function MeasurementDataTab({
                   </th>
                 )}
                 {visibleCols.provenance && (
-                  <th className="py-2 px-2 font-medium min-w-[126px]">
+                  <th scope="col" className="py-2 px-2 min-w-[126px]">
                     Provenance
                   </th>
                 )}
                 {visibleCols.notes && (
-                  <th className="py-2 px-2 font-medium min-w-[160px]">Notes</th>
+                  <th scope="col" className="py-2 px-2 min-w-[160px]">Notes</th>
                 )}
-                <th className="py-2 px-2 w-9" aria-label="Row actions" />
+                <th scope="col" className="py-2 px-2 w-9" aria-label="Row actions" />
               </tr>
             </thead>
             <tbody
@@ -1048,7 +1025,7 @@ export function MeasurementDataTab({
                           type="button"
                           onClick={() => onDeleteRow(row.id)}
                           aria-label={`Delete row ${row.sampleId}`}
-                          className="p-1 text-[#9CA3AF] hover:text-[#991B1B] rounded-[4px] cursor-pointer"
+                          className="p-1 text-[#6B7280] hover:text-[#991B1B] rounded-[4px] cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
                         </button>
@@ -1061,38 +1038,55 @@ export function MeasurementDataTab({
           </table>
         </div>
 
-        {/* Pagination Footer */}
-        <div className="px-4 py-2.5 border-t border-[#E5E7EB] bg-[#F8F9FA] flex flex-wrap items-center justify-between gap-3 text-[11.5px] text-[#4B5563]">
+        {/* Compact Pagination Footer */}
+        <div className="px-3 py-1.5 border-t border-[#E5E7EB] bg-[#F8F9FA] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#6B7280]">
           <span className="font-mono tabular-nums">
-            Showing {pagedRows.length} of {filteredAndSortedRows.length}{' '}
-            filtered row{filteredAndSortedRows.length === 1 ? '' : 's'} (
-            {rows.length} total in {dataset.datasetId})
+            {pagedRows.length} / {filteredAndSortedRows.length} rows
+            {filteredAndSortedRows.length !== rows.length
+              ? ` (${rows.length} total)`
+              : ''}
           </span>
-          {totalPages > 1 && (
-            <div className="flex items-center gap-1.5">
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={safePage <= 1}
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              >
-                Prev
-              </Button>
-              <span className="font-mono px-2">
-                Page {safePage} / {totalPages}
-              </span>
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={safePage >= totalPages}
-                onClick={() =>
-                  setCurrentPage((p) => Math.min(totalPages, p + 1))
-                }
-              >
-                Next
-              </Button>
-            </div>
-          )}
+          <div className="flex items-center gap-2">
+            <select
+              aria-label="Rows per page"
+              value={pageSize}
+              onChange={(e) => {
+                setPageSize(Number(e.target.value));
+                setCurrentPage(1);
+              }}
+              className="h-6 px-1.5 text-[11px] font-mono bg-white border border-[#E5E7EB] rounded-[4px]"
+            >
+              <option value={25}>25/pg</option>
+              <option value={50}>50/pg</option>
+              <option value={100}>100/pg</option>
+              <option value={0}>All</option>
+            </select>
+            {totalPages > 1 && (
+              <div className="flex items-center gap-1">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={safePage <= 1}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                >
+                  Prev
+                </Button>
+                <span className="font-mono px-1">
+                  {safePage}/{totalPages}
+                </span>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={safePage >= totalPages}
+                  onClick={() =>
+                    setCurrentPage((p) => Math.min(totalPages, p + 1))
+                  }
+                >
+                  Next
+                </Button>
+              </div>
+            )}
+          </div>
         </div>
       </Panel>
 
@@ -1133,7 +1127,7 @@ export function MeasurementDataTab({
           <div className="space-y-4">
             <div>
               <FieldLabel htmlFor="exclusion-reason-input">
-                Reason ({activeExclusionRow.qualityStatus})
+                Reason ({formatQualityStatus(activeExclusionRow.qualityStatus)})
               </FieldLabel>
               <textarea
                 id="exclusion-reason-input"

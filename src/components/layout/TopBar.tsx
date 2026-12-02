@@ -1,17 +1,20 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
   BookOpen,
   Check,
   FolderOpen,
+  LayoutDashboard,
+  Menu,
+  MoreHorizontal,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
   Printer,
   Save,
   Search,
-  AlertCircle,
 } from 'lucide-react';
 import { Experiment, ExperimentStatus } from '../../domain/models/types';
 import { SaveStatus } from '../../store/useWorkbenchStore';
@@ -44,11 +47,13 @@ function formatSavedTime(iso: string | null): string {
 
 export function TopBar({
   activeExperiment,
+  experiments = [],
   sidebarCollapsed,
   saveStatus,
   lastSavedAt,
   onToggleSidebar,
-  onUpdateTitle,
+  onOpenMobileMenu,
+  onSelectExperiment,
   onUpdateStatus,
   onOpenNewExperiment,
   onSaveRun,
@@ -59,11 +64,14 @@ export function TopBar({
   onOpenDocumentation,
 }: {
   activeExperiment: Experiment | null;
+  experiments?: Experiment[];
   sidebarCollapsed: boolean;
   saveStatus: SaveStatus;
   lastSavedAt: string | null;
   onToggleSidebar: () => void;
-  onUpdateTitle: (title: string) => void;
+  onOpenMobileMenu?: () => void;
+  onSelectExperiment?: (uuid: string) => void;
+  onUpdateTitle?: (title: string) => void;
   onUpdateStatus: (status: ExperimentStatus) => void;
   onOpenNewExperiment: () => void;
   onSaveRun: () => void;
@@ -73,32 +81,59 @@ export function TopBar({
   onOpenSearch?: () => void;
   onOpenDocumentation?: () => void;
 }) {
-  const [editingTitle, setEditingTitle] = useState<string | null>(null);
-  const displayedTitle =
-    editingTitle !== null ? editingTitle : activeExperiment?.title ?? '';
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
 
-  const commitTitle = () => {
-    if (!activeExperiment) {
-      setEditingTitle(null);
-      return;
-    }
-    const trimmed = (editingTitle ?? activeExperiment.title).trim();
-    if (trimmed && trimmed !== activeExperiment.title) {
-      onUpdateTitle(trimmed);
-    }
-    setEditingTitle(null);
-  };
+  useEffect(() => {
+    if (!menuOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [menuOpen]);
+
+  const savedLabel =
+    saveStatus === 'error'
+      ? 'Save error'
+      : saveStatus === 'saving'
+        ? 'Saving...'
+        : `Saved ${formatSavedTime(lastSavedAt)}`;
 
   return (
-    <header className="sticky top-0 z-30 h-14 bg-white border-b border-[#E5E7EB] px-3 lg:px-4 flex items-center justify-between gap-3 no-print">
-      {/* Left: Wordmark + Sidebar Collapse */}
-      <div className="flex items-center gap-2.5 shrink-0">
+    <header className="sticky top-0 z-30 h-11 bg-white border-b border-[#E5E7EB] px-2.5 sm:px-3.5 flex items-center justify-between gap-2 no-print">
+      {/* Left: Nav Toggle + Wordmark + Active Experiment Switcher */}
+      <div className="flex items-center gap-2 min-w-0 flex-1">
+        {onOpenMobileMenu && (
+          <button
+            type="button"
+            onClick={onOpenMobileMenu}
+            aria-label="Open navigation menu"
+            title="Open navigation menu"
+            className="lg:hidden h-7 w-7 inline-flex items-center justify-center rounded-[6px] text-[#4B5563] hover:text-[#111827] hover:bg-[#F3F4F6] transition-colors cursor-pointer shrink-0"
+          >
+            <Menu className="w-4 h-4" strokeWidth={1.75} />
+          </button>
+        )}
         <button
           type="button"
           onClick={onToggleSidebar}
-          aria-label={sidebarCollapsed ? 'Expand navigation sidebar' : 'Collapse navigation sidebar'}
+          aria-label={
+            sidebarCollapsed
+              ? 'Expand navigation sidebar'
+              : 'Collapse navigation sidebar'
+          }
           title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          className="h-8 w-8 inline-flex items-center justify-center rounded-[6px] text-[#4B5563] hover:text-[#111827] hover:bg-[#F3F4F6] transition-colors cursor-pointer"
+          className="hidden lg:inline-flex h-7 w-7 items-center justify-center rounded-[6px] text-[#4B5563] hover:text-[#111827] hover:bg-[#F3F4F6] transition-colors cursor-pointer shrink-0"
         >
           {sidebarCollapsed ? (
             <PanelLeftOpen className="w-4 h-4" strokeWidth={1.75} />
@@ -106,82 +141,66 @@ export function TopBar({
             <PanelLeftClose className="w-4 h-4" strokeWidth={1.75} />
           )}
         </button>
-        <div className="flex items-center gap-2 select-none">
-          <span className="inline-block w-2 h-2 bg-[#0F52BA] rounded-[2px]" aria-hidden="true" />
-          <span className="text-[14px] font-semibold tracking-[-0.02em] text-[#111827] whitespace-nowrap">
-            SEA Workbench
-          </span>
-        </div>
-      </div>
 
-      {/* Center: Active Experiment ID + Editable Title + Status */}
-      <div className="flex-1 min-w-0 max-w-2xl flex items-center justify-center gap-2 overflow-hidden">
-        {activeExperiment ? (
+        <span className="text-[13px] font-semibold tracking-[-0.02em] text-[#111827] whitespace-nowrap select-none shrink-0">
+          SEA Workbench
+        </span>
+
+        {activeExperiment && (
           <>
-            <button
-              type="button"
-              onClick={() => onOpenOverview?.()}
-              className="font-mono tabular-nums text-[12px] font-medium text-[#0F52BA] bg-[#F3F4F6] border border-[#E5E7EB] hover:border-[#0F52BA] rounded-[6px] px-2 py-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-              title={`Open Experiment Overview (${activeExperiment.experimentId} · UUID ${activeExperiment.uuid})`}
-            >
-              {activeExperiment.experimentId}
-            </button>
-            <input
-              type="text"
-              aria-label="Active experiment title"
-              value={displayedTitle}
-              onFocus={() => setEditingTitle(activeExperiment.title)}
-              onChange={(e) => setEditingTitle(e.target.value)}
-              onBlur={commitTitle}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.currentTarget.blur();
-                } else if (e.key === 'Escape') {
-                  setEditingTitle(null);
-                  e.currentTarget.blur();
-                }
-              }}
-              className="flex-1 min-w-[60px] h-8 px-2 text-[13px] font-medium text-[#111827] bg-transparent border border-transparent hover:border-[#D1D5DB] focus:bg-white focus:border-[#0F52BA] rounded-[6px] truncate transition-colors"
-            />
-            <select
-              aria-label="Active experiment status"
-              value={activeExperiment.status}
-              onChange={(e) =>
-                onUpdateStatus(e.target.value as ExperimentStatus)
-              }
-              className="h-8 px-2 text-[12px] font-medium text-[#4B5563] bg-[#F3F4F6] border border-[#E5E7EB] hover:border-[#D1D5DB] focus:bg-white focus:border-[#0F52BA] rounded-[6px] shrink-0 cursor-pointer max-w-[130px] truncate"
-            >
-              {STATUS_OPTIONS.map((st) => (
-                <option key={st} value={st}>
-                  {st}
-                </option>
-              ))}
-            </select>
+            <span className="text-[#D1D5DB] select-none shrink-0" aria-hidden="true">
+              /
+            </span>
+            {experiments.length > 0 && onSelectExperiment ? (
+              <select
+                aria-label="Switch active experiment"
+                title={`${activeExperiment.experimentId} — ${activeExperiment.title} (${activeExperiment.status})`}
+                value={activeExperiment.uuid}
+                onChange={(e) => onSelectExperiment(e.target.value)}
+                className="h-7 py-0 px-2 font-mono tabular-nums text-[12px] font-medium text-[#0F52BA] bg-[#F8F9FA] border border-[#E5E7EB] hover:border-[#0F52BA] focus:bg-white focus:border-[#0F52BA] rounded-[5px] cursor-pointer w-full max-w-[155px] sm:max-w-[260px] md:max-w-[340px] min-w-0"
+              >
+                {experiments.map((exp) => (
+                  <option key={exp.uuid} value={exp.uuid}>
+                    {exp.experimentId} — {exp.title}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span className="font-mono tabular-nums text-[12px] font-medium text-[#0F52BA] truncate">
+                {activeExperiment.experimentId}
+              </span>
+            )}
+            <span className="hidden xl:inline text-[11.5px] text-[#6B7280] whitespace-nowrap shrink-0">
+              {activeExperiment.status}
+            </span>
           </>
-        ) : (
-          <span className="text-[12.5px] text-[#6B7280] whitespace-nowrap">
-            No active experiment selected
-          </span>
         )}
       </div>
 
-      {/* Right: Functional Actions + Save State */}
+      {/* Right: Save Status + Search + Primary New + Secondary Actions Menu */}
       <div className="flex items-center gap-1.5 shrink-0">
         <span
-          className="hidden 2xl:inline-flex items-center gap-1 text-[11px] font-mono tabular-nums text-[#6B7280] mr-1 whitespace-nowrap"
+          className="hidden sm:inline-flex items-center gap-1 text-[11px] font-mono tabular-nums text-[#6B7280] mr-1 whitespace-nowrap"
+          title={savedLabel}
           aria-live="polite"
         >
           {saveStatus === 'error' ? (
             <>
-              <AlertCircle className="w-3.5 h-3.5 text-[#991B1B]" strokeWidth={1.75} />
-              <span className="text-[#991B1B]">Save error</span>
+              <AlertCircle
+                className="w-3.5 h-3.5 text-[#991B1B]"
+                strokeWidth={1.75}
+              />
+              <span className="text-[#991B1B]">Error</span>
             </>
           ) : saveStatus === 'saving' ? (
-            <span>Saving...</span>
+            <span>Saving…</span>
           ) : (
             <>
-              <Check className="w-3.5 h-3.5 text-[#065F46]" strokeWidth={1.75} />
-              <span>Saved {formatSavedTime(lastSavedAt)}</span>
+              <Check
+                className="w-3.5 h-3.5 text-[#065F46]"
+                strokeWidth={1.75}
+              />
+              <span>Saved</span>
             </>
           )}
         </span>
@@ -190,65 +209,143 @@ export function TopBar({
           variant="secondary"
           size="sm"
           onClick={() => onOpenSearch?.()}
-          title="Search all workspace records (Ctrl+K / Cmd+K)"
+          ariaLabel="Search workspace records (Ctrl+K)"
+          title="Search workspace (Ctrl+K)"
         >
           <Search className="w-3.5 h-3.5" strokeWidth={1.75} />
-          <span className="hidden sm:inline">Search</span>
-          <span className="hidden xl:inline font-mono text-[10px] text-[#6B7280] ml-1">
-            ⌘K
-          </span>
+          <span className="hidden md:inline">Search</span>
+          <kbd className="hidden lg:inline-flex items-center px-1 py-0.5 text-[10px] font-sans font-medium leading-none text-[#4B5563] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[3px]">
+            Ctrl+K
+          </kbd>
         </Button>
 
         <Button
           variant="primary"
           size="sm"
           onClick={onOpenNewExperiment}
-          title="Create a new blank experiment"
+          ariaLabel="Create a new blank experiment"
+          title="New experiment"
         >
           <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
           <span className="hidden sm:inline">New Experiment</span>
         </Button>
 
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={onSaveRun}
-          title="Save workspace immediately to local storage"
-        >
-          <Save className="w-3.5 h-3.5" strokeWidth={1.75} />
-          <span className="hidden xl:inline">Save Run</span>
-        </Button>
+        <div className="relative" ref={menuRef}>
+          <Button
+            variant="secondary"
+            size="sm"
+            className="px-2"
+            onClick={() => setMenuOpen((prev) => !prev)}
+            ariaLabel="Workspace menu"
+            title="Backup, print, status & guide"
+          >
+            <MoreHorizontal className="w-4 h-4" strokeWidth={1.75} />
+          </Button>
 
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={onOpenLoadRun}
-          title="Import or export JSON workspace backup"
-        >
-          <FolderOpen className="w-3.5 h-3.5" strokeWidth={1.75} />
-          <span className="hidden xl:inline">Load Run</span>
-        </Button>
+          {menuOpen && (
+            <div
+              role="menu"
+              aria-label="Workspace actions"
+              className="absolute right-0 mt-1.5 w-56 bg-white border border-[#E5E7EB] rounded-[8px] shadow-md py-1.5 z-50 text-[12.5px]"
+            >
+              {activeExperiment && (
+                <div className="px-3 py-1.5 border-b border-[#E5E7EB] mb-1">
+                  <label
+                    htmlFor="topbar-menu-status"
+                    className="block text-[10.5px] font-medium text-[#6B7280] mb-1"
+                  >
+                    Active Status
+                  </label>
+                  <select
+                    id="topbar-menu-status"
+                    aria-label="Active experiment status"
+                    value={activeExperiment.status}
+                    onChange={(e) => {
+                      onUpdateStatus(e.target.value as ExperimentStatus);
+                    }}
+                    className="w-full h-7 px-2 text-[12px] text-[#111827] bg-[#F8F9FA] border border-[#E5E7EB] rounded-[5px] cursor-pointer"
+                  >
+                    {STATUS_OPTIONS.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={onPrintReport}
-          disabled={!activeExperiment}
-          title="Open A4 Lab Report and print"
-        >
-          <Printer className="w-3.5 h-3.5" strokeWidth={1.75} />
-          <span className="hidden xl:inline">Print Report</span>
-        </Button>
+              {activeExperiment && onOpenOverview && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenOverview();
+                  }}
+                  className="w-full px-3 py-1.5 text-left text-[#111827] hover:bg-[#F3F4F6] flex items-center gap-2 cursor-pointer"
+                >
+                  <LayoutDashboard className="w-3.5 h-3.5 text-[#6B7280]" strokeWidth={1.75} />
+                  <span>Overview &amp; Snapshots</span>
+                </button>
+              )}
 
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={() => onOpenDocumentation?.()}
-          title="Open Researcher User Guide, Statistical Scope & Release Notes"
-        >
-          <BookOpen className="w-3.5 h-3.5" strokeWidth={1.75} />
-          <span className="hidden lg:inline">Guide &amp; Scope</span>
-        </Button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onSaveRun();
+                }}
+                className="w-full px-3 py-1.5 text-left text-[#111827] hover:bg-[#F3F4F6] flex items-center gap-2 cursor-pointer"
+              >
+                <Save className="w-3.5 h-3.5 text-[#6B7280]" strokeWidth={1.75} />
+                <span>Save Workspace Now</span>
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onOpenLoadRun();
+                }}
+                className="w-full px-3 py-1.5 text-left text-[#111827] hover:bg-[#F3F4F6] flex items-center gap-2 cursor-pointer"
+              >
+                <FolderOpen className="w-3.5 h-3.5 text-[#6B7280]" strokeWidth={1.75} />
+                <span>Backup / Load JSON…</span>
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                disabled={!activeExperiment}
+                onClick={() => {
+                  setMenuOpen(false);
+                  onPrintReport();
+                }}
+                className="w-full px-3 py-1.5 text-left text-[#111827] hover:bg-[#F3F4F6] disabled:opacity-40 flex items-center gap-2 cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5 text-[#6B7280]" strokeWidth={1.75} />
+                <span>Print A4 Report</span>
+              </button>
+
+              <div className="my-1 border-t border-[#E5E7EB]" />
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onOpenDocumentation?.();
+                }}
+                className="w-full px-3 py-1.5 text-left text-[#111827] hover:bg-[#F3F4F6] flex items-center gap-2 cursor-pointer"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-[#6B7280]" strokeWidth={1.75} />
+                <span>Guide &amp; Scope</span>
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </header>
   );

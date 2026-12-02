@@ -252,8 +252,11 @@ export function InstrumentImportModal({
         </div>
 
         <div>
-          <FieldLabel>Or Paste Tabular Instrument Output (CSV / TSV)</FieldLabel>
+          <FieldLabel htmlFor="inst-import-paste">
+            Or Paste Tabular Instrument Output (CSV / TSV)
+          </FieldLabel>
           <textarea
+            id="inst-import-paste"
             rows={4}
             value={rawText}
             onChange={(e) =>
@@ -265,10 +268,11 @@ export function InstrumentImportModal({
         </div>
 
         {/* Step 2: Explicit Import Defaults (no silent guessing) */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 pt-2 border-t border-[#E5E7EB]">
-          <div>
-            <FieldLabel>Fallback Conc Unit</FieldLabel>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 items-end pt-2 border-t border-[#E5E7EB]">
+          <div className="min-w-0">
+            <FieldLabel htmlFor="inst-import-conc-unit">Fallback Conc Unit</FieldLabel>
             <input
+              id="inst-import-conc-unit"
               type="text"
               value={defaultConcUnit}
               onChange={(e) => setDefaultConcUnit(e.target.value)}
@@ -276,9 +280,10 @@ export function InstrumentImportModal({
               className={inputBaseClass}
             />
           </div>
-          <div>
-            <FieldLabel>Fallback Signal Unit</FieldLabel>
+          <div className="min-w-0">
+            <FieldLabel htmlFor="inst-import-sig-unit">Fallback Signal Unit</FieldLabel>
             <input
+              id="inst-import-sig-unit"
               type="text"
               value={defaultSignalUnit}
               onChange={(e) => setDefaultSignalUnit(e.target.value)}
@@ -286,9 +291,10 @@ export function InstrumentImportModal({
               className={inputBaseClass}
             />
           </div>
-          <div>
-            <FieldLabel>Reported Value Basis</FieldLabel>
+          <div className="min-w-0">
+            <FieldLabel htmlFor="inst-import-basis">Reported Value Basis</FieldLabel>
             <select
+              id="inst-import-basis"
               value={defaultValueBasis}
               onChange={(e) =>
                 setDefaultValueBasis(e.target.value as ReportedValueBasis)
@@ -302,9 +308,10 @@ export function InstrumentImportModal({
               <option value="unspecified">Unspecified</option>
             </select>
           </div>
-          <div>
-            <FieldLabel>Provenance</FieldLabel>
+          <div className="min-w-0">
+            <FieldLabel htmlFor="inst-import-prov">Provenance</FieldLabel>
             <select
+              id="inst-import-prov"
               value={defaultProvenance}
               onChange={(e) =>
                 setDefaultProvenance(e.target.value as DataProvenance)
@@ -328,10 +335,11 @@ export function InstrumentImportModal({
               <div className="flex items-center gap-2">
                 <input
                   type="text"
+                  aria-label="Template name"
                   value={templateName}
                   onChange={(e) => setTemplateName(e.target.value)}
                   placeholder="Save mapping as template..."
-                  className="h-7 px-2 text-[12px] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[4px]"
+                  className="h-7 px-2 text-[12px] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[4px] placeholder:text-[#6B7280]"
                 />
                 <Button
                   size="sm"
@@ -353,9 +361,15 @@ export function InstrumentImportModal({
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
               {COLUMN_FIELDS.map((field) => (
-                <div key={field.key}>
-                  <FieldLabel required={field.required}>{field.label}</FieldLabel>
+                <div key={field.key} className="min-w-0">
+                  <FieldLabel
+                    htmlFor={`inst-map-${field.key}`}
+                    required={field.required}
+                  >
+                    {field.label}
+                  </FieldLabel>
                   <select
+                    id={`inst-map-${field.key}`}
                     value={mapping[field.key] ?? ''}
                     onChange={(e) =>
                       setMapping((prev) => ({
@@ -425,19 +439,24 @@ export function InstrumentImportModal({
               </label>
             )}
 
-            <div className="max-h-48 overflow-auto border border-[#E5E7EB] rounded-[6px]">
+            <div
+              tabIndex={0}
+              role="region"
+              aria-label="Instrument import validation preview table"
+              className="max-h-48 overflow-auto border border-[#E5E7EB] rounded-[6px]"
+            >
               <table className="w-full text-[11.5px] border-collapse">
                 <thead className="bg-[#F8F9FA] sticky top-0 border-b border-[#E5E7EB]">
-                  <tr className="text-left text-[10.5px] uppercase text-[#6B7280]">
-                    <th className="px-2 py-1.5">Row</th>
-                    <th className="px-2 py-1.5">Status</th>
-                    <th className="px-2 py-1.5">Sample ID</th>
-                    <th className="px-2 py-1.5">Analyte</th>
-                    <th className="px-2 py-1.5">Stage</th>
-                    <th className="px-2 py-1.5 text-right">Conc</th>
-                    <th className="px-2 py-1.5">Qualifier</th>
-                    <th className="px-2 py-1.5">Unit</th>
-                    <th className="px-2 py-1.5">Diagnostics</th>
+                  <tr className="text-left text-[11px] font-semibold tracking-[0.01em] text-[#4B5563]">
+                    <th scope="col" className="px-2 py-1.5">Row</th>
+                    <th scope="col" className="px-2 py-1.5">Status</th>
+                    <th scope="col" className="px-2 py-1.5">Sample ID</th>
+                    <th scope="col" className="px-2 py-1.5">Analyte</th>
+                    <th scope="col" className="px-2 py-1.5">Stage</th>
+                    <th scope="col" className="px-2 py-1.5 text-right">Conc</th>
+                    <th scope="col" className="px-2 py-1.5">Qualifier</th>
+                    <th scope="col" className="px-2 py-1.5">Unit</th>
+                    <th scope="col" className="px-2 py-1.5">Diagnostics</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F3F4F6]">

@@ -1274,7 +1274,7 @@ test('25. performance benchmark on 100, 500, and 1,000 survey measurement rows c
  * ============================================================================ */
 
 test('26. Phase 4 multi-session architecture ships 2 labeled synthetic sessions, blank creation, and independent deep duplication', () => {
-  assert.equal(APP_VERSION, '1.0.0-rc.2');
+  assert.equal(APP_VERSION, '1.0.0-rc.3');
   assert.equal(WORKSPACE_SCHEMA_VERSION, '6.0.0');
 
   const demo = createInitialDemoWorkspace();

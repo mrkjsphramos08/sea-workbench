@@ -297,10 +297,11 @@ export function AnalyticalOverviewTab({
             subtitle="Editable session provenance, instrument attribution, and method reference."
             actions={<ProvenanceIndicator provenance={session.provenance} />}
           />
-          <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <FieldLabel>Session ID</FieldLabel>
+          <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+            <div className="min-w-0">
+              <FieldLabel htmlFor="ana-session-id">Session ID</FieldLabel>
               <input
+                id="ana-session-id"
                 type="text"
                 value={session.sessionId}
                 onChange={(e) =>
@@ -309,9 +310,10 @@ export function AnalyticalOverviewTab({
                 className={`${inputBaseClass} font-mono`}
               />
             </div>
-            <div>
-              <FieldLabel>Analytical Technique</FieldLabel>
+            <div className="min-w-0">
+              <FieldLabel htmlFor="ana-session-technique">Analytical Technique</FieldLabel>
               <select
+                id="ana-session-technique"
                 value={session.technique}
                 onChange={(e) =>
                   onUpdateSessionMeta({
@@ -329,9 +331,12 @@ export function AnalyticalOverviewTab({
             </div>
 
             {session.technique === 'Other' && (
-              <div className="sm:col-span-2">
-                <FieldLabel>Custom Technique Description</FieldLabel>
+              <div className="sm:col-span-2 min-w-0">
+                <FieldLabel htmlFor="ana-session-custom-tech">
+                  Custom Technique Description
+                </FieldLabel>
                 <input
+                  id="ana-session-custom-tech"
                   type="text"
                   value={session.customTechniqueName}
                   onChange={(e) =>
@@ -343,9 +348,10 @@ export function AnalyticalOverviewTab({
               </div>
             )}
 
-            <div className="sm:col-span-2">
-              <FieldLabel>Session Title</FieldLabel>
+            <div className="sm:col-span-2 min-w-0">
+              <FieldLabel htmlFor="ana-session-title">Session Title</FieldLabel>
               <input
+                id="ana-session-title"
                 type="text"
                 value={session.title}
                 onChange={(e) => onUpdateSessionMeta({ title: e.target.value })}
@@ -353,9 +359,10 @@ export function AnalyticalOverviewTab({
               />
             </div>
 
-            <div>
-              <FieldLabel>Instrument Manufacturer</FieldLabel>
+            <div className="min-w-0">
+              <FieldLabel htmlFor="ana-session-mfr">Instrument Manufacturer</FieldLabel>
               <input
+                id="ana-session-mfr"
                 type="text"
                 value={session.instrumentManufacturer}
                 onChange={(e) =>
@@ -365,9 +372,10 @@ export function AnalyticalOverviewTab({
                 className={inputBaseClass}
               />
             </div>
-            <div>
-              <FieldLabel>Instrument Model</FieldLabel>
+            <div className="min-w-0">
+              <FieldLabel htmlFor="ana-session-model">Instrument Model</FieldLabel>
               <input
+                id="ana-session-model"
                 type="text"
                 value={session.instrumentModel}
                 onChange={(e) =>
@@ -378,9 +386,12 @@ export function AnalyticalOverviewTab({
               />
             </div>
 
-            <div>
-              <FieldLabel>Instrument Identifier / Asset Tag</FieldLabel>
+            <div className="min-w-0">
+              <FieldLabel htmlFor="ana-session-asset">
+                Instrument Identifier / Asset Tag
+              </FieldLabel>
               <input
+                id="ana-session-asset"
                 type="text"
                 value={session.instrumentIdentifier}
                 onChange={(e) =>
@@ -390,9 +401,10 @@ export function AnalyticalOverviewTab({
                 className={`${inputBaseClass} font-mono`}
               />
             </div>
-            <div>
-              <FieldLabel>Method / SOP Reference</FieldLabel>
+            <div className="min-w-0">
+              <FieldLabel htmlFor="ana-session-sop">Method / SOP Reference</FieldLabel>
               <input
+                id="ana-session-sop"
                 type="text"
                 value={session.methodReference}
                 onChange={(e) =>
@@ -403,18 +415,20 @@ export function AnalyticalOverviewTab({
               />
             </div>
 
-            <div>
-              <FieldLabel>Analyst</FieldLabel>
+            <div className="min-w-0">
+              <FieldLabel htmlFor="ana-session-analyst">Analyst</FieldLabel>
               <input
+                id="ana-session-analyst"
                 type="text"
                 value={session.analyst}
                 onChange={(e) => onUpdateSessionMeta({ analyst: e.target.value })}
                 className={inputBaseClass}
               />
             </div>
-            <div>
-              <FieldLabel>Analysis Date</FieldLabel>
+            <div className="min-w-0">
+              <FieldLabel htmlFor="ana-session-date">Analysis Date</FieldLabel>
               <input
+                id="ana-session-date"
                 type="date"
                 value={session.analysisDate}
                 onChange={(e) =>
@@ -424,9 +438,10 @@ export function AnalyticalOverviewTab({
               />
             </div>
 
-            <div>
-              <FieldLabel>Data Provenance</FieldLabel>
+            <div className="min-w-0">
+              <FieldLabel htmlFor="ana-session-prov">Data Provenance</FieldLabel>
               <select
+                id="ana-session-prov"
                 value={session.provenance}
                 onChange={(e) =>
                   onUpdateSessionMeta({
@@ -442,9 +457,12 @@ export function AnalyticalOverviewTab({
                 ))}
               </select>
             </div>
-            <div>
-              <FieldLabel>Scientific Review Status</FieldLabel>
+            <div className="min-w-0">
+              <FieldLabel htmlFor="ana-session-review">
+                Scientific Review Status
+              </FieldLabel>
               <select
+                id="ana-session-review"
                 value={session.scientificReviewStatus}
                 onChange={(e) =>
                   onUpdateSessionMeta({
@@ -461,9 +479,12 @@ export function AnalyticalOverviewTab({
               </select>
             </div>
 
-            <div className="sm:col-span-2">
-              <FieldLabel>Sample Matrix Description</FieldLabel>
+            <div className="sm:col-span-2 min-w-0">
+              <FieldLabel htmlFor="ana-session-matrix">
+                Sample Matrix Description
+              </FieldLabel>
               <input
+                id="ana-session-matrix"
                 type="text"
                 value={session.matrixDescription}
                 onChange={(e) =>
@@ -474,16 +495,19 @@ export function AnalyticalOverviewTab({
               />
             </div>
 
-            <div className="sm:col-span-2">
-              <FieldLabel>Analyst Notes & Recorded Conditions</FieldLabel>
+            <div className="sm:col-span-2 min-w-0">
+              <FieldLabel htmlFor="ana-session-notes">
+                Analyst Notes &amp; Recorded Conditions
+              </FieldLabel>
               <textarea
+                id="ana-session-notes"
                 rows={3}
                 value={session.observations}
                 onChange={(e) =>
                   onUpdateSessionMeta({ observations: e.target.value })
                 }
                 placeholder="Record analytical run observations, drift notes, or sample handling remarks..."
-                className="w-full p-2.5 text-[12.5px] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[6px] focus:bg-white focus:border-[#0F52BA]"
+                className="w-full p-2.5 text-[12.5px] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[6px] placeholder:text-[#6B7280] focus:bg-white focus:border-[#0F52BA]"
               />
             </div>
           </div>
@@ -534,9 +558,10 @@ export function AnalyticalOverviewTab({
                         )}
                       </div>
                       <div className="grid grid-cols-3 gap-2">
-                        <div>
-                          <FieldLabel>Symbol</FieldLabel>
+                        <div className="min-w-0">
+                          <FieldLabel htmlFor={`analyte-sym-${an.id}`}>Symbol</FieldLabel>
                           <input
+                            id={`analyte-sym-${an.id}`}
                             type="text"
                             value={an.symbol}
                             onChange={(e) =>
@@ -545,9 +570,12 @@ export function AnalyticalOverviewTab({
                             className={`${inputBaseClass} font-mono`}
                           />
                         </div>
-                        <div>
-                          <FieldLabel unit="nm">Wavelength</FieldLabel>
+                        <div className="min-w-0">
+                          <FieldLabel htmlFor={`analyte-wl-${an.id}`} unit="nm">
+                            Wavelength
+                          </FieldLabel>
                           <NumericInput
+                            id={`analyte-wl-${an.id}`}
                             value={an.wavelengthNm}
                             onChange={(val) =>
                               onUpdateAnalyte(an.id, { wavelengthNm: val })
@@ -555,9 +583,10 @@ export function AnalyticalOverviewTab({
                             placeholder="Optional"
                           />
                         </div>
-                        <div>
-                          <FieldLabel>Unit</FieldLabel>
+                        <div className="min-w-0">
+                          <FieldLabel htmlFor={`analyte-unit-${an.id}`}>Unit</FieldLabel>
                           <input
+                            id={`analyte-unit-${an.id}`}
                             type="text"
                             value={an.measurementUnit}
                             onChange={(e) =>
@@ -570,8 +599,11 @@ export function AnalyticalOverviewTab({
                         </div>
                       </div>
                       <div className="mt-2">
-                        <FieldLabel>Associated Calibration Dataset</FieldLabel>
+                        <FieldLabel htmlFor={`analyte-cal-${an.id}`}>
+                          Associated Calibration Dataset
+                        </FieldLabel>
                         <select
+                          id={`analyte-cal-${an.id}`}
                           value={an.calibrationDatasetId ?? ''}
                           onChange={(e) =>
                             onUpdateAnalyte(an.id, {
@@ -603,6 +635,7 @@ export function AnalyticalOverviewTab({
                 <div className="grid grid-cols-2 gap-2">
                   <input
                     type="text"
+                    aria-label="New analyte symbol"
                     value={newSymbol}
                     onChange={(e) => setNewSymbol(e.target.value)}
                     placeholder="Symbol (e.g. Pd, Al)"
@@ -610,18 +643,21 @@ export function AnalyticalOverviewTab({
                   />
                   <input
                     type="text"
+                    aria-label="New analyte name"
                     value={newName}
                     onChange={(e) => setNewName(e.target.value)}
                     placeholder="Name (e.g. Palladium)"
                     className={inputBaseClass}
                   />
                   <NumericInput
+                    ariaLabel="New analyte wavelength in nm"
                     value={newWavelength}
                     onChange={setNewWavelength}
                     placeholder="Wavelength (nm)"
                   />
                   <input
                     type="text"
+                    aria-label="New analyte concentration unit"
                     value={newUnit}
                     onChange={(e) => setNewUnit(e.target.value)}
                     placeholder="Unit (e.g. ppm)"

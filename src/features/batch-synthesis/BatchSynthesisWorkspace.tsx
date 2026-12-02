@@ -6,9 +6,10 @@ import {
   Plus,
   Trash2,
   AlertTriangle,
-  Lock,
   BookmarkPlus,
   FileStack,
+  ChevronDown,
+  ChevronRight,
 } from 'lucide-react';
 import {
   BatchConfiguration,
@@ -30,6 +31,7 @@ import {
   ConfirmDialog,
   FieldLabel,
   NumericInput,
+  PROVENANCE_LABELS,
   Panel,
   PanelHeader,
   ProvenanceIndicator,
@@ -113,6 +115,7 @@ export function BatchSynthesisWorkspace({
   const [templateNameDraft, setTemplateNameDraft] = useState('');
   const [templateDescDraft, setTemplateDescDraft] = useState('');
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
+  const [showPlanDetails, setShowPlanDetails] = useState(false);
 
   const calcBoundary = useMemo(
     () => evaluateBatchSynthesisBoundary(experiment.batch),
@@ -152,42 +155,34 @@ export function BatchSynthesisWorkspace({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3.5">
       <WorkspaceHeader
-        title="Batch Synthesis & Research Planning"
-        description="Configure experiment metadata, lock immutable material snapshots, document structured research plans and deviations, and record planned versus actual batch synthesis parameters."
+        title="Batch & Materials"
+        description="Configure experiment metadata, lock material snapshots, and record planned versus actual batch parameters."
         metadata={
           <>
-            <span>
-              Record:{' '}
-              <strong className="font-mono text-[#0F52BA]">
-                {experiment.experimentId}
-              </strong>
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              Data Version:{' '}
-              <span className="font-mono">{experiment.dataVersion}</span>
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              Calc Engine Boundary:{' '}
-              <span className="font-mono">{calcBoundary.engineVersion}</span>
-            </span>
+            <strong className="font-mono text-[#0F52BA]">
+              {experiment.experimentId}
+            </strong>
             <span aria-hidden="true">·</span>
             <ProvenanceIndicator provenance={experiment.batch.dataProvenance} />
+            <span aria-hidden="true">·</span>
+            <span className="font-mono tabular-nums text-[#4B5563]">
+              Inputs {calcBoundary.inputCompleteness.completedCount}/
+              {calcBoundary.inputCompleteness.totalCount}
+            </span>
           </>
         }
       />
 
-      {/* Responsive 40% / 60% two-column layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* LEFT COLUMN (~40% = 5 cols): Inputs & Configuration */}
-        <div className="lg:col-span-5 space-y-5">
+      {/* Responsive 45% / 55% two-column layout */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        {/* LEFT COLUMN (5 cols): Metadata & Material Snapshots */}
+        <div className="lg:col-span-5 space-y-3.5">
           {/* 1. Experiment Information */}
           <Panel>
-            <PanelHeader title="Experiment Information" />
-            <div className="p-4 space-y-3">
+            <PanelHeader title="Experiment Metadata" />
+            <div className="p-3 space-y-2.5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <FieldLabel htmlFor="batch-researcher">Researcher</FieldLabel>
@@ -215,8 +210,8 @@ export function BatchSynthesisWorkspace({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                <div className="min-w-0">
                   <FieldLabel htmlFor="batch-project">Research Project</FieldLabel>
                   <select
                     id="batch-project"
@@ -234,7 +229,7 @@ export function BatchSynthesisWorkspace({
                     ))}
                   </select>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <FieldLabel htmlFor="batch-review-status">
                     Scientific Review Status
                   </FieldLabel>
@@ -273,11 +268,8 @@ export function BatchSynthesisWorkspace({
 
           {/* 2. Support & Precursor Selection with Immutable Snapshots */}
           <Panel>
-            <PanelHeader
-              title="Material Selection & Snapshots"
-              subtitle="Selected materials are snapshotted into this experiment so later database edits never alter historical records."
-            />
-            <div className="p-4 space-y-4">
+            <PanelHeader title="Support & Precursor Snapshots" />
+            <div className="p-3 space-y-3">
               {/* Support */}
               <div className="space-y-2">
                 <FieldLabel htmlFor="batch-support-select">
@@ -452,11 +444,8 @@ export function BatchSynthesisWorkspace({
 
           {/* 3. Experimental Configuration: Planned vs Actual */}
           <Panel>
-            <PanelHeader
-              title="Planned vs. Actual Parameters"
-              subtitle="Leave unmeasured fields blank; missing measurements are never coerced to zero."
-            />
-            <div className="p-4 space-y-3.5">
+            <PanelHeader title="Planned vs. Actual Parameters" />
+            <div className="p-3 space-y-3">
               <div>
                 <FieldLabel htmlFor="batch-provenance">
                   Batch Record Provenance
@@ -473,7 +462,7 @@ export function BatchSynthesisWorkspace({
                 >
                   {PROVENANCE_OPTIONS.map((p) => (
                     <option key={p} value={p}>
-                      {p.replace(/_/g, ' ')}
+                      {PROVENANCE_LABELS[p]}
                     </option>
                   ))}
                 </select>
@@ -716,259 +705,165 @@ export function BatchSynthesisWorkspace({
           </Panel>
         </div>
 
-        {/* RIGHT COLUMN (~60% = 7 cols): Results, Scientific Validation & Observations */}
-        <div className="lg:col-span-7 space-y-5">
-          {/* Results Panel */}
+        {/* RIGHT COLUMN (7 cols): Recorded Summary, Observations & Collapsible Research Plan */}
+        <div className="lg:col-span-7 space-y-3.5">
+          {/* Recorded Summary Panel */}
           <Panel>
             <PanelHeader
-              title="Synthesis Results & Scientific Review Boundary"
-              subtitle="Explicit separation between recorded experiment values and SEA domain models pending independent scientific review."
-            />
-            <div className="p-4 space-y-4">
-              <div className="p-3 bg-[#FFFBEB] border border-[#FDE68A] rounded-[6px] flex items-start gap-2.5 text-[12.5px] text-[#92400E]">
-                <Lock className="w-4 h-4 mt-0.5 shrink-0" strokeWidth={1.75} />
-                <div>
-                  <div className="font-semibold">
-                    Scientific Review Boundary ({calcBoundary.engineVersion})
-                  </div>
-                  <p className="mt-0.5 leading-relaxed">
-                    {calcBoundary.notice}
-                  </p>
-                </div>
-              </div>
-
-              {/* Recorded Values Summary Table */}
-              <div>
-                <div className="text-[11px] uppercase tracking-[0.06em] font-medium text-[#6B7280] mb-2">
-                  Recorded Planned vs. Actual Comparison
-                </div>
-                <div className="overflow-x-auto border border-[#E5E7EB] rounded-[6px]">
-                  <table className="w-full text-left border-collapse text-[12.5px]">
-                    <thead>
-                      <tr className="bg-[#F3F4F6] border-b border-[#E5E7EB] text-[11px] uppercase tracking-[0.05em] text-[#4B5563]">
-                        <th className="py-2 px-3 font-medium">Parameter</th>
-                        <th className="py-2 px-3 font-medium text-right">Planned</th>
-                        <th className="py-2 px-3 font-medium text-right">Actual / Recorded</th>
-                        <th className="py-2 px-3 font-medium">Unit</th>
-                        <th className="py-2 px-3 font-medium">Provenance</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#E5E7EB]">
-                      {[
-                        {
-                          label: 'Support Mass',
-                          planned: experiment.batch.plannedSupportMassG,
-                          actual: experiment.batch.actualSupportMassG,
-                          unit: 'g',
-                          decimals: 3,
-                        },
-                        {
-                          label: 'Solution Volume',
-                          planned: experiment.batch.plannedSolutionVolumeMl,
-                          actual: experiment.batch.actualSolutionVolumeMl,
-                          unit: 'mL',
-                          decimals: 2,
-                        },
-                        {
-                          label: 'Surface Loading (SL)',
-                          planned: experiment.batch.plannedSurfaceLoadingM2L,
-                          actual: experiment.batch.actualSurfaceLoadingM2L,
-                          unit: 'm²/L',
-                          decimals: 1,
-                        },
-                        {
-                          label: 'Metal Loading',
-                          planned: experiment.batch.plannedTargetMetalLoadingWtPct,
-                          actual: experiment.batch.actualMeasuredMetalLoadingWtPct,
-                          unit: 'wt%',
-                          decimals: 2,
-                        },
-                        {
-                          label: 'Initial pH',
-                          planned: experiment.batch.plannedInitialPh,
-                          actual: experiment.batch.actualInitialPh,
-                          unit: 'pH',
-                          decimals: 2,
-                        },
-                        {
-                          label: 'Final Equilibrium pH',
-                          planned: null,
-                          actual: experiment.batch.actualFinalPh,
-                          unit: 'pH',
-                          decimals: 2,
-                        },
-                        {
-                          label: 'Precursor Concentration',
-                          planned: experiment.batch.plannedPrecursorConcPpm,
-                          actual: experiment.batch.actualPrecursorConcPpm,
-                          unit: 'ppm',
-                          decimals: 1,
-                        },
-                      ].map((row) => (
-                        <tr key={row.label}>
-                          <td className="py-2 px-3 text-[#111827] font-medium">
-                            {row.label}
-                          </td>
-                          <td className="py-2 px-3 text-right font-mono tabular-nums text-[#4B5563]">
-                            {formatScientificNumber(row.planned, row.decimals)}
-                          </td>
-                          <td className="py-2 px-3 text-right font-mono tabular-nums text-[#0F52BA] font-medium">
-                            {formatScientificNumber(row.actual, row.decimals)}
-                          </td>
-                          <td className="py-2 px-3 font-mono text-[11.5px] text-[#6B7280]">
-                            {row.unit}
-                          </td>
-                          <td className="py-2 px-3">
-                            <ProvenanceIndicator
-                              provenance={
-                                row.actual === null && row.planned === null
-                                  ? 'unavailable'
-                                  : experiment.batch.dataProvenance
-                              }
-                            />
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              {/* Derived Domain Outputs Pending Review */}
-              <div>
-                <div className="text-[11px] uppercase tracking-[0.06em] font-medium text-[#6B7280] mb-2">
-                  Derived SEA Domain Outputs (Pending Independent Scientific Review)
-                </div>
-                <div className="overflow-x-auto border border-[#E5E7EB] rounded-[6px]">
-                  <table className="w-full text-left border-collapse text-[12.5px]">
-                    <thead>
-                      <tr className="bg-[#F3F4F6] border-b border-[#E5E7EB] text-[11px] uppercase tracking-[0.05em] text-[#4B5563]">
-                        <th className="py-2 px-3 font-medium">Output Quantity</th>
-                        <th className="py-2 px-3 font-medium text-right">Value</th>
-                        <th className="py-2 px-3 font-medium">Unit</th>
-                        <th className="py-2 px-3 font-medium">Review Status</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#E5E7EB]">
-                      {calcBoundary.fields.map((field) => (
-                        <tr key={field.key}>
-                          <td className="py-2 px-3">
-                            <div className="font-medium text-[#111827]">
-                              {field.label}
-                            </div>
-                            <div className="text-[11px] text-[#6B7280]">
-                              {field.reason}
-                            </div>
-                          </td>
-                          <td className="py-2 px-3 text-right font-mono tabular-nums text-[#6B7280]">
-                            —
-                          </td>
-                          <td className="py-2 px-3 font-mono text-[11.5px] text-[#6B7280]">
-                            {field.unit}
-                          </td>
-                          <td className="py-2 px-3">
-                            <span className="inline-flex px-2 py-0.5 text-[11px] font-medium text-[#92400E] bg-[#FFFBEB] border border-[#FDE68A] rounded-[4px] whitespace-nowrap">
-                              Pending Scientific Review
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          </Panel>
-
-          {/* Scientific Validation Panel */}
-          <Panel>
-            <PanelHeader
-              title="Scientific Data Integrity & Input Readiness"
-              subtitle="Audits material snapshots, verification status, and missing fields without generating unreviewed recommendations."
+              title="Recorded Planned vs. Actual Summary"
               actions={
-                <span className="font-mono tabular-nums text-[12px] text-[#0F52BA] font-medium">
-                  Inputs: {calcBoundary.inputCompleteness.completedCount}/
-                  {calcBoundary.inputCompleteness.totalCount}
+                <span className="text-[11px] font-mono text-[#6B7280]">
+                  {calcBoundary.engineVersion}
                 </span>
               }
             />
-            <div className="p-4 space-y-2.5 text-[12.5px]">
-              {[
-                {
-                  label: 'Support material snapshot attached',
-                  ok: calcBoundary.inputCompleteness.hasSupportSnapshot,
-                  detail: supportSnap
-                    ? `${supportSnap.name} (${supportSnap.verificationStatus})`
-                    : 'Not selected',
-                },
-                {
-                  label: 'Precursor material snapshot attached',
-                  ok: calcBoundary.inputCompleteness.hasPrecursorSnapshot,
-                  detail: precursorSnap
-                    ? `${precursorSnap.name} (${precursorSnap.verificationStatus})`
-                    : 'Not selected',
-                },
-                {
-                  label: 'Planned support mass & solution volume recorded',
-                  ok:
-                    calcBoundary.inputCompleteness.hasPlannedMass &&
-                    calcBoundary.inputCompleteness.hasPlannedVolume,
-                  detail:
-                    calcBoundary.inputCompleteness.hasPlannedMass &&
-                    calcBoundary.inputCompleteness.hasPlannedVolume
-                      ? 'Both quantities present'
-                      : 'One or more quantities unrecorded',
-                },
-                {
-                  label: 'Material property verification check',
-                  ok:
-                    supportSnap?.verificationStatus === 'literature_verified' &&
-                    precursorSnap?.verificationStatus === 'literature_verified',
-                  detail:
-                    supportSnap?.verificationStatus === 'literature_verified' &&
-                    precursorSnap?.verificationStatus === 'literature_verified'
-                      ? 'Both materials literature-verified'
-                      : 'Contains unverified or synthetic demonstration fixtures',
-                },
-              ].map((check) => (
-                <div
-                  key={check.label}
-                  className="flex items-start justify-between gap-4 py-2 border-b border-[#F3F4F6] last:border-b-0"
-                >
-                  <div>
-                    <div className="font-medium text-[#111827]">{check.label}</div>
-                    <div className="text-[11.5px] text-[#6B7280]">{check.detail}</div>
-                  </div>
-                  <span
-                    className={`px-2 py-0.5 text-[11px] font-medium border rounded-[4px] whitespace-nowrap ${
-                      check.ok
-                        ? 'text-[#065F46] bg-[#ECFDF5] border-[#A7F3D0]'
-                        : 'text-[#92400E] bg-[#FFFBEB] border-[#FDE68A]'
-                    }`}
-                  >
-                    {check.ok ? 'Recorded' : 'Attention'}
+            <div className="p-3 space-y-2.5">
+              <div className="overflow-x-auto border border-[#E5E7EB] rounded-[6px]">
+                <table className="w-full text-left border-collapse text-[12.5px]">
+                  <thead>
+                    <tr className="bg-[#F3F4F6] border-b border-[#E5E7EB] text-[11px] font-semibold tracking-[0.01em] text-[#4B5563]">
+                      <th scope="col" className="py-2 px-3 font-semibold">
+                        Parameter
+                      </th>
+                      <th
+                        scope="col"
+                        className="py-2 px-3 font-semibold text-right"
+                      >
+                        Planned
+                      </th>
+                      <th
+                        scope="col"
+                        className="py-2 px-3 font-semibold text-right"
+                      >
+                        Actual
+                      </th>
+                      <th scope="col" className="py-2 px-3 font-semibold">
+                        Unit
+                      </th>
+                      <th scope="col" className="py-2 px-3 font-semibold">
+                        Provenance
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E5E7EB]">
+                    {[
+                      {
+                        label: 'Support Mass',
+                        planned: experiment.batch.plannedSupportMassG,
+                        actual: experiment.batch.actualSupportMassG,
+                        unit: 'g',
+                        decimals: 3,
+                      },
+                      {
+                        label: 'Solution Volume',
+                        planned: experiment.batch.plannedSolutionVolumeMl,
+                        actual: experiment.batch.actualSolutionVolumeMl,
+                        unit: 'mL',
+                        decimals: 2,
+                      },
+                      {
+                        label: 'Surface Loading (SL)',
+                        planned: experiment.batch.plannedSurfaceLoadingM2L,
+                        actual: experiment.batch.actualSurfaceLoadingM2L,
+                        unit: 'm²/L',
+                        decimals: 1,
+                      },
+                      {
+                        label: 'Metal Loading',
+                        planned: experiment.batch.plannedTargetMetalLoadingWtPct,
+                        actual: experiment.batch.actualMeasuredMetalLoadingWtPct,
+                        unit: 'wt%',
+                        decimals: 2,
+                      },
+                      {
+                        label: 'Initial pH',
+                        planned: experiment.batch.plannedInitialPh,
+                        actual: experiment.batch.actualInitialPh,
+                        unit: 'pH',
+                        decimals: 2,
+                      },
+                      {
+                        label: 'Final Equilibrium pH',
+                        planned: null,
+                        actual: experiment.batch.actualFinalPh,
+                        unit: 'pH',
+                        decimals: 2,
+                      },
+                      {
+                        label: 'Precursor Concentration',
+                        planned: experiment.batch.plannedPrecursorConcPpm,
+                        actual: experiment.batch.actualPrecursorConcPpm,
+                        unit: 'ppm',
+                        decimals: 1,
+                      },
+                    ].map((row) => (
+                      <tr key={row.label}>
+                        <td className="py-1.5 px-3 text-[#111827] font-medium">
+                          {row.label}
+                        </td>
+                        <td className="py-1.5 px-3 text-right font-mono tabular-nums text-[#4B5563]">
+                          {formatScientificNumber(row.planned, row.decimals)}
+                        </td>
+                        <td className="py-1.5 px-3 text-right font-mono tabular-nums text-[#0F52BA] font-medium">
+                          {formatScientificNumber(row.actual, row.decimals)}
+                        </td>
+                        <td className="py-1.5 px-3 font-mono text-[11.5px] text-[#6B7280]">
+                          {row.unit}
+                        </td>
+                        <td className="py-1.5 px-3">
+                          <ProvenanceIndicator
+                            provenance={
+                              row.actual === null && row.planned === null
+                                ? 'unavailable'
+                                : experiment.batch.dataProvenance
+                            }
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[#6B7280]">
+                <span>
+                  Stoichiometric monolayer and solution-prep calculations are deferred pending specialist review.
+                </span>
+                {experiment.isDemonstration && (
+                  <span className="inline-flex items-center gap-1 text-[#92400E] font-medium">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                    Synthetic Demo Record
                   </span>
-                </div>
-              ))}
-              {experiment.isDemonstration && (
-                <div className="pt-2 flex items-center gap-2 text-[12px] text-[#92400E]">
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
-                  <span>
-                    This record is flagged as a Synthetic Demonstration Fixture and must not be cited as validated laboratory evidence.
-                  </span>
-                </div>
-              )}
+                )}
+              </div>
             </div>
           </Panel>
 
-          {/* Research Planning, Deviations & Reusable Documentation Templates */}
+          {/* Collapsible Research Plan, Deviations & Documentation Templates */}
           {onUpdateResearchPlan && (
             <Panel>
-              <PanelHeader
-                title="Research Plan, Deviations & Documentation Templates"
-                subtitle="Structured planning metadata and documentation-only templates (never operational chemical preparation instructions)."
-              />
-              <div className="p-4 space-y-4">
+              <button
+                type="button"
+                onClick={() => setShowPlanDetails((v) => !v)}
+                aria-expanded={showPlanDetails}
+                className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-[#F8F9FA] transition-colors cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[#111827]">
+                  {showPlanDetails ? (
+                    <ChevronDown className="w-3.5 h-3.5 text-[#6B7280]" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5 text-[#6B7280]" />
+                  )}
+                  Research Plan, Deviations &amp; Templates
+                </span>
+                <span className="text-[11px] font-mono text-[#6B7280]">
+                  {(experiment.researchPlan?.researchQuestions ?? []).length} Q ·{' '}
+                  {(experiment.researchPlan?.deviations ?? []).length} dev ·{' '}
+                  {experimentTemplates.length} templates
+                </span>
+              </button>
+              {showPlanDetails && (
+              <div className="p-3 border-t border-[#E5E7EB] space-y-3.5">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <div>
                     <FieldLabel htmlFor="plan-questions">
@@ -1272,16 +1167,14 @@ export function BatchSynthesisWorkspace({
                   </div>
                 )}
               </div>
+              )}
             </Panel>
           )}
 
           {/* Observations */}
           <Panel>
-            <PanelHeader
-              title="Synthesis Observations"
-              subtitle="Timestamped synthesis notes linked to this experiment and included in the A4 report."
-            />
-            <div className="p-4 space-y-3">
+            <PanelHeader title={`Synthesis Observations (${synthesisObservations.length})`} />
+            <div className="p-3 space-y-2.5">
               <form onSubmit={handleAddObs} className="flex gap-2">
                 <input
                   type="text"

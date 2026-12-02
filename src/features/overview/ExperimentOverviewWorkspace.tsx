@@ -37,7 +37,12 @@ import {
   buildResearchExportPackage,
   triggerBinaryDownload,
 } from '../../services/import-export/researchPackage';
-import { Panel, StatusText } from '../../components/ui/Primitives';
+import {
+  Button,
+  Panel,
+  StatusText,
+  handleTabListKeyDown,
+} from '../../components/ui/Primitives';
 import { SampleRegistryTab } from './SampleRegistryTab';
 import { ResearchTimelineTab } from './ResearchTimelineTab';
 import { ResearchReviewCenterTab } from './ResearchReviewCenterTab';
@@ -53,6 +58,12 @@ const ALL_EXPERIMENT_STATUSES: ExperimentStatus[] = [
   'Completed',
   'Archived',
 ];
+
+function formatEventTypeLabel(eventType: string): string {
+  return eventType
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
 
 interface ExperimentOverviewWorkspaceProps {
   experiment: Experiment;
@@ -254,164 +265,159 @@ export function ExperimentOverviewWorkspace({
   ];
 
   return (
-    <div className="space-y-4">
-      {/* Header Bar */}
-      <div className="bg-white border border-[#E5E7EB] p-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1 min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-[12px] font-semibold text-[#0F52BA]">
-                {experiment.experimentId}
-              </span>
-              {project && (
-                <span className="font-mono text-[11px] px-1.5 py-0.5 bg-[#F3F4F6] text-[#374151] border border-[#E5E7EB]">
-                  {project.code}
-                </span>
-              )}
-              <StatusText status={experiment.status} />
-              <StatusText label={experiment.scientificReviewStatus} />
-              <span className="text-[11px] font-mono text-[#6B7280]">
-                {experiment.type} · {experiment.experimentDate}
-              </span>
-            </div>
-            <h1 className="text-[18px] font-semibold tracking-tight text-[#111827] leading-snug">
+    <div className="space-y-3">
+      {/* Slim Header + Sub-Tabs Bar */}
+      <div className="bg-white border border-[#E5E7EB] rounded-[6px] overflow-hidden">
+        <div className="px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB]">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="font-mono text-[12px] font-semibold text-[#0F52BA]">
+              {experiment.experimentId}
+            </span>
+            <h1 className="text-[14px] font-semibold tracking-tight text-[#111827] truncate">
               {experiment.title}
             </h1>
-            {experiment.objective && (
-              <p className="text-[12.5px] text-[#4B5563] max-w-4xl leading-relaxed">
-                {experiment.objective}
-              </p>
+            {project && (
+              <span className="font-mono text-[11px] px-1.5 py-0.5 rounded-[4px] bg-[#F3F4F6] text-[#374151] border border-[#E5E7EB]">
+                {project.code}
+              </span>
             )}
+            <StatusText status={experiment.status} />
+            <span className="text-[11px] font-mono text-[#6B7280]">
+              {experiment.experimentDate}
+            </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={() => {
                 setNextStatus(experiment.status);
                 setShowLifecycleForm((v) => !v);
               }}
-              className="h-8 px-3 text-[12px] font-medium border border-[#E5E7EB] bg-white text-[#111827] hover:border-[#0F52BA] hover:text-[#0F52BA] inline-flex items-center gap-1.5"
             >
               <History className="h-3.5 w-3.5" />
-              Transition Status
-            </button>
-            <button
-              type="button"
+              Status
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={() => onChangeTab('snapshots')}
-              className="h-8 px-3 text-[12px] font-medium border border-[#E5E7EB] bg-white text-[#111827] hover:border-[#0F52BA] hover:text-[#0F52BA] inline-flex items-center gap-1.5"
             >
               <Camera className="h-3.5 w-3.5" />
               Snapshot
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
               onClick={handleExportZipPackage}
-              className="h-8 px-3 text-[12px] font-medium bg-[#0F52BA] text-white hover:bg-[#0D47A1] inline-flex items-center gap-1.5"
             >
               <Package className="h-3.5 w-3.5" />
-              Export Package (.zip)
-            </button>
+              Export .zip
+            </Button>
           </div>
         </div>
 
-        {/* Inline Lifecycle Transition Form */}
-        {showLifecycleForm && (
-          <form
-            onSubmit={handleSubmitTransition}
-            className="mt-3 pt-3 border-t border-[#E5E7EB] bg-[#F8F9FA] p-3 grid grid-cols-1 md:grid-cols-12 gap-3 items-end"
-          >
-            <div className="md:col-span-3 space-y-1">
-              <label
-                htmlFor="lifecycle-status-select"
-                className="text-[11px] font-medium text-[#374151] block"
-              >
-                New Lifecycle Status
-              </label>
-              <select
-                id="lifecycle-status-select"
-                value={nextStatus}
-                onChange={(e) =>
-                  setNextStatus(e.target.value as ExperimentStatus)
-                }
-                className="w-full h-8 px-2 text-[12px] border border-[#E5E7EB] bg-white text-[#111827]"
-              >
-                {ALL_EXPERIMENT_STATUSES.map((st) => (
-                  <option key={st} value={st}>
-                    {st}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="md:col-span-5 space-y-1">
-              <label
-                htmlFor="lifecycle-note-input"
-                className="text-[11px] font-medium text-[#374151] block"
-              >
-                Transition Explanation (Logged to Lifecycle History)
-              </label>
-              <input
-                id="lifecycle-note-input"
-                type="text"
-                value={transitionNote}
-                onChange={(e) => setTransitionNote(e.target.value)}
-                placeholder={
-                  experiment.status === 'Completed'
-                    ? 'Reason for reopening completed record (prior snapshots preserved)...'
-                    : 'Optional rationale for status change...'
-                }
-                className="w-full h-8 px-2.5 text-[12px] border border-[#E5E7EB] bg-white focus:outline-none focus:border-[#0F52BA]"
-              />
-            </div>
-            <div className="md:col-span-2 flex items-center gap-1.5 pb-1.5">
-              <input
-                id="snap-on-transition"
-                type="checkbox"
-                checked={captureOnTransition}
-                onChange={(e) => setCaptureOnTransition(e.target.checked)}
-                className="h-3.5 w-3.5 accent-[#0F52BA]"
-              />
-              <label
-                htmlFor="snap-on-transition"
-                className="text-[11px] text-[#374151]"
-              >
-                Capture snapshot
-              </label>
-            </div>
-            <div className="md:col-span-2 flex gap-1.5">
-              <button
-                type="submit"
-                className="flex-1 h-8 px-2.5 text-[12px] font-medium bg-[#0F52BA] text-white"
-              >
-                Apply
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowLifecycleForm(false)}
-                className="h-8 px-2.5 text-[12px] border border-[#E5E7EB] bg-white text-[#4B5563]"
-              >
-                Cancel
-              </button>
-            </div>
-          </form>
-        )}
+          {/* Inline Lifecycle Transition Form */}
+          {showLifecycleForm && (
+            <form
+              onSubmit={handleSubmitTransition}
+              className="px-3.5 py-2.5 border-b border-[#E5E7EB] bg-[#F8F9FA] grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end"
+            >
+              <div className="md:col-span-3 space-y-1 min-w-0">
+                <label
+                  htmlFor="lifecycle-status-select"
+                  className="text-[11px] font-medium text-[#374151] block"
+                >
+                  New Status
+                </label>
+                <select
+                  id="lifecycle-status-select"
+                  value={nextStatus}
+                  onChange={(e) =>
+                    setNextStatus(e.target.value as ExperimentStatus)
+                  }
+                  className="w-full min-w-0 h-8 px-2 text-[12px] rounded-[6px] border border-[#E5E7EB] bg-white text-[#111827]"
+                >
+                  {ALL_EXPERIMENT_STATUSES.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="md:col-span-5 space-y-1 min-w-0">
+                <label
+                  htmlFor="lifecycle-note-input"
+                  className="text-[11px] font-medium text-[#374151] block"
+                >
+                  Note
+                </label>
+                <input
+                  id="lifecycle-note-input"
+                  type="text"
+                  value={transitionNote}
+                  onChange={(e) => setTransitionNote(e.target.value)}
+                  placeholder="Optional rationale for status change..."
+                  className="w-full min-w-0 h-8 px-2.5 text-[12px] rounded-[6px] border border-[#E5E7EB] bg-white placeholder:text-[#6B7280] focus:border-[#0F52BA]"
+                />
+              </div>
+              <div className="md:col-span-2 flex items-center gap-1.5 pb-1.5">
+                <input
+                  id="snap-on-transition"
+                  type="checkbox"
+                  checked={captureOnTransition}
+                  onChange={(e) => setCaptureOnTransition(e.target.checked)}
+                  className="h-3.5 w-3.5 accent-[#0F52BA]"
+                />
+                <label
+                  htmlFor="snap-on-transition"
+                  className="text-[11px] text-[#374151]"
+                >
+                  Capture snapshot
+                </label>
+              </div>
+              <div className="md:col-span-2 flex gap-1.5">
+                <Button type="submit" variant="primary" size="sm" className="flex-1">
+                  Apply
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setShowLifecycleForm(false)}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </form>
+          )}
 
         {/* Sub-Navigation Tabs */}
         <div
           role="tablist"
           aria-label="Experiment overview sections"
-          className="mt-4 -mb-4 flex flex-wrap gap-1 border-t border-[#E5E7EB] pt-2"
+          className="px-3 flex flex-nowrap overflow-x-auto overflow-y-hidden gap-1 bg-[#F8F9FA]/50"
         >
-          {tabs.map((tab) => {
+          {tabs.map((tab, idx) => {
             const isActive = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
                 role="tab"
                 aria-selected={isActive}
+                tabIndex={isActive ? 0 : -1}
                 type="button"
                 onClick={() => onChangeTab(tab.id)}
-                className={`px-3 py-2 text-[12px] font-medium border-b-2 transition-colors inline-flex items-center gap-1.5 ${
+                onKeyDown={(e) =>
+                  handleTabListKeyDown(
+                    e,
+                    tabs.map((t) => t.id),
+                    idx,
+                    onChangeTab
+                  )
+                }
+                className={`px-3 py-2 text-[12px] font-medium border-b-2 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                   isActive
                     ? 'border-[#0F52BA] text-[#0F52BA]'
                     : 'border-transparent text-[#4B5563] hover:text-[#111827]'
@@ -420,7 +426,7 @@ export function ExperimentOverviewWorkspace({
                 <span>{tab.label}</span>
                 {typeof tab.count === 'number' && (
                   <span
-                    className={`font-mono text-[10px] px-1.5 py-0.5 ${
+                    className={`font-mono text-[10px] px-1.5 py-0.5 rounded-[4px] ${
                       tab.id === 'review' && tab.count > 0
                         ? 'bg-[#FEF3C7] text-[#92400E]'
                         : 'bg-[#F3F4F6] text-[#4B5563]'
@@ -468,131 +474,97 @@ export function ExperimentOverviewWorkspace({
       )}
 
       {activeTab === 'summary' && (
-        <div className="space-y-4">
-          {/* Compact Quantitative Overview Strip */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div className="space-y-3.5">
+          {/* Flat Hairline Quantitative Strip */}
+          <div className="bg-white border border-[#E5E7EB] rounded-[6px] grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 divide-y sm:divide-y-0 sm:divide-x divide-[#E5E7EB]">
             <button
               type="button"
               onClick={() => onNavigate({ module: 'uptake-survey' })}
-              className="text-left bg-white border border-[#E5E7EB] p-3 hover:border-[#0F52BA] transition-colors"
+              className="text-left px-3 py-2 hover:bg-[#F8F9FA] transition-colors cursor-pointer"
             >
-              <div className="text-[10px] font-mono uppercase tracking-wider text-[#6B7280]">
-                Survey Datasets
-              </div>
-              <div className="text-[18px] font-semibold font-mono tabular-nums text-[#111827] mt-0.5">
-                {experiment.surveyDatasets.length}
-              </div>
-              <div className="text-[11px] text-[#6B7280] font-mono">
-                {experiment.surveyDatasets.reduce(
-                  (acc, d) => acc + d.measurements.length,
-                  0
-                )}{' '}
-                rows
+              <div className="text-[10.5px] text-[#6B7280]">Surveys</div>
+              <div className="text-[14px] font-semibold font-mono tabular-nums text-[#111827]">
+                {experiment.surveyDatasets.length}{' '}
+                <span className="text-[11px] font-normal text-[#6B7280]">
+                  ({experiment.surveyDatasets.reduce((a, d) => a + d.measurements.length, 0)} rows)
+                </span>
               </div>
             </button>
 
             <button
               type="button"
               onClick={() => onNavigate({ module: 'analytical' })}
-              className="text-left bg-white border border-[#E5E7EB] p-3 hover:border-[#0F52BA] transition-colors"
+              className="text-left px-3 py-2 hover:bg-[#F8F9FA] transition-colors cursor-pointer"
             >
-              <div className="text-[10px] font-mono uppercase tracking-wider text-[#6B7280]">
-                Analytical Sessions
-              </div>
-              <div className="text-[18px] font-semibold font-mono tabular-nums text-[#111827] mt-0.5">
-                {experiment.analyticalSessions.length}
-              </div>
-              <div className="text-[11px] text-[#6B7280] font-mono">
-                {experiment.analyticalSessions.reduce(
-                  (acc, s) => acc + s.sampleMeasurements.length,
-                  0
-                )}{' '}
-                assays
+              <div className="text-[10.5px] text-[#6B7280]">Analytical</div>
+              <div className="text-[14px] font-semibold font-mono tabular-nums text-[#111827]">
+                {experiment.analyticalSessions.length}{' '}
+                <span className="text-[11px] font-normal text-[#6B7280]">
+                  ({experiment.analyticalSessions.reduce((a, s) => a + s.sampleMeasurements.length, 0)} assays)
+                </span>
               </div>
             </button>
 
             <button
               type="button"
               onClick={() => onChangeTab('samples')}
-              className="text-left bg-white border border-[#E5E7EB] p-3 hover:border-[#0F52BA] transition-colors"
+              className="text-left px-3 py-2 hover:bg-[#F8F9FA] transition-colors cursor-pointer"
             >
-              <div className="text-[10px] font-mono uppercase tracking-wider text-[#6B7280]">
-                Unified Samples
-              </div>
-              <div className="text-[18px] font-semibold font-mono tabular-nums text-[#111827] mt-0.5">
+              <div className="text-[10.5px] text-[#6B7280]">Samples</div>
+              <div className="text-[14px] font-semibold font-mono tabular-nums text-[#111827]">
                 {sampleRegistry.entries.length}
-              </div>
-              <div className="text-[11px] text-[#6B7280] font-mono">
-                {sampleRegistry.duplicateLabelWarnings.length > 0
-                  ? `${sampleRegistry.duplicateLabelWarnings.length} dup label`
-                  : 'unique IDs'}
               </div>
             </button>
 
             <button
               type="button"
               onClick={() => onChangeTab('review')}
-              className="text-left bg-white border border-[#E5E7EB] p-3 hover:border-[#0F52BA] transition-colors"
+              className="text-left px-3 py-2 hover:bg-[#F8F9FA] transition-colors cursor-pointer"
             >
-              <div className="text-[10px] font-mono uppercase tracking-wider text-[#6B7280]">
-                Open Review Items
-              </div>
+              <div className="text-[10.5px] text-[#6B7280]">Open Review</div>
               <div
-                className={`text-[18px] font-semibold font-mono tabular-nums mt-0.5 ${
-                  openReviewItems.length > 0
-                    ? 'text-[#B45309]'
-                    : 'text-[#047857]'
+                className={`text-[14px] font-semibold font-mono tabular-nums ${
+                  openReviewItems.length > 0 ? 'text-[#B45309]' : 'text-[#047857]'
                 }`}
               >
-                {openReviewItems.length}
-              </div>
-              <div className="text-[11px] text-[#6B7280] font-mono">
-                {resolvedReviewCount} resolved
+                {openReviewItems.length}{' '}
+                <span className="text-[11px] font-normal text-[#6B7280]">
+                  ({resolvedReviewCount} done)
+                </span>
               </div>
             </button>
 
             <button
               type="button"
               onClick={() => onNavigate({ module: 'bench-runner' })}
-              className="text-left bg-white border border-[#E5E7EB] p-3 hover:border-[#0F52BA] transition-colors"
+              className="text-left px-3 py-2 hover:bg-[#F8F9FA] transition-colors cursor-pointer"
             >
-              <div className="text-[10px] font-mono uppercase tracking-wider text-[#6B7280]">
-                Milestones
-              </div>
-              <div className="text-[18px] font-semibold font-mono tabular-nums text-[#111827] mt-0.5">
+              <div className="text-[10.5px] text-[#6B7280]">Milestones</div>
+              <div className="text-[14px] font-semibold font-mono tabular-nums text-[#111827]">
                 {completedMilestones}/{totalMilestones}
-              </div>
-              <div className="text-[11px] text-[#6B7280] font-mono">
-                {(experiment.timers ?? []).length} timers
               </div>
             </button>
 
             <button
               type="button"
               onClick={() => onChangeTab('snapshots')}
-              className="text-left bg-white border border-[#E5E7EB] p-3 hover:border-[#0F52BA] transition-colors"
+              className="text-left px-3 py-2 hover:bg-[#F8F9FA] transition-colors cursor-pointer"
             >
-              <div className="text-[10px] font-mono uppercase tracking-wider text-[#6B7280]">
-                Snapshots / Reports
-              </div>
-              <div className="text-[18px] font-semibold font-mono tabular-nums text-[#0F52BA] mt-0.5">
+              <div className="text-[10.5px] text-[#6B7280]">Snapshots / Reports</div>
+              <div className="text-[14px] font-semibold font-mono tabular-nums text-[#0F52BA]">
                 {(experiment.snapshots ?? []).length} /{' '}
                 {(experiment.finalizedReports ?? []).length}
-              </div>
-              <div className="text-[11px] text-[#6B7280] font-mono">
-                immutable records
               </div>
             </button>
           </div>
 
           {/* Two-Column Hub Grid */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
             {/* Left Column (7 cols): Materials, Datasets, Analytical, Figures */}
-            <div className="lg:col-span-7 space-y-4">
+            <div className="lg:col-span-7 space-y-3.5">
               {/* Material Snapshots & Planning */}
               <Panel
-                title="Material Snapshots & Research Plan"
-                subtitle="Immutable material records locked to this experiment and planning summary."
+                title="Material Snapshots"
                 actions={
                   <button
                     type="button"
@@ -714,9 +686,16 @@ export function ExperimentOverviewWorkspace({
                                 — {ds.title}
                               </span>
                             </div>
-                            <div className="text-[11px] font-mono text-[#6B7280]">
-                              {ds.mode.toUpperCase()} · {ds.measurements.length}{' '}
-                              rows · {ds.savedFigures.length} saved figs
+                            <div className="text-[11px] font-mono text-[#6B7280] flex flex-wrap items-center gap-x-1.5">
+                              <span>{ds.mode.toUpperCase()}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="whitespace-nowrap">
+                                {ds.measurements.length} rows
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <span className="whitespace-nowrap">
+                                {ds.savedFigures.length} saved figs
+                              </span>
                             </div>
                           </div>
                           <button
@@ -798,10 +777,7 @@ export function ExperimentOverviewWorkspace({
               </div>
 
               {/* Saved Figures & Reproducibility Status */}
-              <Panel
-                title={`Saved Reproducible Figures (${savedFiguresSummary.length})`}
-                subtitle="Figures track source dataset/session content hashes to flag when underlying records change."
-              >
+              <Panel title={`Saved Figures (${savedFiguresSummary.length})`}>
                 {savedFiguresSummary.length === 0 ? (
                   <p className="text-[12px] text-[#6B7280]">
                     No saved figure configurations yet. Save presets in Uptake
@@ -864,11 +840,10 @@ export function ExperimentOverviewWorkspace({
             </div>
 
             {/* Right Column (5 cols): Lifecycle History, Finalized Reports, Review Preview, Recent Activity */}
-            <div className="lg:col-span-5 space-y-4">
+            <div className="lg:col-span-5 space-y-3.5">
               {/* Finalized Reports */}
               <Panel
                 title={`Finalized Reports (${(experiment.finalizedReports ?? []).length})`}
-                subtitle="Archived report versions locked to immutable snapshots."
                 actions={
                   <button
                     type="button"
@@ -926,10 +901,7 @@ export function ExperimentOverviewWorkspace({
               </Panel>
 
               {/* Lifecycle History */}
-              <Panel
-                title="Lifecycle Transition History"
-                subtitle="Recorded workflow state progression (supports reopening completed records without losing prior snapshots)."
-              >
+              <Panel title="Lifecycle History">
                 <div className="divide-y divide-[#E5E7EB] text-[12px] max-h-52 overflow-y-auto">
                   {[...(experiment.lifecycleHistory ?? [])]
                     .reverse()
@@ -1027,7 +999,7 @@ export function ExperimentOverviewWorkspace({
                         <span>
                           {ev.timestamp.slice(0, 16).replace('T', ' ')}
                         </span>
-                        <span>· {ev.eventType.replace(/_/g, ' ')}</span>
+                        <span>· {formatEventTypeLabel(ev.eventType)}</span>
                       </div>
                       <p className="text-[#111827] leading-snug">
                         {ev.description}

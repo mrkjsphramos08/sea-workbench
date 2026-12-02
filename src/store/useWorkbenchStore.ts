@@ -900,7 +900,7 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
     overviewTab: 'summary',
     surveyTab: null,
     analyticalTab: null,
-    analyticsTab: 'overview',
+    analyticsTab: 'comparison',
     highlightRecordId: null,
     navigationNonce: 0,
   },

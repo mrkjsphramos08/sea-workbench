@@ -36,6 +36,7 @@ import {
   NumericInput,
   Panel,
   PanelHeader,
+  handleTabListKeyDown,
   inputBaseClass,
 } from '../../components/ui/Primitives';
 
@@ -289,21 +290,26 @@ export function StatisticalAnalysisTab({
           }
           subtitle={`Computed directly from active dataset (${analysis.engineVersion}). Sample SD uses n − 1 denominator and requires n ≥ 2.`}
         />
-        <div className="overflow-x-auto">
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label="Descriptive statistics table"
+          className="overflow-x-auto"
+        >
           <table className="w-full text-left border-collapse text-[12px]">
             <thead>
-              <tr className="bg-[#F8F9FA] border-b border-[#E5E7EB] text-[10.5px] uppercase tracking-[0.04em] text-[#4B5563]">
-                <th className="py-2 px-4 font-medium">Measured Quantity</th>
-                <th className="py-2 px-3 font-medium">Unit</th>
-                <th className="py-2 px-3 font-medium text-right">Valid n</th>
-                <th className="py-2 px-3 font-medium text-right">Missing</th>
-                <th className="py-2 px-3 font-medium text-right">Mean</th>
-                <th className="py-2 px-3 font-medium text-right">Median</th>
-                <th className="py-2 px-3 font-medium text-right">Sample SD</th>
-                <th className="py-2 px-3 font-medium text-right">SEM</th>
-                <th className="py-2 px-3 font-medium text-right">%RSD</th>
-                <th className="py-2 px-3 font-medium text-right">Min</th>
-                <th className="py-2 px-4 font-medium text-right">Max</th>
+              <tr className="bg-[#F8F9FA] border-b border-[#E5E7EB] text-[11px] font-semibold tracking-[0.01em] text-[#4B5563]">
+                <th scope="col" className="py-2 px-4">Measured Quantity</th>
+                <th scope="col" className="py-2 px-3">Unit</th>
+                <th scope="col" className="py-2 px-3 text-right">Valid n</th>
+                <th scope="col" className="py-2 px-3 text-right">Missing</th>
+                <th scope="col" className="py-2 px-3 text-right">Mean</th>
+                <th scope="col" className="py-2 px-3 text-right">Median</th>
+                <th scope="col" className="py-2 px-3 text-right">Sample SD</th>
+                <th scope="col" className="py-2 px-3 text-right">SEM</th>
+                <th scope="col" className="py-2 px-3 text-right">%RSD</th>
+                <th scope="col" className="py-2 px-3 text-right">Min</th>
+                <th scope="col" className="py-2 px-4 text-right">Max</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E5E7EB] font-mono tabular-nums">
@@ -373,8 +379,19 @@ export function StatisticalAnalysisTab({
                   aria-selected={
                     analysisConfig.pzcPlotView === 'final_vs_initial'
                   }
+                  tabIndex={
+                    analysisConfig.pzcPlotView === 'final_vs_initial' ? 0 : -1
+                  }
                   onClick={() =>
                     onUpdateAnalysisConfig({ pzcPlotView: 'final_vs_initial' })
+                  }
+                  onKeyDown={(e) =>
+                    handleTabListKeyDown(
+                      e,
+                      ['final_vs_initial', 'delta_vs_initial'] as const,
+                      0,
+                      (view) => onUpdateAnalysisConfig({ pzcPlotView: view })
+                    )
                   }
                   className={`px-2.5 py-1 text-[11.5px] font-medium rounded-[5px] cursor-pointer ${
                     analysisConfig.pzcPlotView === 'final_vs_initial'
@@ -390,8 +407,19 @@ export function StatisticalAnalysisTab({
                   aria-selected={
                     analysisConfig.pzcPlotView === 'delta_vs_initial'
                   }
+                  tabIndex={
+                    analysisConfig.pzcPlotView === 'delta_vs_initial' ? 0 : -1
+                  }
                   onClick={() =>
                     onUpdateAnalysisConfig({ pzcPlotView: 'delta_vs_initial' })
+                  }
+                  onKeyDown={(e) =>
+                    handleTabListKeyDown(
+                      e,
+                      ['final_vs_initial', 'delta_vs_initial'] as const,
+                      1,
+                      (view) => onUpdateAnalysisConfig({ pzcPlotView: view })
+                    )
                   }
                   className={`px-2.5 py-1 text-[11.5px] font-medium rounded-[5px] cursor-pointer ${
                     analysisConfig.pzcPlotView === 'delta_vs_initial'
@@ -480,7 +508,7 @@ export function StatisticalAnalysisTab({
                       type="button"
                       aria-label={`Remove marker ${m.label}`}
                       onClick={() => onDeleteReferencePzcMarker(m.id)}
-                      className="p-1 text-[#9CA3AF] hover:text-[#991B1B] cursor-pointer shrink-0"
+                      className="p-1 text-[#6B7280] hover:text-[#991B1B] cursor-pointer shrink-0"
                     >
                       <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
                     </button>
@@ -590,19 +618,24 @@ export function StatisticalAnalysisTab({
 
         <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-[#E5E7EB]">
           {/* Left: Group Summary List */}
-          <div className="lg:col-span-7 overflow-x-auto">
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label="Replicate groups summary table"
+            className="lg:col-span-7 overflow-x-auto"
+          >
             <table className="w-full text-left border-collapse text-[12px]">
               <thead>
-                <tr className="bg-[#F8F9FA] border-b border-[#E5E7EB] text-[10.5px] uppercase tracking-[0.04em] text-[#4B5563]">
-                  <th className="py-2 px-3 font-medium">Group ID</th>
-                  <th className="py-2 px-2 font-medium text-right">Valid n</th>
-                  <th className="py-2 px-2 font-medium text-right">Mean pHf</th>
-                  <th className="py-2 px-2 font-medium text-right">
+                <tr className="bg-[#F8F9FA] border-b border-[#E5E7EB] text-[11px] font-semibold tracking-[0.01em] text-[#4B5563]">
+                  <th scope="col" className="py-2 px-3">Group ID</th>
+                  <th scope="col" className="py-2 px-2 text-right">Valid n</th>
+                  <th scope="col" className="py-2 px-2 text-right">Mean pHf</th>
+                  <th scope="col" className="py-2 px-2 text-right">
                     {dataset.mode === 'pzc' ? 'Mean ΔpH' : 'Mean Uptake'}
                   </th>
-                  <th className="py-2 px-2 font-medium text-right">SD</th>
-                  <th className="py-2 px-2 font-medium text-right">SEM</th>
-                  <th className="py-2 px-3 font-medium text-right">Flags/Excl</th>
+                  <th scope="col" className="py-2 px-2 text-right">SD</th>
+                  <th scope="col" className="py-2 px-2 text-right">SEM</th>
+                  <th scope="col" className="py-2 px-3 text-right">Flags/Excl</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5E7EB] font-mono tabular-nums">
@@ -767,6 +800,7 @@ export function StatisticalAnalysisTab({
                               </select>
                               <button
                                 type="button"
+                                aria-label={`Remove ${m.sampleId} from replicate group`}
                                 title="Remove from replicate group"
                                 onClick={() => onRemoveRowFromGroup(m.id)}
                                 className="p-1 text-[#6B7280] hover:text-[#991B1B] cursor-pointer"
@@ -788,6 +822,7 @@ export function StatisticalAnalysisTab({
                             m.qualityStatus === 'flagged') && (
                             <input
                               type="text"
+                              aria-label={`Flag or exclusion reason for ${m.sampleId}`}
                               value={m.exclusionReason ?? ''}
                               onChange={(e) =>
                                 onUpdateRow(m.id, {

@@ -1,10 +1,14 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import {
+  AnalysisStalenessStatus,
   DataProvenance,
   ExperimentStatus,
+  MeasurementQualityStatus,
+  ResearchMatrixGranularity,
+  UncertaintyRecordTargetKind,
   VerificationStatus,
 } from '../../domain/models/types';
 import { parseOptionalNumber } from '../../domain/calculations/seaMath';
@@ -48,18 +52,21 @@ export function PanelHeader({
   actions?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-[#E5E7EB]">
-      <div className="min-w-0">
-        <h2 className="text-[13px] font-semibold text-[#111827] leading-tight">
+    <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 border-b border-[#E5E7EB]">
+      <div className="min-w-0 flex items-baseline gap-2">
+        <h2 className="text-[12.5px] font-semibold text-[#111827] leading-tight">
           {title}
         </h2>
         {subtitle && (
-          <p className="text-[12px] text-[#6B7280] mt-0.5 leading-snug">
+          <span
+            className="hidden sm:inline text-[11.5px] text-[#6B7280] truncate max-w-md"
+            title={subtitle}
+          >
             {subtitle}
-          </p>
+          </span>
         )}
       </div>
-      {actions && <div className="flex items-center gap-2 shrink-0">{actions}</div>}
+      {actions && <div className="flex items-center gap-1.5 shrink-0">{actions}</div>}
     </div>
   );
 }
@@ -71,33 +78,31 @@ export function WorkspaceHeader({
   actions,
 }: {
   title: string;
-  description: string;
+  description?: string;
   metadata?: React.ReactNode;
   actions?: React.ReactNode;
 }) {
   return (
-    <header className="pb-4 mb-5 border-b border-[#E5E7EB]">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex-1 min-w-[260px] max-w-xl">
-          <h1 className="text-[19px] font-semibold tracking-[-0.015em] text-[#111827] leading-tight">
-            {title}
-          </h1>
-          <p className="text-[13px] text-[#4B5563] mt-1 leading-relaxed">
-            {description}
-          </p>
-        </div>
-        {actions && (
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {actions}
+    <div className="pb-2 mb-2.5 border-b border-[#E5E7EB] flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
+        <h1
+          className="text-[16px] font-semibold tracking-[-0.015em] text-[#111827] leading-tight"
+          title={description}
+        >
+          {title}
+        </h1>
+        {metadata && (
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11.5px] text-[#6B7280]">
+            {metadata}
           </div>
         )}
       </div>
-      {metadata && (
-        <div className="mt-3 pt-3 border-t border-[#F3F4F6] flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-[#4B5563]">
-          {metadata}
+      {actions && (
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          {actions}
         </div>
       )}
-    </header>
+    </div>
   );
 }
 
@@ -131,10 +136,10 @@ export function FieldLabel({
 }
 
 export const inputBaseClass =
-  'w-full h-8 px-2.5 text-[13px] text-[#111827] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[6px] hover:border-[#D1D5DB] focus:bg-white focus:border-[#0F52BA] transition-colors placeholder:text-[#9CA3AF] disabled:opacity-60 disabled:cursor-not-allowed';
+  'w-full min-w-0 h-8 px-2.5 text-[13px] leading-normal text-[#111827] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[6px] hover:border-[#D1D5DB] focus:bg-white focus:border-[#0F52BA] transition-colors placeholder:text-[#6B7280] disabled:opacity-60 disabled:cursor-not-allowed';
 
 export const compactCellInputClass =
-  'w-full h-7 px-2 text-[12px] text-[#111827] bg-transparent border border-transparent hover:border-[#D1D5DB] focus:bg-white focus:border-[#0F52BA] rounded-[4px] transition-colors placeholder:text-[#9CA3AF]';
+  'w-full min-w-0 h-7 px-2 text-[12px] leading-normal text-[#111827] bg-transparent border border-transparent hover:border-[#D1D5DB] focus:bg-white focus:border-[#0F52BA] rounded-[4px] transition-colors placeholder:text-[#6B7280]';
 
 export function NumericInput({
   id,
@@ -256,6 +261,123 @@ export const PROVENANCE_LABELS: Record<DataProvenance, string> = {
   synthetic_demo: 'Synthetic Demo',
   unavailable: 'Unavailable',
 };
+
+export const QUALITY_STATUS_LABELS: Record<
+  MeasurementQualityStatus | 'missing',
+  string
+> = {
+  valid: 'Valid',
+  flagged: 'Flagged',
+  excluded_by_user: 'Excluded',
+  pending: 'Pending',
+  missing: 'Missing',
+};
+
+export const STALENESS_LABELS: Record<AnalysisStalenessStatus, string> = {
+  saved_current: 'Up to Date',
+  requires_regeneration: 'Needs Refresh',
+  source_unavailable: 'Source Unavailable',
+};
+
+export const TARGET_KIND_LABELS: Record<UncertaintyRecordTargetKind, string> = {
+  survey_measurement: 'Survey Measurement',
+  analytical_measurement: 'Analytical Measurement',
+  batch_parameter: 'Batch Parameter',
+  material_property: 'Material Property',
+  general_quantity: 'General Quantity',
+};
+
+export const MATRIX_GRANULARITY_LABELS: Record<
+  ResearchMatrixGranularity,
+  string
+> = {
+  survey_dataset: 'Survey Dataset',
+  analytical_session: 'Analytical Session',
+  experiment: 'Experiment',
+};
+
+export function formatQualityStatus(status?: string | null): string {
+  if (!status) return 'Pending';
+  if (status in QUALITY_STATUS_LABELS) {
+    return QUALITY_STATUS_LABELS[status as MeasurementQualityStatus | 'missing'];
+  }
+  return status
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+export function formatProvenanceLabel(provenance?: string | null): string {
+  if (!provenance) return 'Unavailable';
+  if (provenance in PROVENANCE_LABELS) {
+    return PROVENANCE_LABELS[provenance as DataProvenance];
+  }
+  return provenance
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+export function handleTabListKeyDown<T extends string>(
+  e: React.KeyboardEvent,
+  tabs: ReadonlyArray<{ id: T }>,
+  activeId: T,
+  onSelect: (id: T) => void
+): void;
+export function handleTabListKeyDown<T extends string>(
+  e: React.KeyboardEvent,
+  tabIds: ReadonlyArray<T>,
+  currentIdx: number,
+  onSelect: (id: T) => void
+): void;
+export function handleTabListKeyDown<T extends string>(
+  e: React.KeyboardEvent,
+  tabsOrIds: ReadonlyArray<{ id: T }> | ReadonlyArray<T>,
+  activeIdOrIdx: T | number,
+  onSelect: (id: T) => void
+) {
+  if (tabsOrIds.length === 0) return;
+  const ids: T[] = tabsOrIds.map((item) =>
+    typeof item === 'string' ? item : item.id
+  );
+  const currentIdx =
+    typeof activeIdOrIdx === 'number'
+      ? activeIdOrIdx
+      : ids.indexOf(activeIdOrIdx);
+  let nextIdx: number | null = null;
+
+  if (e.key === 'ArrowRight') {
+    nextIdx = currentIdx >= 0 ? (currentIdx + 1) % ids.length : 0;
+  } else if (e.key === 'ArrowLeft') {
+    nextIdx =
+      currentIdx >= 0
+        ? (currentIdx - 1 + ids.length) % ids.length
+        : ids.length - 1;
+  } else if (e.key === 'Home') {
+    nextIdx = 0;
+  } else if (e.key === 'End') {
+    nextIdx = ids.length - 1;
+  } else {
+    return;
+  }
+
+  e.preventDefault();
+  const nextId = ids[nextIdx];
+  if (!nextId) return;
+  onSelect(nextId);
+
+  const currentEl = e.currentTarget as HTMLElement;
+  const tablist =
+    currentEl.getAttribute('role') === 'tablist'
+      ? currentEl
+      : currentEl.closest('[role="tablist"]');
+  if (tablist) {
+    const tabButtons = tablist.querySelectorAll<HTMLElement>('[role="tab"]');
+    const targetBtn = tabButtons[nextIdx];
+    if (targetBtn) {
+      targetBtn.focus();
+      targetBtn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }
+}
 
 export function ProvenanceIndicator({
   provenance,
@@ -435,13 +557,42 @@ export function Modal({
   children: React.ReactNode;
   maxWidthClass?: string;
 }) {
+  const headingId = useId();
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
   useEffect(() => {
     if (!open) return;
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+
+    const focusTimer = window.requestAnimationFrame(() => {
+      const panel = panelRef.current;
+      if (!panel) return;
+      const firstFocusable = panel.querySelector<HTMLElement>(
+        'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      );
+      if (firstFocusable) {
+        firstFocusable.focus();
+      } else {
+        panel.focus();
+      }
+    });
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+
+    return () => {
+      window.cancelAnimationFrame(focusTimer);
+      window.removeEventListener('keydown', onKeyDown);
+      if (previousFocusRef.current && previousFocusRef.current.isConnected) {
+        previousFocusRef.current.focus();
+      }
+    };
   }, [open, onClose]);
 
   if (!open) return null;
@@ -451,15 +602,19 @@ export function Modal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4 no-print"
       role="dialog"
       aria-modal="true"
-      aria-labelledby="modal-heading"
+      aria-labelledby={headingId}
+      onClick={onClose}
     >
       <div
+        ref={panelRef}
+        tabIndex={-1}
+        onClick={(e) => e.stopPropagation()}
         className={`w-full ${maxWidthClass} bg-white border border-[#E5E7EB] rounded-[8px] max-h-[90vh] flex flex-col`}
       >
         <div className="flex items-start justify-between gap-4 px-5 py-4 border-b border-[#E5E7EB]">
-          <div>
+          <div className="min-w-0">
             <h2
-              id="modal-heading"
+              id={headingId}
               className="text-[15px] font-semibold text-[#111827]"
             >
               {title}
@@ -474,12 +629,12 @@ export function Modal({
             type="button"
             onClick={onClose}
             aria-label="Close dialog"
-            className="p-1 text-[#6B7280] hover:text-[#111827] rounded-[6px] hover:bg-[#F3F4F6] cursor-pointer"
+            className="p-1 text-[#6B7280] hover:text-[#111827] rounded-[6px] hover:bg-[#F3F4F6] cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" strokeWidth={1.75} />
           </button>
         </div>
-        <div className="p-5 overflow-y-auto">{children}</div>
+        <div className="p-5 overflow-y-auto overscroll-contain">{children}</div>
       </div>
     </div>
   );

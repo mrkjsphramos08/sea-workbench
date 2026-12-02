@@ -285,12 +285,12 @@ export function CsvImportModal({
             <div className="overflow-x-auto border border-[#E5E7EB] rounded-[6px]">
               <table className="w-full text-left border-collapse text-[12px]">
                 <thead>
-                  <tr className="bg-[#F8F9FA] border-b border-[#E5E7EB] text-[10.5px] uppercase tracking-[0.04em] text-[#4B5563]">
-                    <th className="py-2 px-3 font-medium">Source Header</th>
-                    <th className="py-2 px-3 font-medium">Sample Value (Row 1)</th>
-                    <th className="py-2 px-3 font-medium">Target Field</th>
-                    <th className="py-2 px-3 font-medium">Source Unit</th>
-                    <th className="py-2 px-3 font-medium">Expected Unit</th>
+                  <tr className="bg-[#F8F9FA] border-b border-[#E5E7EB] text-[11px] font-semibold tracking-[0.01em] text-[#4B5563]">
+                    <th scope="col" className="py-2 px-3">Source Header</th>
+                    <th scope="col" className="py-2 px-3">Sample Value (Row 1)</th>
+                    <th scope="col" className="py-2 px-3">Target Field</th>
+                    <th scope="col" className="py-2 px-3">Source Unit</th>
+                    <th scope="col" className="py-2 px-3">Expected Unit</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E5E7EB]">
@@ -356,7 +356,7 @@ export function CsvImportModal({
                               className="w-24 h-7 px-2 font-mono text-[12px] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[5px]"
                             />
                           ) : (
-                            <span className="text-[#9CA3AF]">—</span>
+                            <span className="text-[#6B7280]">—</span>
                           )}
                         </td>
                         <td className="py-2 px-3 font-mono text-[11.5px] text-[#4B5563]">
@@ -405,9 +405,14 @@ export function CsvImportModal({
               <Button variant="secondary" onClick={() => setStep(1)}>
                 Back
               </Button>
-              <Button variant="primary" onClick={() => setStep(3)}>
-                Next: Inspect Validation Results
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button variant="secondary" onClick={handleResetAndClose}>
+                  Cancel
+                </Button>
+                <Button variant="primary" onClick={() => setStep(3)}>
+                  Next: Inspect Validation Results
+                </Button>
+              </div>
             </div>
           </div>
         )}

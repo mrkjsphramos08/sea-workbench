@@ -26,6 +26,7 @@ export function SEAWorkbenchApp() {
   const [transferOpen, setTransferOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [docOpen, setDocOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   useEffect(() => {
     store.hydrateFromStorage();
@@ -46,6 +47,27 @@ export function SEAWorkbenchApp() {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [searchOpen, docOpen]);
+
+  const bannerType = store.statusBanner?.type ?? null;
+  const bannerMessage = store.statusBanner?.message ?? null;
+
+  useEffect(() => {
+    if (!bannerType || bannerType === 'error') return;
+    const timer = window.setTimeout(() => {
+      useWorkbenchStore.getState().dismissBanner();
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [bannerType, bannerMessage]);
+
+  useEffect(() => {
+    const currentBanner = useWorkbenchStore.getState().statusBanner;
+    if (
+      currentBanner &&
+      (currentBanner.type === 'success' || currentBanner.type === 'info')
+    ) {
+      useWorkbenchStore.getState().dismissBanner();
+    }
+  }, [store.activeModule]);
 
   const activeExperiment =
     store.experiments.find((e) => e.uuid === store.activeExperimentUuid) ?? null;
@@ -79,12 +101,22 @@ export function SEAWorkbenchApp() {
 
   return (
     <div className="h-screen overflow-hidden flex flex-col bg-[#F8F9FA] text-[#111827] print:h-auto print:overflow-visible">
+      <a
+        href="#workbench-main"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[60] focus:px-3 focus:py-2 focus:bg-white focus:text-[#111827] focus:border focus:border-[#0F52BA] focus:rounded-[6px] focus:text-[12.5px] focus:font-medium no-print"
+      >
+        Skip to main content
+      </a>
+
       <TopBar
         activeExperiment={activeExperiment}
+        experiments={store.experiments}
         sidebarCollapsed={store.preferences.sidebarCollapsed}
         saveStatus={store.saveStatus}
         lastSavedAt={store.lastSavedAt}
         onToggleSidebar={store.toggleSidebar}
+        onOpenMobileMenu={() => setMobileNavOpen(true)}
+        onSelectExperiment={(uuid) => store.openExperiment(uuid)}
         onUpdateTitle={(title) => {
           if (activeExperiment) {
             store.updateExperimentMeta(activeExperiment.uuid, { title });
@@ -116,15 +148,27 @@ export function SEAWorkbenchApp() {
         <Sidebar
           activeModule={store.activeModule}
           collapsed={store.preferences.sidebarCollapsed}
+          mobileOpen={mobileNavOpen}
           storageBytes={store.storageBytes}
           storageError={store.storageError}
           storageDiagnostics={store.storageDiagnostics}
           experimentCount={store.experiments.length}
+          hasActiveExperiment={Boolean(activeExperiment)}
           onSelectModule={store.setActiveModule}
+          onCloseMobile={() => setMobileNavOpen(false)}
           onOpenBackup={() => setTransferOpen(true)}
+          onSaveRun={() => {
+            store.saveNow();
+          }}
+          onPrintReport={handlePrintReport}
+          onOpenDocumentation={() => setDocOpen(true)}
         />
 
-        <main className="flex-1 min-w-0 overflow-y-auto px-4 sm:px-6 lg:px-8 py-6 print:overflow-visible print:p-0">
+        <main
+          id="workbench-main"
+          tabIndex={-1}
+          className="flex-1 min-w-0 overflow-y-auto px-3 sm:px-5 py-3 print:overflow-visible print:p-0 focus:outline-none"
+        >
           {/* Status / Error Banner */}
           {store.statusBanner && (
             <div
@@ -152,7 +196,44 @@ export function SEAWorkbenchApp() {
           )}
 
           {/* Module Content */}
-          <div className="max-w-[1440px] mx-auto">
+          <div className="max-w-[1600px] mx-auto">
+            {activeExperiment &&
+              (store.activeModule === 'batch-synthesis' ||
+                store.activeModule === 'bench-runner' ||
+                store.activeModule === 'overview') && (
+                <div
+                  role="tablist"
+                  aria-label="Planning sections"
+                  className="mb-3 border-b border-[#E5E7EB] flex items-center gap-1 overflow-x-auto no-print"
+                >
+                  {(
+                    [
+                      { id: 'batch-synthesis', label: 'Batch & Materials' },
+                      { id: 'bench-runner', label: 'Bench & Timers' },
+                      { id: 'overview', label: 'Overview & History' },
+                    ] as const
+                  ).map((sub) => {
+                    const isActive = store.activeModule === sub.id;
+                    return (
+                      <button
+                        key={sub.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActive}
+                        tabIndex={isActive ? 0 : -1}
+                        onClick={() => store.setActiveModule(sub.id)}
+                        className={`px-3 py-1.5 text-[12.5px] font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                          isActive
+                            ? 'border-[#0F52BA] text-[#0F52BA]'
+                            : 'border-transparent text-[#6B7280] hover:text-[#111827]'
+                        }`}
+                      >
+                        {sub.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             {store.activeModule === 'library' && (
               <ExperimentLibrary
                 experiments={store.experiments}
@@ -853,7 +934,11 @@ export function SEAWorkbenchApp() {
         defaultResearcher={store.preferences.defaultResearcher}
         onCreate={(input) => {
           store.createExperiment(input);
-          store.navigateToContext({ module: 'overview', overviewTab: 'summary' });
+          const targetModule =
+            input.type === 'Batch Synthesis'
+              ? 'batch-synthesis'
+              : 'uptake-survey';
+          store.setActiveModule(targetModule);
         }}
       />
 

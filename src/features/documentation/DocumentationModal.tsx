@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BookOpen,
@@ -18,7 +18,11 @@ import {
   CALC_ENGINE_VERSION,
   WORKSPACE_SCHEMA_VERSION,
 } from '../../domain/models/types';
-import { Badge, Button } from '../../components/ui/Primitives';
+import {
+  Badge,
+  Button,
+  handleTabListKeyDown,
+} from '../../components/ui/Primitives';
 
 type DocTabId =
   | 'getting-started'
@@ -43,6 +47,33 @@ export function DocumentationModal({
   onClose: () => void;
 }) {
   const [activeTab, setActiveTab] = useState<DocTabId>('getting-started');
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const previousActiveRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    previousActiveRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    const timer = window.setTimeout(() => {
+      closeButtonRef.current?.focus();
+    }, 20);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('keydown', onKey);
+      if (
+        previousActiveRef.current &&
+        document.contains(previousActiveRef.current)
+      ) {
+        previousActiveRef.current.focus();
+      }
+    };
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -77,6 +108,7 @@ export function DocumentationModal({
           <div className="flex items-center gap-2">
             <Badge variant="info">Local-First Research Platform</Badge>
             <button
+              ref={closeButtonRef}
               type="button"
               onClick={onClose}
               aria-label="Close documentation modal"
@@ -89,11 +121,11 @@ export function DocumentationModal({
 
         {/* Tab Strip */}
         <div
-          className="px-5 pt-2.5 border-b border-[#E5E7EB] bg-white flex flex-wrap gap-1.5"
+          className="px-5 pt-2.5 border-b border-[#E5E7EB] bg-white flex flex-nowrap overflow-x-auto overflow-y-hidden gap-1.5"
           role="tablist"
           aria-label="Documentation sections"
         >
-          {DOC_TABS.map((tab) => {
+          {DOC_TABS.map((tab, idx) => {
             const isActive = activeTab === tab.id;
             return (
               <button
@@ -101,8 +133,17 @@ export function DocumentationModal({
                 type="button"
                 role="tab"
                 aria-selected={isActive}
+                tabIndex={isActive ? 0 : -1}
                 onClick={() => setActiveTab(tab.id)}
-                className={`px-3 py-1.5 text-[12px] font-medium rounded-t-[6px] border-b-2 transition-colors cursor-pointer ${
+                onKeyDown={(e) =>
+                  handleTabListKeyDown(
+                    e,
+                    DOC_TABS.map((t) => t.id),
+                    idx,
+                    setActiveTab
+                  )
+                }
+                className={`px-3 py-1.5 text-[12px] font-medium rounded-t-[6px] border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   isActive
                     ? 'border-[#0F52BA] text-[#0F52BA] bg-[#EFF6FF]/60'
                     : 'border-transparent text-[#4B5563] hover:text-[#111827] hover:bg-[#F3F4F6]'
@@ -115,7 +156,7 @@ export function DocumentationModal({
         </div>
 
         {/* Modal Body */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-5 text-[12.5px] leading-relaxed text-[#374151]">
+        <div className="flex-1 overflow-y-auto overscroll-contain p-5 space-y-5 text-[12.5px] leading-relaxed text-[#374151]">
           {activeTab === 'getting-started' && (
             <div className="space-y-4">
               <div className="p-3.5 rounded-[6px] border border-[#FDE68A] bg-[#FFFBEB] text-[#92400E] flex items-start gap-3">
@@ -319,12 +360,35 @@ export function DocumentationModal({
                 <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.75} />
                 <div className="space-y-1 text-[12px]">
                   <div className="font-semibold">
-                    Release Classification: Release Candidate v{APP_VERSION} (Schema {WORKSPACE_SCHEMA_VERSION})
+                    Release Classification: Release Candidate v{APP_VERSION} (Schema {WORKSPACE_SCHEMA_VERSION} · Calc Engine {CALC_ENGINE_VERSION})
                   </div>
                   <p>
-                    Verified across 70+ automated unit, numerical reference, edge-case, migration, security sanitization, ZIP integrity, and 22-step synthetic researcher journey checks. Ready for external domain specialist and laboratory researcher evaluation.
+                    Verified across 67 automated unit, numerical reference, edge-case, migration, security sanitization, ZIP integrity, finalized cross-experiment reproducibility, and 22-step synthetic researcher journey tests, plus multi-viewport browser UI/UX verification.
                   </p>
                 </div>
+              </div>
+
+              <div className="border border-[#E5E7EB] rounded-[6px] p-4 space-y-2">
+                <div className="font-semibold text-[#111827]">
+                  Release Notes &amp; Changelog — v1.0.0-rc.3
+                </div>
+                <ul className="list-disc list-inside space-y-1 text-[12px] text-[#4B5563]">
+                  <li>
+                    <strong>Global Shell &amp; Responsive Navigation:</strong> Added mobile and tablet slide-over navigation drawer with Escape/backdrop dismissal, adaptive TopBar action collapsing, Experiment Switcher dropdown, single landmark discipline, skip-to-content link, and cross-platform <span className="font-mono">Ctrl+K</span> search hint.
+                  </li>
+                  <li>
+                    <strong>Scientific Typography &amp; Table Casing:</strong> Removed CSS <span className="font-mono">uppercase</span> transformations from all data and A4 report table headers so SI units (<span className="font-mono">µmol/m²</span>, <span className="font-mono">mL</span>, <span className="font-mono">m²/L</span>, <span className="font-mono">pHi</span>, <span className="font-mono">pHf</span>, <span className="font-mono">ΔpH</span>, <span className="font-mono">ppm</span>) preserve exact casing, and standardized keyboard-scrollable table regions with <span className="font-mono">scope=&quot;col&quot;</span>.
+                  </li>
+                  <li>
+                    <strong>Accessibility &amp; Contrast Hardening:</strong> Wired explicit <span className="font-mono">htmlFor</span>/<span className="font-mono">id</span> or <span className="font-mono">aria-label</span> associations across inputs/selects, added <span className="font-mono">ArrowLeft</span>/<span className="font-mono">ArrowRight</span>/<span className="font-mono">Home</span>/<span className="font-mono">End</span> keyboard navigation across tablists, replaced low-contrast <span className="font-mono">#9CA3AF</span> text with <span className="font-mono">#6B7280</span>, and replaced raw internal enum strings with human-readable labels.
+                  </li>
+                  <li>
+                    <strong>Research Analytics Polish:</strong> Fixed demo-only false trigger of the Mixed Provenance banner, disambiguated box-plot dataset labels, improved Uncertainty propagation table spacing and HTML subscripts, centered empty Matrix states, and made Matrix record IDs sticky on horizontal scroll.
+                  </li>
+                  <li>
+                    <strong>A4 Lab Report Presentation:</strong> Wired dynamic section ordering and numbering in the rendered report body, deduplicated identical default vs. saved figures while preserving distinct figures, and collapsed advanced report customization controls into a toggleable drawer to bring the A4 document preview above the fold.
+                  </li>
+                </ul>
               </div>
 
               <div className="border border-[#E5E7EB] rounded-[6px] p-4 space-y-2">
@@ -336,10 +400,10 @@ export function DocumentationModal({
                 </p>
                 <table className="w-full text-left border-collapse text-[11.5px] border border-[#E5E7EB] mt-2">
                   <thead>
-                    <tr className="bg-[#F3F4F6] border-b border-[#E5E7EB] text-[#4B5563] uppercase text-[10px]">
-                      <th className="py-1.5 px-2.5 font-semibold">Domain Area</th>
-                      <th className="py-1.5 px-2.5 font-semibold">Current v{APP_VERSION} Boundary</th>
-                      <th className="py-1.5 px-2.5 font-semibold">Specialist Review / Deferred Scope</th>
+                    <tr className="bg-[#F3F4F6] border-b border-[#E5E7EB] text-[#4B5563] text-[11px] font-semibold tracking-[0.01em]">
+                      <th scope="col" className="py-1.5 px-2.5">Domain Area</th>
+                      <th scope="col" className="py-1.5 px-2.5">Current v{APP_VERSION} Boundary</th>
+                      <th scope="col" className="py-1.5 px-2.5">Specialist Review / Deferred Scope</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E5E7EB]">
@@ -397,7 +461,7 @@ export function DocumentationModal({
         {/* Modal Footer */}
         <div className="px-5 py-3 border-t border-[#E5E7EB] bg-[#F8F9FA] flex items-center justify-between gap-3">
           <span className="text-[11px] text-[#6B7280] font-mono">
-            Full reference docs: /docs/USER_GUIDE.md · /docs/RELEASE_READINESS_v1.0.0-rc.1.md
+            Full reference docs: /docs/USER_GUIDE.md · /docs/RELEASE_NOTES_v1.0.0-rc.3.md
           </span>
           <Button variant="primary" size="sm" onClick={onClose}>
             Close Guide

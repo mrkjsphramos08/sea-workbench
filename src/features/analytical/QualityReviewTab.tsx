@@ -250,6 +250,7 @@ export function QualityReviewTab({
                   <div className="flex flex-wrap items-center gap-2">
                     <input
                       type="text"
+                      aria-label={`Researcher review note for ${issue.recordLabel}`}
                       value={noteVal}
                       onChange={(e) =>
                         setDraftNotes((prev) => ({

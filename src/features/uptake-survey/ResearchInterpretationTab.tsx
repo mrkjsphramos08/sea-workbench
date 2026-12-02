@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { BookOpen, Edit3, Plus, Trash2 } from 'lucide-react';
+import { Edit3, Plus, Trash2 } from 'lucide-react';
 import {
   Experiment,
   ResearchAnnotation,
@@ -167,29 +167,17 @@ export function ResearchInterpretationTab({
   };
 
   return (
-    <div className="space-y-4">
-      {/* Explicit Authorship Boundary Banner */}
-      <div className="px-3.5 py-2.5 bg-[#EFF6FF] border border-[#BFDBFE] rounded-[6px] text-[12px] text-[#1E3A8A] flex items-start gap-2.5">
-        <BookOpen className="w-4 h-4 shrink-0 mt-0.5 text-[#0F52BA]" strokeWidth={1.75} />
-        <div>
-          <strong>Researcher-Authored Interpretations:</strong> Entries below
-          represent structured scientific notes authored by researchers and are
-          explicitly separated from application-generated descriptive statistics
-          and numerical calculations.
-        </div>
-      </div>
-
+    <div className="space-y-3">
       <Panel>
         <PanelHeader
-          title={`Research Interpretations & Traceable Annotations (${dataset.annotations.length})`}
-          subtitle="Link observations, limitations, and unresolved questions directly to measurements, replicate groups, saved figures, and material references."
+          title={`Research Notes (${dataset.annotations.length})`}
           actions={
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               <select
                 aria-label="Filter annotations by category"
                 value={categoryFilter}
                 onChange={(e) => setCategoryFilter(e.target.value)}
-                className="h-8 px-2.5 text-[12px] bg-[#F8F9FA] border border-[#E5E7EB] rounded-[6px]"
+                className="h-7 px-2 text-[12px] bg-[#F8F9FA] border border-[#E5E7EB] rounded-[5px]"
               >
                 <option value="ALL">
                   All Categories ({dataset.annotations.length})
@@ -202,7 +190,7 @@ export function ResearchInterpretationTab({
               </select>
               <Button variant="primary" size="sm" onClick={openNewModal}>
                 <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
-                New Interpretation Note
+                Add Note
               </Button>
             </div>
           }
@@ -210,10 +198,8 @@ export function ResearchInterpretationTab({
 
         <div className="divide-y divide-[#E5E7EB]">
           {filteredAnnotations.length === 0 ? (
-            <div className="py-10 px-6 text-center text-[13px] text-[#6B7280]">
-              No research annotations recorded for this filter. Document
-              observed trends, data quality concerns, or measurement limitations
-              to preserve research rationale alongside your dataset.
+            <div className="py-8 px-6 text-center text-[12.5px] text-[#6B7280]">
+              No research notes recorded yet.
             </div>
           ) : (
             filteredAnnotations.map((ann) => {
@@ -258,7 +244,7 @@ export function ResearchInterpretationTab({
                         type="button"
                         aria-label={`Delete annotation ${ann.title}`}
                         onClick={() => onDeleteAnnotation(ann.id)}
-                        className="p-1.5 text-[#9CA3AF] hover:text-[#991B1B] cursor-pointer"
+                        className="p-1.5 text-[#6B7280] hover:text-[#991B1B] cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
                       </button>

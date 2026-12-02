@@ -265,10 +265,11 @@ export function CalibrationRegressionTab({
         </div>
 
         {activeCalDataset && (
-          <div className="px-4 py-3 border-t border-[#E5E7EB] bg-[#F8F9FA] grid grid-cols-2 md:grid-cols-5 gap-3">
-            <div>
-              <FieldLabel>Calibration ID</FieldLabel>
+          <div className="px-4 py-3 border-t border-[#E5E7EB] bg-[#F8F9FA] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
+            <div className="lg:col-span-2 min-w-0">
+              <FieldLabel htmlFor="cal-meta-id">Calibration ID</FieldLabel>
               <input
+                id="cal-meta-id"
                 type="text"
                 value={activeCalDataset.calibrationId}
                 onChange={(e) =>
@@ -279,9 +280,10 @@ export function CalibrationRegressionTab({
                 className={`${inputBaseClass} font-mono bg-white`}
               />
             </div>
-            <div>
-              <FieldLabel>Associated Analyte</FieldLabel>
+            <div className="lg:col-span-3 min-w-0">
+              <FieldLabel htmlFor="cal-meta-analyte">Associated Analyte</FieldLabel>
               <select
+                id="cal-meta-analyte"
                 value={activeCalDataset.analyteId ?? ''}
                 onChange={(e) =>
                   onUpdateCalDatasetMeta(activeCalDataset.id, {
@@ -299,9 +301,10 @@ export function CalibrationRegressionTab({
                 ))}
               </select>
             </div>
-            <div>
-              <FieldLabel>Conc Unit</FieldLabel>
+            <div className="lg:col-span-2 min-w-0">
+              <FieldLabel htmlFor="cal-meta-conc-unit">Conc Unit</FieldLabel>
               <input
+                id="cal-meta-conc-unit"
                 type="text"
                 value={activeCalDataset.concUnit}
                 onChange={(e) =>
@@ -312,9 +315,10 @@ export function CalibrationRegressionTab({
                 className={`${inputBaseClass} font-mono bg-white`}
               />
             </div>
-            <div>
-              <FieldLabel>Response Unit</FieldLabel>
+            <div className="lg:col-span-2 min-w-0">
+              <FieldLabel htmlFor="cal-meta-resp-unit">Response Unit</FieldLabel>
               <input
+                id="cal-meta-resp-unit"
                 type="text"
                 value={activeCalDataset.responseUnit}
                 onChange={(e) =>
@@ -325,9 +329,10 @@ export function CalibrationRegressionTab({
                 className={`${inputBaseClass} font-mono bg-white`}
               />
             </div>
-            <div>
-              <FieldLabel>Reference Method</FieldLabel>
+            <div className="sm:col-span-2 lg:col-span-3 min-w-0">
+              <FieldLabel htmlFor="cal-meta-ref">Reference Method</FieldLabel>
               <input
+                id="cal-meta-ref"
                 type="text"
                 value={activeCalDataset.referenceMethod}
                 onChange={(e) =>
@@ -335,7 +340,7 @@ export function CalibrationRegressionTab({
                     referenceMethod: e.target.value,
                   })
                 }
-                placeholder="Optional ref"
+                placeholder="Optional reference method / SOP"
                 className={`${inputBaseClass} bg-white`}
               />
             </div>
@@ -545,24 +550,29 @@ export function CalibrationRegressionTab({
               </div>
             }
           />
-          <div className="overflow-x-auto">
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label="Calibration standards table"
+            className="overflow-x-auto"
+          >
             <table className="w-full text-[12px] border-collapse">
               <thead className="bg-[#F8F9FA] border-b border-[#E5E7EB]">
-                <tr className="text-left text-[10.5px] uppercase tracking-[0.04em] text-[#6B7280]">
-                  <th className="px-3 py-2">Standard ID</th>
-                  <th className="px-2 py-2 text-center">Blank</th>
-                  <th className="px-2 py-2 text-right">Rep</th>
-                  <th className="px-2 py-2 text-right">
+                <tr className="text-left text-[11px] font-semibold tracking-[0.01em] text-[#4B5563]">
+                  <th scope="col" className="px-3 py-2">Standard ID</th>
+                  <th scope="col" className="px-2 py-2 text-center">Blank</th>
+                  <th scope="col" className="px-2 py-2 text-right">Rep</th>
+                  <th scope="col" className="px-2 py-2 text-right">
                     Nominal ({activeCalDataset.concUnit})
                   </th>
-                  <th className="px-2 py-2 text-right">
+                  <th scope="col" className="px-2 py-2 text-right">
                     Response ({activeCalDataset.responseUnit})
                   </th>
-                  <th className="px-2 py-2 text-right">Residual (y−ŷ)</th>
-                  <th className="px-2 py-2">Quality</th>
-                  <th className="px-2 py-2">Exclusion Reason / Notes</th>
-                  <th className="px-2 py-2">Provenance</th>
-                  <th className="px-2 py-2 w-8" />
+                  <th scope="col" className="px-2 py-2 text-right">Residual (y−ŷ)</th>
+                  <th scope="col" className="px-2 py-2">Quality</th>
+                  <th scope="col" className="px-2 py-2">Exclusion Reason / Notes</th>
+                  <th scope="col" className="px-2 py-2">Provenance</th>
+                  <th scope="col" className="px-2 py-2 w-8"><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F3F4F6]">
@@ -596,6 +606,7 @@ export function CalibrationRegressionTab({
                         <td className="px-2 py-1.5">
                           <input
                             type="text"
+                            aria-label={`Standard ID for ${std.standardId}`}
                             value={std.standardId}
                             onChange={(e) =>
                               onUpdateStandard(activeCalDataset.id, std.id, {
@@ -621,6 +632,7 @@ export function CalibrationRegressionTab({
                           <NumericInput
                             compact
                             min={1}
+                            ariaLabel={`Replicate number for ${std.standardId}`}
                             value={std.replicateNumber}
                             onChange={(v) =>
                               onUpdateStandard(activeCalDataset.id, std.id, {
@@ -632,6 +644,7 @@ export function CalibrationRegressionTab({
                         <td className="px-2 py-1.5 w-28">
                           <NumericInput
                             compact
+                            ariaLabel={`Nominal concentration for ${std.standardId}`}
                             value={std.nominalConc}
                             onChange={(v) =>
                               onUpdateStandard(activeCalDataset.id, std.id, {
@@ -643,6 +656,7 @@ export function CalibrationRegressionTab({
                         <td className="px-2 py-1.5 w-32">
                           <NumericInput
                             compact
+                            ariaLabel={`Instrument response for ${std.standardId}`}
                             value={std.instrumentResponse}
                             onChange={(v) =>
                               onUpdateStandard(activeCalDataset.id, std.id, {
@@ -656,6 +670,7 @@ export function CalibrationRegressionTab({
                         </td>
                         <td className="px-2 py-1.5">
                           <select
+                            aria-label={`Quality status for ${std.standardId}`}
                             value={std.qualityStatus}
                             onChange={(e) =>
                               onUpdateStandard(activeCalDataset.id, std.id, {
@@ -674,6 +689,11 @@ export function CalibrationRegressionTab({
                         <td className="px-2 py-1.5 min-w-[200px]">
                           <input
                             type="text"
+                            aria-label={
+                              isExcluded
+                                ? `Exclusion reason for ${std.standardId}`
+                                : `Notes for ${std.standardId}`
+                            }
                             value={
                               isExcluded
                                 ? std.exclusionReason ?? ''
@@ -728,16 +748,21 @@ export function CalibrationRegressionTab({
             title="Calibration Replicate Level Statistics"
             subtitle="Grouped by nominal standard concentration using shared descriptive statistics (excluded points omitted)."
           />
-          <div className="overflow-x-auto">
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label="Calibration replicate level statistics table"
+            className="overflow-x-auto"
+          >
             <table className="w-full text-[12px] border-collapse">
               <thead className="bg-[#F8F9FA] border-b border-[#E5E7EB]">
-                <tr className="text-left text-[10.5px] uppercase text-[#6B7280]">
-                  <th className="px-3 py-2">Nominal Level</th>
-                  <th className="px-3 py-2 text-right">Included / Total</th>
-                  <th className="px-3 py-2 text-right">Mean Response</th>
-                  <th className="px-3 py-2 text-right">Sample SD</th>
-                  <th className="px-3 py-2 text-right">RSD (%)</th>
-                  <th className="px-3 py-2">Standards</th>
+                <tr className="text-left text-[11px] font-semibold tracking-[0.01em] text-[#4B5563]">
+                  <th scope="col" className="px-3 py-2">Nominal Level</th>
+                  <th scope="col" className="px-3 py-2 text-right">Included / Total</th>
+                  <th scope="col" className="px-3 py-2 text-right">Mean Response</th>
+                  <th scope="col" className="px-3 py-2 text-right">Sample SD</th>
+                  <th scope="col" className="px-3 py-2 text-right">RSD (%)</th>
+                  <th scope="col" className="px-3 py-2">Standards</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F3F4F6] font-mono tabular-nums">
@@ -780,8 +805,11 @@ export function CalibrationRegressionTab({
       >
         <form onSubmit={handleCreateCal} className="space-y-3">
           <div>
-            <FieldLabel required>Calibration Title</FieldLabel>
+            <FieldLabel htmlFor="new-cal-title" required>
+              Calibration Title
+            </FieldLabel>
             <input
+              id="new-cal-title"
               type="text"
               required
               value={newCalTitle}
@@ -791,8 +819,9 @@ export function CalibrationRegressionTab({
             />
           </div>
           <div>
-            <FieldLabel>Analyte</FieldLabel>
+            <FieldLabel htmlFor="new-cal-analyte">Analyte</FieldLabel>
             <select
+              id="new-cal-analyte"
               value={newCalAnalyteId}
               onChange={(e) => setNewCalAnalyteId(e.target.value)}
               className={inputBaseClass}
@@ -808,8 +837,9 @@ export function CalibrationRegressionTab({
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <FieldLabel>Concentration Unit</FieldLabel>
+              <FieldLabel htmlFor="new-cal-conc-unit">Concentration Unit</FieldLabel>
               <input
+                id="new-cal-conc-unit"
                 type="text"
                 value={newCalConcUnit}
                 onChange={(e) => setNewCalConcUnit(e.target.value)}
@@ -817,8 +847,9 @@ export function CalibrationRegressionTab({
               />
             </div>
             <div>
-              <FieldLabel>Response Unit</FieldLabel>
+              <FieldLabel htmlFor="new-cal-resp-unit">Response Unit</FieldLabel>
               <input
+                id="new-cal-resp-unit"
                 type="text"
                 value={newCalRespUnit}
                 onChange={(e) => setNewCalRespUnit(e.target.value)}
@@ -846,11 +877,12 @@ export function CalibrationRegressionTab({
       >
         <div className="space-y-3">
           <textarea
+            aria-label="Calibration standards CSV or TSV input"
             rows={6}
             value={importCsvText}
             onChange={(e) => setImportCsvText(e.target.value)}
             placeholder={'Standard_ID,Nominal_Conc,Unit,Response,Response_Unit,Replicate\nSTD-00,0,ppm,110,cps,1\nSTD-10,10,ppm,36400,cps,1\nSTD-25,25,ppm,91200,cps,1'}
-            className="w-full p-2.5 text-[12px] font-mono bg-[#F3F4F6] border border-[#E5E7EB] rounded-[6px]"
+            className="w-full p-2.5 text-[12px] font-mono bg-[#F3F4F6] border border-[#E5E7EB] rounded-[6px] placeholder:text-[#6B7280]"
           />
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setImportOpen(false)}>

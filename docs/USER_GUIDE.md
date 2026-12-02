@@ -1,8 +1,8 @@
-# SEA Workbench — Researcher User Guide (v1.0.0-rc.1)
+# SEA Workbench — Researcher User Guide (v1.0.0-rc.3)
 
-**Application Version:** `1.0.0-rc.1`  
+**Application Version:** `1.0.0-rc.3`  
 **Workspace Schema Version:** `6.0.0`  
-**Calculation Engine Version:** `1.0.0-rc.1-release-candidate`  
+**Calculation Engine Version:** `1.0.0-rc.2-release-candidate`  
 **Architecture:** Local-First Scientific Research Platform (Zero Cloud Lock-In)
 
 ---

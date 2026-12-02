@@ -25,7 +25,6 @@ import {
   FieldLabel,
   Modal,
   Panel,
-  PanelHeader,
   StatusText,
   WorkspaceHeader,
   inputBaseClass,
@@ -62,9 +61,9 @@ function formatShortDate(iso: string): string {
   }
 }
 
-function defaultModuleForType(_type: ExperimentType): ActiveModule {
-  void _type;
-  return 'overview';
+function defaultModuleForType(type: ExperimentType): ActiveModule {
+  if (type === 'Batch Synthesis') return 'batch-synthesis';
+  return 'uptake-survey';
 }
 
 export function ExperimentLibrary({
@@ -197,24 +196,20 @@ export function ExperimentLibrary({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3">
       <WorkspaceHeader
-        title="Experiment Library"
-        description="Central registry of SEA catalyst synthesis batches, uptake surveys, and PZC characterization records organized by research project."
+        title="Experiments"
+        description="Registry of SEA catalyst synthesis batches, uptake surveys, and PZC characterization records."
         metadata={
           <>
             <span>
-              Total Records:{' '}
               <strong className="font-mono tabular-nums text-[#111827]">
-                {experiments.length}
+                {filteredExperiments.length}
               </strong>
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              Research Projects:{' '}
-              <strong className="font-mono tabular-nums text-[#111827]">
-                {projects.length}
-              </strong>
+              {filteredExperiments.length !== experiments.length
+                ? ` / ${experiments.length}`
+                : ''}{' '}
+              records
             </span>
             <span aria-hidden="true">·</span>
             <span>
@@ -227,44 +222,35 @@ export function ExperimentLibrary({
           </>
         }
         actions={
-          <>
-            <Button
-              variant="secondary"
-              onClick={() => setProjectModalOpen(true)}
-            >
-              <FolderPlus className="w-3.5 h-3.5" strokeWidth={1.75} />
-              New Project
-            </Button>
-            <Button variant="primary" onClick={onOpenNewExperiment}>
-              <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
-              New Blank Experiment
-            </Button>
-          </>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setProjectModalOpen(true)}
+          >
+            <FolderPlus className="w-3.5 h-3.5" strokeWidth={1.75} />
+            New Project
+          </Button>
         }
       />
 
-      {/* Research Projects Bar */}
+      {/* Unified Table Container: Inline Project Strip + Compact Filter Row + Data Table */}
       <Panel>
-        <PanelHeader
-          title="Research Projects"
-          subtitle="Filter experiments by project or organize work into independent studies."
-        />
-        <div className="p-3 flex flex-wrap items-center gap-2">
+        <div className="px-3 py-2 border-b border-[#E5E7EB] bg-[#F8F9FA] flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => setProjectFilter('All')}
-            className={`px-3 py-1.5 text-[12px] rounded-[6px] border transition-colors cursor-pointer ${
+            className={`px-2 py-1 text-[11.5px] rounded-[4px] border transition-colors cursor-pointer ${
               projectFilter === 'All'
                 ? 'bg-[#EFF6FF] border-[#0F52BA] text-[#0F52BA] font-medium'
                 : 'bg-white border-[#E5E7EB] text-[#4B5563] hover:border-[#D1D5DB]'
             }`}
           >
-            All Projects ({experiments.length})
+            All ({experiments.length})
           </button>
           <button
             type="button"
             onClick={() => setProjectFilter('Unassigned')}
-            className={`px-3 py-1.5 text-[12px] rounded-[6px] border transition-colors cursor-pointer ${
+            className={`px-2 py-1 text-[11.5px] rounded-[4px] border transition-colors cursor-pointer ${
               projectFilter === 'Unassigned'
                 ? 'bg-[#EFF6FF] border-[#0F52BA] text-[#0F52BA] font-medium'
                 : 'bg-white border-[#E5E7EB] text-[#4B5563] hover:border-[#D1D5DB]'
@@ -280,7 +266,7 @@ export function ExperimentLibrary({
             return (
               <div
                 key={project.id}
-                className={`inline-flex items-center rounded-[6px] border text-[12px] transition-colors ${
+                className={`inline-flex items-center rounded-[4px] border text-[11.5px] transition-colors ${
                   active
                     ? 'bg-[#EFF6FF] border-[#0F52BA] text-[#0F52BA] font-medium'
                     : 'bg-white border-[#E5E7EB] text-[#4B5563] hover:border-[#D1D5DB]'
@@ -289,11 +275,12 @@ export function ExperimentLibrary({
                 <button
                   type="button"
                   onClick={() => setProjectFilter(project.id)}
-                  className="px-3 py-1.5 cursor-pointer flex items-center gap-1.5"
+                  title={`${project.code} — ${project.name}`}
+                  className="px-2 py-1 cursor-pointer flex items-center gap-1"
                 >
                   <span className="font-mono text-[11px]">{project.code}</span>
-                  <span>{project.name}</span>
-                  <span className="font-mono tabular-nums text-[11px] opacity-75">
+                  <span className="max-w-[160px] truncate">{project.name}</span>
+                  <span className="font-mono tabular-nums text-[10.5px] opacity-75">
                     ({count})
                   </span>
                 </button>
@@ -302,7 +289,7 @@ export function ExperimentLibrary({
                   onClick={() => setDeleteProjectTarget(project)}
                   aria-label={`Delete project ${project.code}`}
                   title="Delete project (keeps experiments unassigned)"
-                  className="pr-2 pl-1 py-1.5 text-[#6B7280] hover:text-[#991B1B] cursor-pointer"
+                  className="pr-1.5 pl-0.5 py-1 text-[#6B7280] hover:text-[#991B1B] cursor-pointer"
                 >
                   <Trash2 className="w-3 h-3" strokeWidth={1.75} />
                 </button>
@@ -310,11 +297,8 @@ export function ExperimentLibrary({
             );
           })}
         </div>
-      </Panel>
 
-      {/* Search, Filters & Sort */}
-      <Panel>
-        <div className="p-3 border-b border-[#E5E7EB] grid grid-cols-1 md:grid-cols-12 gap-2.5">
+        <div className="px-3 py-2 border-b border-[#E5E7EB] grid grid-cols-1 md:grid-cols-12 gap-2">
           <div className="md:col-span-5 relative">
             <Search
               className="w-3.5 h-3.5 text-[#6B7280] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -325,8 +309,8 @@ export function ExperimentLibrary({
               aria-label="Search experiments"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search ID, title, researcher, tags, or objective..."
-              className={`${inputBaseClass} pl-8`}
+              placeholder="Filter ID, title, researcher, or tags..."
+              className={`${inputBaseClass} h-8 pl-8 text-[12.5px]`}
             />
           </div>
           <div className="md:col-span-2">
@@ -336,7 +320,7 @@ export function ExperimentLibrary({
               onChange={(e) =>
                 setTypeFilter(e.target.value as ExperimentType | 'All')
               }
-              className={inputBaseClass}
+              className={`${inputBaseClass} h-8 text-[12.5px]`}
             >
               {TYPES.map((t) => (
                 <option key={t} value={t}>
@@ -352,7 +336,7 @@ export function ExperimentLibrary({
               onChange={(e) =>
                 setStatusFilter(e.target.value as ExperimentStatus | 'All')
               }
-              className={inputBaseClass}
+              className={`${inputBaseClass} h-8 text-[12.5px]`}
             >
               {STATUSES.map((st) => (
                 <option key={st} value={st}>
@@ -366,7 +350,7 @@ export function ExperimentLibrary({
               aria-label="Sort experiments"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as SortOption)}
-              className={inputBaseClass}
+              className={`${inputBaseClass} h-8 text-[12.5px]`}
             >
               <option value="updated_desc">Modified: Newest first</option>
               <option value="updated_asc">Modified: Oldest first</option>
@@ -391,18 +375,48 @@ export function ExperimentLibrary({
             />
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse min-w-[860px]">
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label="Experiments table"
+            className="overflow-x-auto"
+          >
+            <table className="w-full text-left border-collapse min-w-[740px]">
               <thead>
-                <tr className="bg-[#F3F4F6] border-b border-[#E5E7EB] text-[11px] uppercase tracking-[0.05em] text-[#4B5563]">
-                  <th className="py-2.5 px-3 font-medium">Experiment ID</th>
-                  <th className="py-2.5 px-3 font-medium">Title & Project</th>
-                  <th className="py-2.5 px-3 font-medium">Type</th>
-                  <th className="py-2.5 px-3 font-medium">Researcher</th>
-                  <th className="py-2.5 px-3 font-medium">Status</th>
-                  <th className="py-2.5 px-3 font-medium text-right">Date</th>
-                  <th className="py-2.5 px-3 font-medium text-right">Modified</th>
-                  <th className="py-2.5 px-3 font-medium text-right">Actions</th>
+                <tr className="bg-[#F3F4F6] border-b border-[#E5E7EB] text-[11px] font-semibold tracking-[0.01em] text-[#4B5563]">
+                  <th scope="col" className="py-2.5 px-2.5 font-semibold">
+                    Experiment ID
+                  </th>
+                  <th scope="col" className="py-2.5 px-2.5 font-semibold">
+                    Title &amp; Project
+                  </th>
+                  <th scope="col" className="py-2.5 px-2.5 font-semibold">
+                    Type
+                  </th>
+                  <th scope="col" className="py-2.5 px-2.5 font-semibold">
+                    Researcher
+                  </th>
+                  <th scope="col" className="py-2.5 px-2.5 font-semibold">
+                    Status
+                  </th>
+                  <th
+                    scope="col"
+                    className="py-2.5 px-2.5 font-semibold text-right"
+                  >
+                    Date
+                  </th>
+                  <th
+                    scope="col"
+                    className="hidden 2xl:table-cell py-2.5 px-2.5 font-semibold text-right"
+                  >
+                    Modified
+                  </th>
+                  <th
+                    scope="col"
+                    className="py-2.5 px-2.5 font-semibold text-right"
+                  >
+                    Actions
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5E7EB] text-[13px]">
@@ -419,7 +433,7 @@ export function ExperimentLibrary({
                         isActive ? 'bg-[#EFF6FF]/50' : 'hover:bg-[#F8F9FA]'
                       }`}
                     >
-                      <td className="py-2.5 px-3 align-top whitespace-nowrap">
+                      <td className="py-2.5 px-2.5 align-top whitespace-nowrap">
                         <button
                           type="button"
                           onClick={() =>
@@ -438,17 +452,30 @@ export function ExperimentLibrary({
                           </div>
                         )}
                       </td>
-                      <td className="py-2.5 px-3 align-top max-w-md">
+                      <td className="py-2.5 px-2.5 align-top max-w-[290px] xl:max-w-[340px]">
                         <div className="font-medium text-[#111827] leading-snug">
                           {exp.title}
                         </div>
-                        <div className="text-[11.5px] text-[#6B7280] mt-0.5 flex flex-wrap items-center gap-1.5">
-                          <span>{proj ? `${proj.code} · ${proj.name}` : 'Unassigned project'}</span>
-                          <span aria-hidden="true">·</span>
-                          <span>{exp.scientificReviewStatus}</span>
+                        <div className="text-[11.5px] text-[#6B7280] mt-0.5 leading-snug">
+                          <span>
+                            {proj
+                              ? `${proj.code} — ${proj.name}`
+                              : 'Unassigned project'}
+                          </span>
+                          <span className="mx-1.5 text-[#D1D5DB]" aria-hidden="true">
+                            |
+                          </span>
+                          <span className="whitespace-nowrap">
+                            {exp.scientificReviewStatus}
+                          </span>
                           {exp.tags.length > 0 && (
                             <>
-                              <span aria-hidden="true">·</span>
+                              <span
+                                className="mx-1.5 text-[#D1D5DB]"
+                                aria-hidden="true"
+                              >
+                                |
+                              </span>
                               <span className="font-mono text-[11px]">
                                 {exp.tags.join(', ')}
                               </span>
@@ -456,26 +483,30 @@ export function ExperimentLibrary({
                           )}
                         </div>
                       </td>
-                      <td className="py-2.5 px-3 align-top text-[12.5px] text-[#4B5563] whitespace-nowrap">
+                      <td className="py-2.5 px-2.5 align-top text-[12.5px] text-[#4B5563] whitespace-nowrap">
                         {exp.type}
                       </td>
-                      <td className="py-2.5 px-3 align-top text-[12.5px] text-[#4B5563] whitespace-nowrap">
+                      <td className="py-2.5 px-2.5 align-top text-[12.5px] text-[#4B5563] whitespace-nowrap">
                         {exp.researcher}
                       </td>
-                      <td className="py-2.5 px-3 align-top whitespace-nowrap">
+                      <td className="py-2.5 px-2.5 align-top whitespace-nowrap">
                         <StatusText status={exp.status} />
                       </td>
-                      <td className="py-2.5 px-3 align-top text-right font-mono tabular-nums text-[12px] text-[#4B5563] whitespace-nowrap">
-                        {exp.experimentDate}
+                      <td className="py-2.5 px-2.5 align-top text-right font-mono tabular-nums text-[12px] text-[#4B5563] whitespace-nowrap">
+                        <div>{exp.experimentDate}</div>
+                        <div className="2xl:hidden text-[10.5px] text-[#6B7280] mt-0.5">
+                          Mod {formatShortDate(exp.updatedAt)}
+                        </div>
                       </td>
-                      <td className="py-2.5 px-3 align-top text-right font-mono tabular-nums text-[12px] text-[#6B7280] whitespace-nowrap">
+                      <td className="hidden 2xl:table-cell py-2.5 px-2.5 align-top text-right font-mono tabular-nums text-[12px] text-[#6B7280] whitespace-nowrap">
                         {formatShortDate(exp.updatedAt)}
                       </td>
-                      <td className="py-2.5 px-3 align-top text-right whitespace-nowrap">
-                        <div className="inline-flex items-center justify-end gap-1">
+                      <td className="py-2.5 px-2.5 align-top text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-0.5">
                           <Button
                             variant="secondary"
                             size="sm"
+                            className="px-2"
                             onClick={() =>
                               onOpenExperiment(
                                 exp.uuid,
@@ -490,6 +521,7 @@ export function ExperimentLibrary({
                           <Button
                             variant="ghost"
                             size="sm"
+                            className="px-1.5"
                             onClick={() => {
                               setRenameTarget(exp);
                               setRenameDraft(exp.title);
@@ -502,6 +534,7 @@ export function ExperimentLibrary({
                           <Button
                             variant="ghost"
                             size="sm"
+                            className="px-1.5"
                             onClick={() => onDuplicateExperiment(exp.uuid)}
                             ariaLabel={`Duplicate ${exp.experimentId}`}
                             title="Duplicate as independent experiment"
@@ -511,6 +544,7 @@ export function ExperimentLibrary({
                           <Button
                             variant="ghost"
                             size="sm"
+                            className="px-1.5"
                             onClick={() => onArchiveExperiment(exp.uuid)}
                             ariaLabel={
                               exp.status === 'Archived'
@@ -531,7 +565,7 @@ export function ExperimentLibrary({
                             onClick={() => setDeleteTarget(exp)}
                             ariaLabel={`Delete ${exp.experimentId}`}
                             title="Delete experiment"
-                            className="hover:text-[#991B1B] hover:bg-[#FEF2F2]"
+                            className="px-1.5 hover:text-[#991B1B] hover:bg-[#FEF2F2]"
                           >
                             <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
                           </Button>

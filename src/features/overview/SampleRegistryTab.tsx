@@ -20,7 +20,7 @@ import {
   formatQualifiedMeasurementValue,
 } from '../../domain/calculations/workflowEngine';
 import { formatScientificNumber } from '../../domain/calculations/seaMath';
-import { Panel, StatusText } from '../../components/ui/Primitives';
+import { Button, Panel, StatusText } from '../../components/ui/Primitives';
 
 interface SampleRegistryTabProps {
   experiment: Experiment;
@@ -147,7 +147,7 @@ export function SampleRegistryTab({
 
       {/* Summary Strip */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-        <div className="bg-white border border-[#E5E7EB] px-3 py-2.5">
+        <div className="bg-white border border-[#E5E7EB] rounded-[8px] px-3 py-2.5">
           <div className="text-[10px] uppercase tracking-wider font-mono text-[#6B7280]">
             Registry Records
           </div>
@@ -155,7 +155,7 @@ export function SampleRegistryTab({
             {registry.entries.length}
           </div>
         </div>
-        <div className="bg-white border border-[#E5E7EB] px-3 py-2.5">
+        <div className="bg-white border border-[#E5E7EB] rounded-[8px] px-3 py-2.5">
           <div className="text-[10px] uppercase tracking-wider font-mono text-[#6B7280]">
             Survey Anchored
           </div>
@@ -163,7 +163,7 @@ export function SampleRegistryTab({
             {surveyCount}
           </div>
         </div>
-        <div className="bg-white border border-[#E5E7EB] px-3 py-2.5">
+        <div className="bg-white border border-[#E5E7EB] rounded-[8px] px-3 py-2.5">
           <div className="text-[10px] uppercase tracking-wider font-mono text-[#6B7280]">
             Standalone Analytical
           </div>
@@ -171,7 +171,7 @@ export function SampleRegistryTab({
             {analyticalOnlyCount}
           </div>
         </div>
-        <div className="bg-white border border-[#E5E7EB] px-3 py-2.5">
+        <div className="bg-white border border-[#E5E7EB] rounded-[8px] px-3 py-2.5">
           <div className="text-[10px] uppercase tracking-wider font-mono text-[#6B7280]">
             Planned Only
           </div>
@@ -179,7 +179,7 @@ export function SampleRegistryTab({
             {plannedOnlyCount}
           </div>
         </div>
-        <div className="bg-white border border-[#E5E7EB] px-3 py-2.5">
+        <div className="bg-white border border-[#E5E7EB] rounded-[8px] px-3 py-2.5">
           <div className="text-[10px] uppercase tracking-wider font-mono text-[#6B7280]">
             Flagged / Incomplete
           </div>
@@ -190,7 +190,7 @@ export function SampleRegistryTab({
       </div>
 
       {/* Filter Bar */}
-      <div className="bg-white border border-[#E5E7EB] p-3 flex flex-wrap items-center justify-between gap-2">
+      <div className="bg-white border border-[#E5E7EB] rounded-[8px] p-3 flex flex-wrap items-center justify-between gap-2">
         <div className="relative flex-1 min-w-[200px] max-w-sm">
           <Search className="h-3.5 w-3.5 text-[#6B7280] absolute left-2.5 top-1/2 -translate-y-1/2" />
           <input
@@ -199,7 +199,7 @@ export function SampleRegistryTab({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter by sample ID, group, dataset, session, analyte..."
-            className="w-full h-8 pl-8 pr-2.5 text-[12px] border border-[#E5E7EB] bg-[#F8F9FA] text-[#111827] focus:outline-none focus:border-[#0F52BA] focus:bg-white"
+            className="w-full h-8 pl-8 pr-2.5 text-[12px] rounded-[6px] border border-[#E5E7EB] bg-[#F8F9FA] text-[#111827] placeholder:text-[#6B7280] focus:border-[#0F52BA] focus:bg-white"
           />
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -216,9 +216,9 @@ export function SampleRegistryTab({
               key={id}
               type="button"
               onClick={() => setKindFilter(id)}
-              className={`h-7 px-2.5 text-[11px] font-medium border transition-colors ${
+              className={`h-7 px-2.5 text-[11px] font-medium rounded-[6px] border transition-colors cursor-pointer ${
                 kindFilter === id
-                  ? 'border-[#0F52BA] bg-[#0F52BA] text-white'
+                  ? 'border-[#111827] bg-[#111827] text-white'
                   : 'border-[#E5E7EB] bg-white text-[#4B5563] hover:text-[#111827]'
               }`}
             >
@@ -230,16 +230,21 @@ export function SampleRegistryTab({
 
       {/* Master-Detail Layout */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-        <div className="xl:col-span-7 bg-white border border-[#E5E7EB] overflow-x-auto">
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label="Unified sample registry table"
+          className="xl:col-span-8 bg-white border border-[#E5E7EB] rounded-[8px] overflow-x-auto"
+        >
           <table className="w-full text-left border-collapse text-[12px]">
             <thead>
-              <tr className="border-b border-[#E5E7EB] bg-[#F8F9FA] text-[10px] font-mono uppercase tracking-wider text-[#6B7280]">
-                <th className="py-2 px-3">Sample ID</th>
-                <th className="py-2 px-2">Source</th>
-                <th className="py-2 px-2">Group</th>
-                <th className="py-2 px-2 text-right">pH (i → f)</th>
-                <th className="py-2 px-2 text-right">Assays</th>
-                <th className="py-2 px-3">Status</th>
+              <tr className="border-b border-[#E5E7EB] bg-[#F8F9FA] text-[11px] font-semibold tracking-[0.01em] text-[#4B5563]">
+                <th scope="col" className="py-2 px-3">Sample ID</th>
+                <th scope="col" className="py-2 px-2">Source</th>
+                <th scope="col" className="py-2 px-2">Group</th>
+                <th scope="col" className="py-2 px-2 text-right">pH (i → f)</th>
+                <th scope="col" className="py-2 px-2 text-right">Assays</th>
+                <th scope="col" className="py-2 px-3">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E5E7EB]">
@@ -324,7 +329,7 @@ export function SampleRegistryTab({
         </div>
 
         {/* Sample Traceability Detail */}
-        <div className="xl:col-span-5">
+        <div className="xl:col-span-4 min-w-0">
           {activeEntry ? (
             <Panel
               title={`Sample Traceability: ${activeEntry.sampleId}`}
@@ -526,10 +531,14 @@ export function SampleRegistryTab({
 
                 {/* Registry Annotation */}
                 <div className="space-y-1.5 pt-1 border-t border-[#E5E7EB]">
-                  <label className="text-[10px] font-mono uppercase tracking-wider text-[#6B7280] block">
-                    Sample Classification & Registry Notes
+                  <label
+                    htmlFor="sample-registry-classification"
+                    className="text-[10px] font-mono uppercase tracking-wider text-[#6B7280] block"
+                  >
+                    Sample Classification &amp; Registry Notes
                   </label>
                   <input
+                    id="sample-registry-classification"
                     type="text"
                     aria-label="Sample classification"
                     value={
@@ -549,7 +558,7 @@ export function SampleRegistryTab({
                       setClassDraft(e.target.value);
                     }}
                     placeholder="Classification (e.g., SEA pH Survey, Blank Control, Standard)"
-                    className="w-full h-8 px-2 text-[12px] border border-[#E5E7EB] bg-white focus:outline-none focus:border-[#0F52BA]"
+                    className="w-full h-8 px-2 text-[12px] rounded-[6px] border border-[#E5E7EB] bg-white placeholder:text-[#6B7280] focus:border-[#0F52BA]"
                   />
                   <textarea
                     rows={3}
@@ -571,11 +580,12 @@ export function SampleRegistryTab({
                       setNoteDraft(e.target.value);
                     }}
                     placeholder="Add traceability or cross-session sample notes without duplicating source data..."
-                    className="w-full p-2 text-[12px] border border-[#E5E7EB] bg-white focus:outline-none focus:border-[#0F52BA]"
+                    className="w-full p-2 text-[12px] rounded-[6px] border border-[#E5E7EB] bg-white placeholder:text-[#6B7280] focus:border-[#0F52BA]"
                   />
                   <div className="flex justify-end">
-                    <button
-                      type="button"
+                    <Button
+                      variant="primary"
+                      size="sm"
                       onClick={() =>
                         onUpdateSampleNote({
                           sampleKey: activeEntry.sampleKey,
@@ -589,11 +599,10 @@ export function SampleRegistryTab({
                               : activeEntry.notes,
                         })
                       }
-                      className="inline-flex items-center gap-1 h-7 px-3 text-[11px] font-medium bg-[#0F52BA] text-white hover:bg-[#0D47A1]"
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" />
                       Save Sample Note
-                    </button>
+                    </Button>
                   </div>
                 </div>
               </div>

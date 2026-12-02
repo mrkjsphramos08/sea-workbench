@@ -70,9 +70,25 @@ import {
   CardHeader,
   Input,
   Label,
+  MATRIX_GRANULARITY_LABELS,
   NoticeBanner,
+  STALENESS_LABELS,
   Select,
+  TARGET_KIND_LABELS,
+  formatProvenanceLabel,
+  handleTabListKeyDown,
 } from '../../components/ui/Primitives';
+
+const ANALYTICS_TABS: ReadonlyArray<{
+  id: ResearchAnalyticsTab;
+  label: string;
+  icon: typeof BarChart3;
+}> = [
+  { id: 'comparison', label: 'Comparison', icon: GitCompare },
+  { id: 'matrix', label: 'Matrix', icon: Table2 },
+  { id: 'uncertainty', label: 'Uncertainty', icon: Scale },
+  { id: 'overview', label: 'Summary', icon: BarChart3 },
+];
 
 const QUANTITY_OPTIONS: Array<{
   key: ComparisonQuantityKey;
@@ -109,6 +125,23 @@ const UNCERTAINTY_TYPES: Array<{ value: UncertaintyType; label: string }> = [
   },
   { value: 'unknown', label: 'Unspecified / Unknown Uncertainty Type' },
 ];
+
+const UNCERTAINTY_TYPE_SHORT_LABELS: Record<UncertaintyType, string> = {
+  sample_sd: 'Sample SD',
+  sem: 'SEM',
+  standard_uncertainty: 'Std. Unc (u_c)',
+  expanded_uncertainty: 'Expanded (U)',
+  researcher_reported: 'Researcher',
+  manufacturer_reported: 'Manufacturer',
+  unknown: 'Unspecified',
+};
+
+const ERROR_BAR_MODE_LABELS: Record<ErrorBarMode, string> = {
+  sd: '±1 SD',
+  sem: '±1 SEM',
+  recorded_uncertainty: 'Recorded Uncertainty',
+  none: 'No Error Bars',
+};
 
 export function ResearchAnalyticsWorkspace() {
   const experiments = useWorkbenchStore((s) => s.experiments);
@@ -156,7 +189,7 @@ export function ResearchAnalyticsWorkspace() {
   );
 
   const activeTab: ResearchAnalyticsTab =
-    navigationContext.analyticsTab || 'overview';
+    navigationContext.analyticsTab || 'comparison';
 
   // Research Scope Filter State — defaults to includeSyntheticDemo: false per Phase 6 §5.2
   const [scope, setScope] = useState<ResearchScopeFilter>(() =>
@@ -692,88 +725,13 @@ export function ResearchAnalyticsWorkspace() {
   const demoExperimentCount = experiments.length - nonDemoExperimentCount;
 
   return (
-    <div className="p-6 max-w-[1440px] mx-auto space-y-6">
-      {/* Header & View Tabs */}
-      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 border-b border-[#E5E7EB] pb-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[11px] font-mono uppercase tracking-wider text-[#0F52BA] font-semibold">
-              PHASE 6 · PORTFOLIO & CROSS-EXPERIMENT INFORMATICS
-            </span>
-            <Badge variant="info">Engine {CALC_ENGINE_VERSION}</Badge>
-          </div>
-          <h1 className="text-xl font-semibold text-[#111827] tracking-tight mt-0.5">
-            Research Analytics & Measurement Uncertainty Workspace
-          </h1>
-          <p className="text-xs text-[#4B5563] mt-0.5">
-            Factual research portfolio summaries, compatibility-checked
-            cross-experiment comparison, externally supplied measurement
-            uncertainty & propagation, and customizable comparison matrices.
-          </p>
-        </div>
-
-        {/* 4 Coherent Sub-View Tabs */}
-        <div
-          className="inline-flex flex-wrap border border-[#E5E7EB] bg-[#F3F4F6] p-0.5 self-start xl:self-auto shrink-0"
-          role="tablist"
-          aria-label="Research Analytics Views"
-        >
-          {(
-            [
-              {
-                id: 'overview',
-                label: 'Research Overview',
-                icon: BarChart3,
-              },
-              {
-                id: 'comparison',
-                label: 'Experiment Comparison',
-                icon: GitCompare,
-              },
-              {
-                id: 'uncertainty',
-                label: 'Measurement Uncertainty',
-                icon: Scale,
-              },
-              {
-                id: 'matrix',
-                label: 'Research Matrix',
-                icon: Table2,
-              },
-            ] as const
-          ).map((tab) => {
-            const Icon = tab.icon;
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                onClick={() => setAnalyticsTab(tab.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium transition-colors ${
-                  isActive
-                    ? 'bg-white text-[#0F52BA] shadow-xs border border-[#E5E7EB]'
-                    : 'text-[#4B5563] hover:text-[#111827]'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Unified Research Scope Filter Bar (§5.2) */}
-      <Card>
-        <div className="px-4 py-3 bg-[#F8F9FA] border-b border-[#E5E7EB] flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#111827]">
-              <Filter className="w-3.5 h-3.5 text-[#0F52BA]" />
-              Research Scope:
-            </span>
+    <div className="min-w-0 space-y-3">
+      {/* Compact Unified Analytics Toolbar: Scope + Demo Toggle + Filters + Tabs */}
+      <div className="bg-white border border-[#E5E7EB] rounded-[6px] overflow-hidden">
+        <div className="px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB]">
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
             <select
+              id="analytics-scope-mode"
               value={scope.mode}
               onChange={(e) =>
                 setScope((prev) => ({
@@ -782,21 +740,21 @@ export function ResearchAnalyticsWorkspace() {
                 }))
               }
               aria-label="Research scope mode"
-              className="px-2.5 py-1 text-xs border border-[#E5E7EB] bg-white text-[#111827]"
+              className="h-7 px-2 text-[12px] font-medium border border-[#E5E7EB] rounded-[5px] bg-[#F8F9FA] text-[#111827]"
             >
-              <option value="all_experiments">All Scoped Experiments</option>
-              <option value="selected_project">Selected Research Project</option>
+              <option value="all_experiments">All Experiments</option>
+              <option value="selected_project">Selected Project</option>
               <option value="selected_experiments">Selected Experiments</option>
-              <option value="selected_survey_datasets">
-                Selected Survey Datasets
-              </option>
-              <option value="selected_analytical_sessions">
-                Selected Analytical Sessions
-              </option>
+              <option value="selected_survey_datasets">Selected Surveys</option>
+              <option value="selected_analytical_sessions">Selected Sessions</option>
             </select>
 
-            <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[#111827] bg-white px-2.5 py-1 border border-[#E5E7EB] cursor-pointer">
+            <label
+              htmlFor="analytics-include-demo"
+              className="inline-flex items-center gap-1.5 h-7 px-2 text-[11.5px] font-medium text-[#374151] bg-[#F8F9FA] border border-[#E5E7EB] rounded-[5px] cursor-pointer select-none"
+            >
               <input
+                id="analytics-include-demo"
                 type="checkbox"
                 checked={scope.includeSyntheticDemo}
                 onChange={(e) =>
@@ -807,39 +765,64 @@ export function ResearchAnalyticsWorkspace() {
                 }
                 className="accent-[#0F52BA]"
               />
-              <span>
-                Include Synthetic Demonstration Data ({demoExperimentCount}{' '}
-                demo)
-              </span>
+              <span>Demo ({demoExperimentCount})</span>
             </label>
 
             <button
               type="button"
               onClick={() => setShowAdvancedScopeFilters((v) => !v)}
-              className="text-xs text-[#0F52BA] hover:underline font-medium"
+              className={`inline-flex items-center gap-1 h-7 px-2 text-[11.5px] font-medium rounded-[5px] border cursor-pointer transition-colors ${
+                showAdvancedScopeFilters
+                  ? 'bg-[#EFF6FF] border-[#BFDBFE] text-[#0F52BA]'
+                  : 'bg-white border-[#E5E7EB] text-[#4B5563] hover:text-[#111827]'
+              }`}
             >
-              {showAdvancedScopeFilters
-                ? 'Hide Detailed Filters'
-                : 'Filter by Material, Date, Status & Provenance'}
+              <Filter className="w-3 h-3" strokeWidth={1.75} />
+              <span>Filters</span>
             </button>
+
+            <span className="hidden lg:inline text-[11px] font-mono text-[#6B7280] pl-1">
+              {scopeSummary.counts.experimentCount} exp ·{' '}
+              {scopeSummary.counts.surveyDatasetCount} survey ·{' '}
+              {scopeSummary.counts.analyticalSessionCount} sess
+            </span>
           </div>
 
-          <div className="flex items-center gap-2 text-xs font-mono text-[#4B5563]">
-            <span>
-              In Scope:{' '}
-              <strong className="text-[#111827]">
-                {scopeSummary.counts.experimentCount}
-              </strong>{' '}
-              Exp ·{' '}
-              <strong className="text-[#111827]">
-                {scopeSummary.counts.surveyDatasetCount}
-              </strong>{' '}
-              Survey DS ·{' '}
-              <strong className="text-[#111827]">
-                {scopeSummary.counts.analyticalSessionCount}
-              </strong>{' '}
-              Analytical Sess
-            </span>
+          <div
+            className="inline-flex flex-nowrap overflow-x-auto overflow-y-hidden max-w-full border border-[#E5E7EB] bg-[#F3F4F6] p-0.5 rounded-[5px] shrink-0"
+            role="tablist"
+            aria-label="Research Analytics Views"
+          >
+            {ANALYTICS_TABS.map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  tabIndex={isActive ? 0 : -1}
+                  onKeyDown={(e) =>
+                    handleTabListKeyDown(
+                      e,
+                      ANALYTICS_TABS,
+                      activeTab,
+                      setAnalyticsTab
+                    )
+                  }
+                  onClick={() => setAnalyticsTab(tab.id)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11.5px] font-medium rounded-[4px] whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    isActive
+                      ? 'bg-white text-[#0F52BA] border border-[#E5E7EB]'
+                      : 'text-[#4B5563] hover:text-[#111827] border border-transparent'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -848,8 +831,9 @@ export function ResearchAnalyticsWorkspace() {
           <CardBody className="bg-white border-b border-[#E5E7EB] space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <div>
-                <Label>Project Filter</Label>
+                <Label htmlFor="analytics-scope-project">Project Filter</Label>
                 <Select
+                  id="analytics-scope-project"
                   value={scope.projectIds[0] || ''}
                   onChange={(e) =>
                     setScope((prev) => ({
@@ -868,8 +852,11 @@ export function ResearchAnalyticsWorkspace() {
               </div>
 
               <div>
-                <Label>Support Material Association</Label>
+                <Label htmlFor="analytics-scope-support">
+                  Support Material Association
+                </Label>
                 <Select
+                  id="analytics-scope-support"
                   value={scope.supportIds[0] || ''}
                   onChange={(e) =>
                     setScope((prev) => ({
@@ -888,8 +875,11 @@ export function ResearchAnalyticsWorkspace() {
               </div>
 
               <div>
-                <Label>Precursor Material Association</Label>
+                <Label htmlFor="analytics-scope-precursor">
+                  Precursor Material Association
+                </Label>
                 <Select
+                  id="analytics-scope-precursor"
                   value={scope.precursorIds[0] || ''}
                   onChange={(e) =>
                     setScope((prev) => ({
@@ -908,8 +898,9 @@ export function ResearchAnalyticsWorkspace() {
               </div>
 
               <div>
-                <Label>Experiment Type</Label>
+                <Label htmlFor="analytics-scope-type">Experiment Type</Label>
                 <Select
+                  id="analytics-scope-type"
                   value={scope.experimentTypes[0] || ''}
                   onChange={(e) =>
                     setScope((prev) => ({
@@ -930,8 +921,9 @@ export function ResearchAnalyticsWorkspace() {
               </div>
 
               <div>
-                <Label>Lifecycle Status</Label>
+                <Label htmlFor="analytics-scope-status">Lifecycle Status</Label>
                 <Select
+                  id="analytics-scope-status"
                   value={scope.statuses[0] || ''}
                   onChange={(e) =>
                     setScope((prev) => ({
@@ -959,8 +951,11 @@ export function ResearchAnalyticsWorkspace() {
               </div>
 
               <div>
-                <Label>Scientific Review Status</Label>
+                <Label htmlFor="analytics-scope-review">
+                  Scientific Review Status
+                </Label>
                 <Select
+                  id="analytics-scope-review"
                   value={scope.reviewStatuses[0] || ''}
                   onChange={(e) =>
                     setScope((prev) => ({
@@ -984,8 +979,11 @@ export function ResearchAnalyticsWorkspace() {
               </div>
 
               <div>
-                <Label>Experiment Date From</Label>
+                <Label htmlFor="analytics-scope-date-from">
+                  Experiment Date From
+                </Label>
                 <Input
+                  id="analytics-scope-date-from"
                   type="date"
                   value={scope.dateFrom}
                   onChange={(e) =>
@@ -995,8 +993,11 @@ export function ResearchAnalyticsWorkspace() {
               </div>
 
               <div>
-                <Label>Experiment Date To</Label>
+                <Label htmlFor="analytics-scope-date-to">
+                  Experiment Date To
+                </Label>
                 <Input
+                  id="analytics-scope-date-to"
                   type="date"
                   value={scope.dateTo}
                   onChange={(e) =>
@@ -1057,49 +1058,46 @@ export function ResearchAnalyticsWorkspace() {
           </CardBody>
         )}
 
-        {/* Provenance & Synthetic Exclusion Status Banner */}
-        <div className="px-4 py-2 bg-white flex flex-wrap items-center justify-between gap-2 text-xs">
-          {!scope.includeSyntheticDemo &&
+        {/* Compact Provenance & Synthetic Guardrail Strip */}
+        {((!scope.includeSyntheticDemo &&
           scopeSummary.counts.experimentCount === 0 &&
-          demoExperimentCount > 0 ? (
-            <div className="flex flex-wrap items-center justify-between w-full gap-2 text-[#B45309]">
-              <span className="inline-flex items-center gap-1.5">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
-                Synthetic demonstration data is excluded by default. Currently 0
-                user-entered experiments match this scope ({demoExperimentCount}{' '}
-                synthetic demo experiment(s) hidden).
+          demoExperimentCount > 0) ||
+          (scopeSummary.containsMixedProvenance && nonDemoExperimentCount > 0) ||
+          scopeSummary.containsSynthetic) && (
+          <div className="px-3 py-1.5 bg-[#F8F9FA] flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+            {!scope.includeSyntheticDemo &&
+            scopeSummary.counts.experimentCount === 0 &&
+            demoExperimentCount > 0 ? (
+              <div className="flex flex-wrap items-center justify-between w-full gap-2 text-[#92400E]">
+                <span className="inline-flex items-center gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  0 user experiments in scope ({demoExperimentCount} demo hidden by default).
+                </span>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() =>
+                    setScope((prev) => ({ ...prev, includeSyntheticDemo: true }))
+                  }
+                >
+                  Include Demo Data
+                </Button>
+              </div>
+            ) : scopeSummary.containsMixedProvenance &&
+              nonDemoExperimentCount > 0 ? (
+              <span className="inline-flex items-center gap-1.5 text-[#B45309] font-medium">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                Mixed Provenance Active: Scope combines user records with synthetic demo fixtures.
               </span>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() =>
-                  setScope((prev) => ({ ...prev, includeSyntheticDemo: true }))
-                }
-              >
-                Include Synthetic Demo Data for Inspection
-              </Button>
-            </div>
-          ) : scopeSummary.containsMixedProvenance ? (
-            <span className="inline-flex items-center gap-1.5 text-[#B45309] font-medium">
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-              Mixed Provenance Active: Scope combines user/experimental records
-              with synthetic demonstration fixtures.
-            </span>
-          ) : scopeSummary.containsSynthetic ? (
-            <span className="inline-flex items-center gap-1.5 text-[#1E3A8A] font-medium">
-              <Activity className="w-4 h-4 shrink-0" />
-              Synthetic Demonstration Scope Active: Displaying clearly labeled
-              synthetic demonstration fixtures.
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1.5 text-[#15803D] font-medium">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              User / Experimental Research Scope Active (Synthetic demonstration
-              fixtures excluded).
-            </span>
-          )}
-        </div>
-      </Card>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 text-[#1E3A8A] font-medium">
+                <Activity className="w-3.5 h-3.5 shrink-0" />
+                Synthetic Demonstration Scope Active
+              </span>
+            )}
+          </div>
+        )}
+      </div>
 
       {/* =====================================================================
        * VIEW 1: RESEARCH OVERVIEW (§6)
@@ -1198,16 +1196,18 @@ export function ResearchAnalyticsWorkspace() {
                 key={item.label}
                 type="button"
                 onClick={item.onClick}
-                className="text-left p-3.5 bg-white border border-[#E5E7EB] hover:border-[#0F52BA] transition-colors flex flex-col justify-between"
+                className="text-left p-3.5 bg-white border border-[#E5E7EB] rounded-[8px] hover:border-[#0F52BA] transition-colors flex flex-col justify-between cursor-pointer"
               >
-                <span className="text-[11px] font-medium text-[#4B5563] uppercase tracking-wider">
+                <span className="text-[11px] font-medium text-[#4B5563] uppercase tracking-wider leading-snug">
                   {item.label}
                 </span>
                 <span className="text-xl font-semibold font-mono tabular-nums text-[#111827] mt-1.5">
                   {item.value}
                 </span>
-                <span className="text-[11px] text-[#6B7280] mt-1 flex items-center justify-between">
-                  <span className="truncate">{item.sub}</span>
+                <span className="text-[11px] text-[#6B7280] mt-1 flex items-center justify-between gap-1.5">
+                  <span className="whitespace-normal leading-snug">
+                    {item.sub}
+                  </span>
                   <ArrowRight className="w-3 h-3 text-[#0F52BA] shrink-0" />
                 </span>
               </button>
@@ -1412,9 +1412,13 @@ export function ResearchAnalyticsWorkspace() {
                     >
                       <div className="flex items-center gap-2">
                         {prov === 'synthetic_demo' ? (
-                          <Badge variant="demo">synthetic_demo</Badge>
+                          <Badge variant="demo">
+                            {formatProvenanceLabel(prov)}
+                          </Badge>
                         ) : (
-                          <Badge variant="neutral">{prov}</Badge>
+                          <Badge variant="neutral">
+                            {formatProvenanceLabel(prov)}
+                          </Badge>
                         )}
                       </div>
                       <span className="font-mono tabular-nums text-[#111827]">
@@ -1433,19 +1437,54 @@ export function ResearchAnalyticsWorkspace() {
               title="Scoped Experiments & Research Records"
               subtitle="Click any experiment, survey dataset, or analytical session to open its source record"
             />
-            <div className="overflow-x-auto">
+            <div
+              tabIndex={0}
+              role="region"
+              aria-label="Scoped experiments table"
+              className="overflow-x-auto"
+            >
               <table className="w-full text-xs text-left border-collapse">
                 <thead>
-                  <tr className="bg-[#F3F4F6] border-b border-[#E5E7EB] text-[#4B5563] uppercase font-mono text-[11px]">
-                    <th className="py-2.5 px-3">Experiment ID</th>
-                    <th className="py-2.5 px-3">Title & Type</th>
-                    <th className="py-2.5 px-3">Status</th>
-                    <th className="py-2.5 px-3">Support / Precursor</th>
-                    <th className="py-2.5 px-3 text-right">Survey DS</th>
-                    <th className="py-2.5 px-3 text-right">Analytical Sess</th>
-                    <th className="py-2.5 px-3 text-right">Uncertainty Recs</th>
-                    <th className="py-2.5 px-3">Provenance</th>
-                    <th className="py-2.5 px-3 text-right">Action</th>
+                  <tr className="bg-[#F3F4F6] border-b border-[#E5E7EB] text-[#4B5563] font-mono text-[11px]">
+                    <th scope="col" className="py-2.5 px-3 font-medium">
+                      Experiment ID
+                    </th>
+                    <th scope="col" className="py-2.5 px-3 font-medium">
+                      Title &amp; Type
+                    </th>
+                    <th scope="col" className="py-2.5 px-3 font-medium">
+                      Status
+                    </th>
+                    <th scope="col" className="py-2.5 px-3 font-medium">
+                      Support / Precursor
+                    </th>
+                    <th
+                      scope="col"
+                      className="py-2.5 px-3 font-medium text-right"
+                    >
+                      Survey DS
+                    </th>
+                    <th
+                      scope="col"
+                      className="py-2.5 px-3 font-medium text-right"
+                    >
+                      Analytical Sess
+                    </th>
+                    <th
+                      scope="col"
+                      className="py-2.5 px-3 font-medium text-right"
+                    >
+                      Uncertainty Recs
+                    </th>
+                    <th scope="col" className="py-2.5 px-3 font-medium">
+                      Provenance
+                    </th>
+                    <th
+                      scope="col"
+                      className="py-2.5 px-3 font-medium text-right"
+                    >
+                      Action
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E5E7EB]">
@@ -1505,7 +1544,7 @@ export function ResearchAnalyticsWorkspace() {
                             <Badge variant="demo">Synthetic Demo</Badge>
                           ) : (
                             <Badge variant="info">
-                              {exp.batch.dataProvenance}
+                              {formatProvenanceLabel(exp.batch.dataProvenance)}
                             </Badge>
                           )}
                         </td>
@@ -1568,26 +1607,30 @@ export function ResearchAnalyticsWorkspace() {
                     return (
                       <div
                         key={snap.id}
-                        className="p-3 border border-[#E5E7EB] bg-[#F8F9FA] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                        className="p-3 border border-[#E5E7EB] rounded-[6px] bg-[#F8F9FA] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
                       >
                         <div>
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-semibold text-[#111827]">
                               {snap.title}
                             </span>
-                            <span className="font-mono text-[11px] text-[#6B7280]">
-                              {snap.analysisKind}
+                            <span className="text-[11px] text-[#6B7280] capitalize">
+                              {snap.analysisKind.replace(/_/g, ' ')}
                             </span>
                             {staleness.status === 'saved_current' && (
-                              <Badge variant="valid">saved_current</Badge>
+                              <Badge variant="valid">
+                                {STALENESS_LABELS.saved_current}
+                              </Badge>
                             )}
                             {staleness.status === 'requires_regeneration' && (
                               <Badge variant="warning">
-                                requires_regeneration
+                                {STALENESS_LABELS.requires_regeneration}
                               </Badge>
                             )}
                             {staleness.status === 'source_unavailable' && (
-                              <Badge variant="error">source_unavailable</Badge>
+                              <Badge variant="error">
+                                {STALENESS_LABELS.source_unavailable}
+                              </Badge>
                             )}
                             {snap.containsSyntheticData && (
                               <Badge variant="demo">Contains Synthetic</Badge>
@@ -1615,8 +1658,9 @@ export function ResearchAnalyticsWorkspace() {
                             onClick={() =>
                               deleteResearchAnalysisSnapshot(snap.id)
                             }
-                            className="p-1.5 text-[#6B7280] hover:text-[#B91C1C]"
+                            className="p-1.5 text-[#6B7280] hover:text-[#B91C1C] cursor-pointer"
                             title="Delete analysis snapshot"
+                            aria-label={`Delete analysis snapshot ${snap.title}`}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -1635,79 +1679,79 @@ export function ResearchAnalyticsWorkspace() {
        * VIEW 2: CROSS-EXPERIMENT COMPARISON & ADVANCED STATISTICS (§7 & §9)
        * ===================================================================== */}
       {activeTab === 'comparison' && (
-        <div className="space-y-6">
-          {/* Controls Bar */}
-          <Card>
-            <CardBody className="flex flex-wrap items-end justify-between gap-4">
-              <div className="flex flex-wrap items-end gap-4">
-                <div className="w-72">
-                  <Label>Comparison Physical Quantity</Label>
-                  <Select
-                    value={comparisonQuantity}
-                    onChange={(e) =>
-                      setComparisonQuantity(
-                        e.target.value as ComparisonQuantityKey
-                      )
-                    }
-                  >
-                    {QUANTITY_OPTIONS.map((q) => (
-                      <option key={q.key} value={q.key}>
-                        {q.label}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
+        <div className="space-y-3">
+          {/* Compact Inline Comparison Controls Bar */}
+          <div className="bg-white border border-[#E5E7EB] rounded-[6px] px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                id="analytics-comp-qty"
+                aria-label="Comparison Physical Quantity"
+                value={comparisonQuantity}
+                onChange={(e) =>
+                  setComparisonQuantity(
+                    e.target.value as ComparisonQuantityKey
+                  )
+                }
+                className="h-7 px-2 text-[12px] font-medium bg-[#F8F9FA] border border-[#E5E7EB] rounded-[5px] text-[#111827] max-w-[280px]"
+              >
+                {QUANTITY_OPTIONS.map((q) => (
+                  <option key={q.key} value={q.key}>
+                    {q.label}
+                  </option>
+                ))}
+              </select>
 
-                <div className="w-56">
-                  <Label>Interval / Error Bar Display</Label>
-                  <Select
-                    value={comparisonErrorBarMode}
-                    onChange={(e) =>
-                      setComparisonErrorBarMode(e.target.value as ErrorBarMode)
-                    }
-                  >
-                    <option value="sd">Sample Standard Deviation (±1 SD)</option>
-                    <option value="sem">
-                      Standard Error of the Mean (±1 SEM)
-                    </option>
-                    <option value="recorded_uncertainty">
-                      Recorded Measurement Uncertainty
-                    </option>
-                    <option value="none">No Interval Bars</option>
-                  </Select>
-                </div>
+              <select
+                id="analytics-comp-err"
+                aria-label="Interval / Error Bar Display"
+                value={comparisonErrorBarMode}
+                onChange={(e) =>
+                  setComparisonErrorBarMode(e.target.value as ErrorBarMode)
+                }
+                className="h-7 px-2 text-[12px] bg-[#F8F9FA] border border-[#E5E7EB] rounded-[5px] text-[#374151]"
+              >
+                <option value="sd">±1 SD</option>
+                <option value="sem">±1 SEM</option>
+                <option value="recorded_uncertainty">Recorded Uncertainty</option>
+                <option value="none">No Error Bars</option>
+              </select>
 
-                <label className="inline-flex items-center gap-1.5 text-xs text-[#111827] pb-1.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={excludeFlaggedInComparison}
-                    onChange={(e) =>
-                      setExcludeFlaggedInComparison(e.target.checked)
-                    }
-                    className="accent-[#0F52BA]"
-                  />
-                  Exclude flagged observations from statistics
-                </label>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <Input
-                  placeholder="Preset name..."
-                  value={comparisonPresetName}
-                  onChange={(e) => setComparisonPresetName(e.target.value)}
-                  className="w-48"
+              <label
+                htmlFor="analytics-comp-excl-flagged"
+                className="inline-flex items-center gap-1.5 text-[11.5px] text-[#374151] cursor-pointer select-none"
+              >
+                <input
+                  id="analytics-comp-excl-flagged"
+                  type="checkbox"
+                  checked={excludeFlaggedInComparison}
+                  onChange={(e) =>
+                    setExcludeFlaggedInComparison(e.target.checked)
+                  }
+                  className="accent-[#0F52BA]"
                 />
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={handleSaveComparisonPreset}
-                >
-                  <Bookmark className="w-3.5 h-3.5 mr-1" />
-                  Save Comparison Config
-                </Button>
-              </div>
-            </CardBody>
-          </Card>
+                <span>Exclude flagged</span>
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <input
+                type="text"
+                aria-label="Comparison configuration preset name"
+                placeholder="Save preset..."
+                value={comparisonPresetName}
+                onChange={(e) => setComparisonPresetName(e.target.value)}
+                className="h-7 px-2 text-[11.5px] bg-[#F8F9FA] border border-[#E5E7EB] rounded-[5px] w-36 placeholder:text-[#6B7280]"
+              />
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={handleSaveComparisonPreset}
+              >
+                <Bookmark className="w-3.5 h-3.5" />
+                Save
+              </Button>
+            </div>
+          </div>
 
           {/* Compatibility Check Report Banner (§7.3) */}
           {compatibilityReport.incompatibilityReasons.length > 0 ? (
@@ -1863,16 +1907,19 @@ export function ResearchAnalyticsWorkspace() {
 
                             return (
                               <g key={ser.seriesId}>
+                                <title>{ser.label}</title>
                                 <text
                                   x={leftPad - 12}
                                   y={cy - 2}
                                   textAnchor="end"
                                   fontSize="11"
                                   fontWeight="600"
-                                  fontFamily="IBM Plex Sans, sans-serif"
+                                  fontFamily="IBM Plex Mono, monospace"
                                   fill="#111827"
                                 >
-                                  {ser.label.slice(0, 34)}
+                                  {ser.datasetOrSessionId
+                                    ? `${ser.experimentId} · ${ser.datasetOrSessionId}`
+                                    : ser.label.slice(0, 32)}
                                 </text>
                                 <text
                                   x={leftPad - 12}
@@ -1882,8 +1929,8 @@ export function ResearchAnalyticsWorkspace() {
                                   fontFamily="IBM Plex Mono, monospace"
                                   fill="#6B7280"
                                 >
-                                  N={ser.stats.count} · {ser.unit} ·{' '}
-                                  {ser.supportName.slice(0, 18)}
+                                  SL {ser.surfaceLoadingM2L ?? '—'} m²/L · N=
+                                  {ser.stats.count} · {ser.unit}
                                 </text>
 
                                 {/* Box plot whisker line */}
@@ -1989,24 +2036,90 @@ export function ResearchAnalyticsWorkspace() {
               title="Advanced Descriptive Statistics & Non-Parametric Dispersion Summary"
               subtitle="Reports sample size, missing/excluded counts, Mean, SD, SEM, Q1, Median (Q2), Q3, IQR, MAD, and P5–P95 percentiles"
             />
-            <div className="overflow-x-auto">
+            <div
+              tabIndex={0}
+              role="region"
+              aria-label="Advanced descriptive statistics table"
+              className="overflow-x-auto"
+            >
               <table className="w-full text-xs text-left border-collapse">
                 <thead>
                   <tr className="bg-[#F3F4F6] border-b border-[#E5E7EB] text-[#4B5563] font-mono text-[11px]">
-                    <th className="py-2 px-3">Series / Dataset</th>
-                    <th className="py-2 px-2">Support (BET / PZC)</th>
-                    <th className="py-2 px-2 text-right">Valid N</th>
-                    <th className="py-2 px-2 text-right">Miss / Excl</th>
-                    <th className="py-2 px-2 text-right">Mean</th>
-                    <th className="py-2 px-2 text-right">Sample SD</th>
-                    <th className="py-2 px-2 text-right">SEM</th>
-                    <th className="py-2 px-2 text-right">Q1 (P25)</th>
-                    <th className="py-2 px-2 text-right">Median (Q2)</th>
-                    <th className="py-2 px-2 text-right">Q3 (P75)</th>
-                    <th className="py-2 px-2 text-right">IQR</th>
-                    <th className="py-2 px-2 text-right">MAD</th>
-                    <th className="py-2 px-2 text-right">P10 – P90</th>
-                    <th className="py-2 px-2">Unit</th>
+                    <th scope="col" className="py-2 px-3 font-medium">
+                      Series / Dataset
+                    </th>
+                    <th scope="col" className="py-2 px-2 font-medium">
+                      Support (BET / PZC)
+                    </th>
+                    <th
+                      scope="col"
+                      className="py-2 px-2 font-medium text-right"
+                    >
+                      Valid N
+                    </th>
+                    <th
+                      scope="col"
+                      className="py-2 px-2 font-medium text-right"
+                    >
+                      Miss / Excl
+                    </th>
+                    <th
+                      scope="col"
+                      className="py-2 px-2 font-medium text-right"
+                    >
+                      Mean
+                    </th>
+                    <th
+                      scope="col"
+                      className="py-2 px-2 font-medium text-right"
+                    >
+                      Sample SD
+                    </th>
+                    <th
+                      scope="col"
+                      className="py-2 px-2 font-medium text-right"
+                    >
+                      SEM
+                    </th>
+                    <th
+                      scope="col"
+                      className="py-2 px-2 font-medium text-right"
+                    >
+                      Q1 (P25)
+                    </th>
+                    <th
+                      scope="col"
+                      className="py-2 px-2 font-medium text-right"
+                    >
+                      Median (Q2)
+                    </th>
+                    <th
+                      scope="col"
+                      className="py-2 px-2 font-medium text-right"
+                    >
+                      Q3 (P75)
+                    </th>
+                    <th
+                      scope="col"
+                      className="py-2 px-2 font-medium text-right"
+                    >
+                      IQR
+                    </th>
+                    <th
+                      scope="col"
+                      className="py-2 px-2 font-medium text-right"
+                    >
+                      MAD
+                    </th>
+                    <th
+                      scope="col"
+                      className="py-2 px-2 font-medium text-right whitespace-nowrap"
+                    >
+                      P10 – P90
+                    </th>
+                    <th scope="col" className="py-2 px-2 font-medium">
+                      Unit
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E5E7EB] font-mono tabular-nums">
@@ -2019,7 +2132,9 @@ export function ResearchAnalyticsWorkspace() {
                         <div className="text-[11px] text-[#6B7280]">
                           SL: {s.surfaceLoadingM2L ?? '—'} m²/L · T:{' '}
                           {s.temperatureC ?? '—'} °C ·{' '}
-                          {s.isSynthetic ? 'Synthetic Demo' : s.provenance}
+                          {s.isSynthetic
+                            ? 'Synthetic Demo'
+                            : formatProvenanceLabel(s.provenance)}
                         </div>
                       </td>
                       <td className="py-2 px-2 font-sans text-[11px]">
@@ -2064,13 +2179,13 @@ export function ResearchAnalyticsWorkspace() {
                       <td className="py-2 px-2 text-right">
                         {s.stats.mad !== null ? s.stats.mad.toFixed(3) : '—'}
                       </td>
-                      <td className="py-2 px-2 text-right text-[11px]">
+                      <td className="py-2 px-2 text-right text-[11px] whitespace-nowrap">
                         {s.stats.percentiles.p10 !== null &&
                         s.stats.percentiles.p90 !== null
                           ? `${s.stats.percentiles.p10.toFixed(2)} – ${s.stats.percentiles.p90.toFixed(2)}`
                           : '—'}
                       </td>
-                      <td className="py-2 px-2">{s.unit}</td>
+                      <td className="py-2 px-2 whitespace-nowrap">{s.unit}</td>
                     </tr>
                   ))}
 
@@ -2134,7 +2249,7 @@ export function ResearchAnalyticsWorkspace() {
                             3
                           ) ?? '—'}
                         </td>
-                        <td className="py-2.5 px-2 text-right text-[11px]">
+                        <td className="py-2.5 px-2 text-right text-[11px] whitespace-nowrap">
                           {compatibilityReport.pooledStats.data.percentiles
                             .p10 !== null &&
                           compatibilityReport.pooledStats.data.percentiles
@@ -2142,7 +2257,7 @@ export function ResearchAnalyticsWorkspace() {
                             ? `${compatibilityReport.pooledStats.data.percentiles.p10.toFixed(2)} – ${compatibilityReport.pooledStats.data.percentiles.p90.toFixed(2)}`
                             : '—'}
                         </td>
-                        <td className="py-2.5 px-2">
+                        <td className="py-2.5 px-2 whitespace-nowrap">
                           {compatibilityReport.commonUnit || ''}
                         </td>
                       </tr>
@@ -2242,10 +2357,11 @@ export function ResearchAnalyticsWorkspace() {
                 subtitle="Exploratory empirical association with tie-corrected average ranks; non-causal"
               />
               <CardBody className="space-y-3 text-xs">
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <Label>Variable X</Label>
+                    <Label htmlFor="analytics-corr-x">Variable X</Label>
                     <Select
+                      id="analytics-corr-x"
                       value={corrQuantityX}
                       onChange={(e) =>
                         setCorrQuantityX(
@@ -2257,21 +2373,22 @@ export function ResearchAnalyticsWorkspace() {
                         )
                       }
                     >
-                      <option value="finalPh">Measured Final pH (pH_f)</option>
+                      <option value="finalPh">Measured Final pH (pHf)</option>
                       <option value="initialPh">
-                        Measured Initial pH (pH_i)
+                        Measured Initial pH (pHi)
                       </option>
                       <option value="initialConc">
-                        Initial Concentration (C_i)
+                        Initial Concentration (Ci)
                       </option>
                       <option value="finalConc">
-                        Final Concentration (C_f)
+                        Final Concentration (Cf)
                       </option>
                     </Select>
                   </div>
                   <div>
-                    <Label>Variable Y</Label>
+                    <Label htmlFor="analytics-corr-y">Variable Y</Label>
                     <Select
+                      id="analytics-corr-y"
                       value={corrQuantityY}
                       onChange={(e) =>
                         setCorrQuantityY(
@@ -2284,7 +2401,7 @@ export function ResearchAnalyticsWorkspace() {
                       </option>
                       <option value="deltaPh">Measured pH Shift (ΔpH)</option>
                       <option value="finalConc">
-                        Final Concentration (C_f, ppm)
+                        Final Concentration (Cf, ppm)
                       </option>
                     </Select>
                   </div>
@@ -2365,28 +2482,36 @@ export function ResearchAnalyticsWorkspace() {
                     return (
                       <div
                         key={cfg.id}
-                        className="p-3 border border-[#E5E7EB] bg-[#F8F9FA] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                        className="p-3 border border-[#E5E7EB] rounded-[6px] bg-[#F8F9FA] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
                       >
                         <div>
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-semibold text-[#111827]">
                               {cfg.name}
                             </span>
-                            <Badge variant="info">{cfg.quantityKey}</Badge>
+                            <Badge variant="info">
+                              {getComparisonQuantityMeta(cfg.quantityKey).label}
+                            </Badge>
                             {staleness.status === 'saved_current' && (
-                              <Badge variant="valid">saved_current</Badge>
+                              <Badge variant="valid">
+                                {STALENESS_LABELS.saved_current}
+                              </Badge>
                             )}
                             {staleness.status === 'requires_regeneration' && (
                               <Badge variant="warning">
-                                requires_regeneration
+                                {STALENESS_LABELS.requires_regeneration}
                               </Badge>
                             )}
                             {staleness.status === 'source_unavailable' && (
-                              <Badge variant="error">source_unavailable</Badge>
+                              <Badge variant="error">
+                                {STALENESS_LABELS.source_unavailable}
+                              </Badge>
                             )}
                           </div>
                           <p className="text-[11px] text-[#4B5563] mt-0.5">
-                            {cfg.description} · Error bars: {cfg.errorBarMode}
+                            {cfg.description} · Error bars:{' '}
+                            {ERROR_BAR_MODE_LABELS[cfg.errorBarMode] ??
+                              cfg.errorBarMode}
                           </p>
                           <p className="text-[11px] text-[#6B7280]">
                             {staleness.reason}
@@ -2413,8 +2538,9 @@ export function ResearchAnalyticsWorkspace() {
                             onClick={() =>
                               deleteResearchComparisonConfig(cfg.id)
                             }
-                            className="p-1.5 text-[#6B7280] hover:text-[#B91C1C]"
+                            className="p-1.5 text-[#6B7280] hover:text-[#B91C1C] cursor-pointer"
                             title="Delete saved comparison configuration"
+                            aria-label={`Delete saved comparison configuration ${cfg.name}`}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -2448,7 +2574,7 @@ export function ResearchAnalyticsWorkspace() {
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Record Externally Supplied Measurement Uncertainty Form */}
-            <div className="lg:col-span-5">
+            <div className="lg:col-span-5 min-w-0">
               <Card>
                 <CardHeader
                   title="Record Externally Supplied Measurement Uncertainty"
@@ -2459,9 +2585,10 @@ export function ResearchAnalyticsWorkspace() {
                     onSubmit={handleAddUncertaintyRecordSubmit}
                     className="space-y-3 text-xs"
                   >
-                    <div>
-                      <Label>Target Experiment</Label>
+                    <div className="min-w-0">
+                      <Label htmlFor="unc-target-exp">Target Experiment</Label>
                       <Select
+                        id="unc-target-exp"
                         value={targetExpForUnc?.uuid || ''}
                         onChange={(e) => {
                           setTargetExpUuidForUnc(e.target.value);
@@ -2476,10 +2603,13 @@ export function ResearchAnalyticsWorkspace() {
                       </Select>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <Label>Target Record Domain</Label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                      <div className="min-w-0">
+                        <Label htmlFor="unc-target-kind">
+                          Target Record Domain
+                        </Label>
                         <Select
+                          id="unc-target-kind"
                           value={uncTargetKind}
                           onChange={(e) =>
                             setUncTargetKind(
@@ -2505,9 +2635,12 @@ export function ResearchAnalyticsWorkspace() {
                         </Select>
                       </div>
 
-                      <div>
-                        <Label>Select Existing Measurement (Optional)</Label>
+                      <div className="min-w-0">
+                        <Label htmlFor="unc-existing-meas">
+                          Select Existing Measurement (Optional)
+                        </Label>
                         <Select
+                          id="unc-existing-meas"
                           value={uncMeasurementId}
                           onChange={(e) => {
                             const id = e.target.value;
@@ -2538,10 +2671,13 @@ export function ResearchAnalyticsWorkspace() {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <Label>Measurement / Sample Label</Label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                      <div className="min-w-0">
+                        <Label htmlFor="unc-meas-label">
+                          Measurement / Sample Label
+                        </Label>
                         <Input
+                          id="unc-meas-label"
                           value={uncMeasurementLabel}
                           onChange={(e) =>
                             setUncMeasurementLabel(e.target.value)
@@ -2550,9 +2686,10 @@ export function ResearchAnalyticsWorkspace() {
                           required
                         />
                       </div>
-                      <div>
-                        <Label>Quantity Name</Label>
+                      <div className="min-w-0">
+                        <Label htmlFor="unc-qty-name">Quantity Name</Label>
                         <Input
+                          id="unc-qty-name"
                           value={uncQuantityName}
                           onChange={(e) => setUncQuantityName(e.target.value)}
                           placeholder="e.g. Recorded Metal Uptake (Γ)"
@@ -2561,26 +2698,29 @@ export function ResearchAnalyticsWorkspace() {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-4 gap-2">
-                      <div>
-                        <Label>Recorded Value</Label>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 items-end">
+                      <div className="min-w-0">
+                        <Label htmlFor="unc-value">Recorded Value</Label>
                         <Input
+                          id="unc-value"
                           type="number"
                           step="any"
                           value={uncValue}
                           onChange={(e) => setUncValue(e.target.value)}
                         />
                       </div>
-                      <div>
-                        <Label>Value Unit</Label>
+                      <div className="min-w-0">
+                        <Label htmlFor="unc-unit">Value Unit</Label>
                         <Input
+                          id="unc-unit"
                           value={uncUnit}
                           onChange={(e) => setUncUnit(e.target.value)}
                         />
                       </div>
-                      <div>
-                        <Label>Uncertainty (±)</Label>
+                      <div className="min-w-0">
+                        <Label htmlFor="unc-amount">Uncertainty (±)</Label>
                         <Input
+                          id="unc-amount"
                           type="number"
                           step="any"
                           min="0"
@@ -2589,19 +2729,23 @@ export function ResearchAnalyticsWorkspace() {
                           required
                         />
                       </div>
-                      <div>
-                        <Label>Unc. Unit</Label>
+                      <div className="min-w-0">
+                        <Label htmlFor="unc-amount-unit">Unc. Unit</Label>
                         <Input
+                          id="unc-amount-unit"
                           value={uncAmountUnit}
                           onChange={(e) => setUncAmountUnit(e.target.value)}
                         />
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-2">
-                      <div className="col-span-2">
-                        <Label>Explicit Uncertainty Type (Required)</Label>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
+                      <div className="sm:col-span-2 min-w-0">
+                        <Label htmlFor="unc-type">
+                          Explicit Uncertainty Type (Required)
+                        </Label>
                         <Select
+                          id="unc-type"
                           value={uncType}
                           onChange={(e) =>
                             setUncType(e.target.value as UncertaintyType)
@@ -2614,9 +2758,10 @@ export function ResearchAnalyticsWorkspace() {
                           ))}
                         </Select>
                       </div>
-                      <div>
-                        <Label>Coverage Factor k</Label>
+                      <div className="min-w-0">
+                        <Label htmlFor="unc-coverage-k">Coverage Factor k</Label>
                         <Input
+                          id="unc-coverage-k"
                           type="number"
                           step="any"
                           min="0"
@@ -2627,18 +2772,22 @@ export function ResearchAnalyticsWorkspace() {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <Label>Uncertainty Source</Label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-end">
+                      <div className="min-w-0">
+                        <Label htmlFor="unc-source">Uncertainty Source</Label>
                         <Input
+                          id="unc-source"
                           value={uncSource}
                           onChange={(e) => setUncSource(e.target.value)}
                           placeholder="e.g. Balance COA + ICP replicate SD"
                         />
                       </div>
-                      <div>
-                        <Label>Conditions / Reference ID</Label>
+                      <div className="min-w-0">
+                        <Label htmlFor="unc-conditions">
+                          Conditions / Reference ID
+                        </Label>
                         <Input
+                          id="unc-conditions"
                           value={uncConditions}
                           onChange={(e) => setUncConditions(e.target.value)}
                           placeholder="e.g. 22 °C, 1000 m²/L"
@@ -2646,9 +2795,10 @@ export function ResearchAnalyticsWorkspace() {
                       </div>
                     </div>
 
-                    <div>
-                      <Label>Method / Reviewer Notes</Label>
+                    <div className="min-w-0">
+                      <Label htmlFor="unc-notes">Method / Reviewer Notes</Label>
                       <Input
+                        id="unc-notes"
                         value={uncNotes}
                         onChange={(e) => setUncNotes(e.target.value)}
                         placeholder="Record explicit basis and assumptions..."
@@ -2665,17 +2815,20 @@ export function ResearchAnalyticsWorkspace() {
             </div>
 
             {/* General Mathematical Uncertainty Propagation Calculator (§8.3) */}
-            <div className="lg:col-span-7">
+            <div className="lg:col-span-7 min-w-0">
               <Card>
                 <CardHeader
                   title="General Mathematical Uncertainty Propagation Calculator"
                   subtitle="First-order Taylor propagation for linear combinations y = Σ(c_i·x_i) and multiplicative power-law quantities y = k·Π(x_i^p_i)"
                 />
                 <CardBody className="space-y-4 text-xs">
-                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                    <div className="sm:col-span-2">
-                      <Label>Propagation Mathematical Form</Label>
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+                    <div className="sm:col-span-2 min-w-0">
+                      <Label htmlFor="prop-form">
+                        Propagation Mathematical Form
+                      </Label>
                       <Select
+                        id="prop-form"
                         value={propFormulaMode}
                         onChange={(e) =>
                           setPropFormulaMode(
@@ -2693,9 +2846,10 @@ export function ResearchAnalyticsWorkspace() {
                     </div>
 
                     {propFormulaMode === 'multiplicative' ? (
-                      <div>
-                        <Label>Prefactor (k)</Label>
+                      <div className="min-w-0">
+                        <Label htmlFor="prop-prefactor">Prefactor (k)</Label>
                         <Input
+                          id="prop-prefactor"
                           type="number"
                           step="any"
                           value={propMultiplicativeFactor}
@@ -2705,18 +2859,22 @@ export function ResearchAnalyticsWorkspace() {
                         />
                       </div>
                     ) : (
-                      <div>
-                        <Label>Output Unit</Label>
+                      <div className="min-w-0">
+                        <Label htmlFor="prop-unit">Output Unit</Label>
                         <Input
+                          id="prop-unit"
                           value={propUnit}
                           onChange={(e) => setPropUnit(e.target.value)}
                         />
                       </div>
                     )}
 
-                    <div>
-                      <Label>Coverage Factor k (U = k·u_c)</Label>
+                    <div className="min-w-0">
+                      <Label htmlFor="prop-coverage-k">
+                        Coverage Factor k (U = k·u<sub>c</sub>)
+                      </Label>
                       <Input
+                        id="prop-coverage-k"
                         type="number"
                         step="any"
                         min="0"
@@ -2728,12 +2886,19 @@ export function ResearchAnalyticsWorkspace() {
 
                   {/* Terms Editor */}
                   <div className="space-y-2">
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold text-[#111827]">
-                        Input Quantity Terms (x_i, u(x_i), and{' '}
-                        {propFormulaMode === 'linear'
-                          ? 'Linear Coefficient c_i'
-                          : 'Exponent p_i'}
+                        Input Quantity Terms (x<sub>i</sub>, u(x<sub>i</sub>),
+                        and{' '}
+                        {propFormulaMode === 'linear' ? (
+                          <>
+                            Linear Coefficient c<sub>i</sub>
+                          </>
+                        ) : (
+                          <>
+                            Exponent p<sub>i</sub>
+                          </>
+                        )}
                         )
                       </span>
                       <Button
@@ -2761,27 +2926,67 @@ export function ResearchAnalyticsWorkspace() {
                       </Button>
                     </div>
 
-                    <div className="overflow-x-auto border border-[#E5E7EB]">
-                      <table className="w-full text-xs text-left border-collapse">
+                    <div
+                      tabIndex={0}
+                      role="region"
+                      aria-label="Uncertainty propagation input terms"
+                      className="overflow-x-auto border border-[#E5E7EB] rounded-[6px]"
+                    >
+                      <table className="w-full min-w-[600px] text-xs text-left border-collapse">
                         <thead>
                           <tr className="bg-[#F3F4F6] border-b border-[#E5E7EB] text-[11px] font-mono text-[#4B5563]">
-                            <th className="py-1.5 px-2">Label</th>
-                            <th className="py-1.5 px-2">Value (x_i)</th>
-                            <th className="py-1.5 px-2">Std. Unc u(x_i)</th>
-                            <th className="py-1.5 px-2">
-                              {propFormulaMode === 'linear'
-                                ? 'Coeff c_i'
-                                : 'Exponent p_i'}
+                            <th
+                              scope="col"
+                              className="py-1.5 px-2 font-medium min-w-[150px]"
+                            >
+                              Label
                             </th>
-                            <th className="py-1.5 px-2">Type</th>
-                            <th className="py-1.5 px-2"></th>
+                            <th
+                              scope="col"
+                              className="py-1.5 px-2 font-medium min-w-[96px]"
+                            >
+                              Value (x<sub>i</sub>)
+                            </th>
+                            <th
+                              scope="col"
+                              className="py-1.5 px-2 font-medium min-w-[96px]"
+                            >
+                              Std. Unc u(x<sub>i</sub>)
+                            </th>
+                            <th
+                              scope="col"
+                              className="py-1.5 px-2 font-medium min-w-[84px]"
+                            >
+                              {propFormulaMode === 'linear' ? (
+                                <>
+                                  Coeff c<sub>i</sub>
+                                </>
+                              ) : (
+                                <>
+                                  Exp p<sub>i</sub>
+                                </>
+                              )}
+                            </th>
+                            <th
+                              scope="col"
+                              className="py-1.5 px-2 font-medium min-w-[140px]"
+                            >
+                              Type
+                            </th>
+                            <th
+                              scope="col"
+                              className="py-1.5 px-2 font-medium w-9"
+                            >
+                              <span className="sr-only">Delete term</span>
+                            </th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[#E5E7EB]">
                           {propTerms.map((term, idx) => (
                             <tr key={term.id}>
-                              <td className="py-1.5 px-2">
+                              <td className="py-1.5 px-2 min-w-[150px]">
                                 <Input
+                                  aria-label={`Term ${idx + 1} label`}
                                   value={term.label}
                                   onChange={(e) =>
                                     setPropTerms((prev) =>
@@ -2794,8 +2999,9 @@ export function ResearchAnalyticsWorkspace() {
                                   }
                                 />
                               </td>
-                              <td className="py-1.5 px-2 w-24">
+                              <td className="py-1.5 px-2 min-w-[96px]">
                                 <Input
+                                  aria-label={`Term ${idx + 1} value`}
                                   type="number"
                                   step="any"
                                   value={term.value}
@@ -2813,8 +3019,9 @@ export function ResearchAnalyticsWorkspace() {
                                   }
                                 />
                               </td>
-                              <td className="py-1.5 px-2 w-24">
+                              <td className="py-1.5 px-2 min-w-[96px]">
                                 <Input
+                                  aria-label={`Term ${idx + 1} standard uncertainty`}
                                   type="number"
                                   step="any"
                                   min="0"
@@ -2835,8 +3042,9 @@ export function ResearchAnalyticsWorkspace() {
                                   }
                                 />
                               </td>
-                              <td className="py-1.5 px-2 w-20">
+                              <td className="py-1.5 px-2 min-w-[84px]">
                                 <Input
+                                  aria-label={`Term ${idx + 1} ${propFormulaMode === 'linear' ? 'coefficient' : 'exponent'}`}
                                   type="number"
                                   step="any"
                                   value={term.coefficientOrExponent}
@@ -2856,8 +3064,9 @@ export function ResearchAnalyticsWorkspace() {
                                   }
                                 />
                               </td>
-                              <td className="py-1.5 px-2">
+                              <td className="py-1.5 px-2 min-w-[140px]">
                                 <Select
+                                  aria-label={`Term ${idx + 1} uncertainty type`}
                                   value={term.uncertaintyType}
                                   onChange={(e) =>
                                     setPropTerms((prev) =>
@@ -2875,12 +3084,12 @@ export function ResearchAnalyticsWorkspace() {
                                 >
                                   {UNCERTAINTY_TYPES.map((ut) => (
                                     <option key={ut.value} value={ut.value}>
-                                      {ut.value}
+                                      {UNCERTAINTY_TYPE_SHORT_LABELS[ut.value]}
                                     </option>
                                   ))}
                                 </Select>
                               </td>
-                              <td className="py-1.5 px-2 text-right">
+                              <td className="py-1.5 px-2 text-right w-9">
                                 {propTerms.length > 1 && (
                                   <button
                                     type="button"
@@ -2889,7 +3098,8 @@ export function ResearchAnalyticsWorkspace() {
                                         prev.filter((_, i) => i !== idx)
                                       )
                                     }
-                                    className="text-[#6B7280] hover:text-[#B91C1C]"
+                                    aria-label={`Remove term ${idx + 1}`}
+                                    className="text-[#6B7280] hover:text-[#B91C1C] cursor-pointer"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
                                   </button>
@@ -2904,12 +3114,16 @@ export function ResearchAnalyticsWorkspace() {
 
                   {/* Optional Pairwise Correlation Input */}
                   {propTerms.length >= 2 && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 bg-[#F8F9FA] border border-[#E5E7EB]">
-                      <span className="text-[11px] text-[#4B5563]">
-                        Optional Pairwise Correlation r₁₂ between Term 1 and
-                        Term 2 (-1 to +1; 0 = independent errors):
-                      </span>
+                    <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 bg-[#F8F9FA] border border-[#E5E7EB] rounded-[6px]">
+                      <label
+                        htmlFor="prop-corr-r12"
+                        className="text-[11px] text-[#4B5563]"
+                      >
+                        Optional Pairwise Correlation r<sub>12</sub> between
+                        Term 1 and Term 2 (-1 to +1; 0 = independent errors):
+                      </label>
                       <Input
+                        id="prop-corr-r12"
                         type="number"
                         step="0.05"
                         min="-1"
@@ -2923,17 +3137,18 @@ export function ResearchAnalyticsWorkspace() {
 
                   {/* Propagation Output Summary */}
                   {propagationResult.data ? (
-                    <div className="p-3.5 bg-[#EFF6FF] border border-[#BFDBFE] space-y-2.5">
-                      <div className="flex items-center justify-between">
+                    <div className="p-3.5 bg-[#EFF6FF] border border-[#BFDBFE] rounded-[6px] space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-semibold text-[#1E3A8A] flex items-center gap-1.5">
-                          <Calculator className="w-4 h-4" />
-                          Propagated Result ({propagationResult.data.formulaDescription})
+                          <Calculator className="w-4 h-4 shrink-0" />
+                          Propagated Result (
+                          {propagationResult.data.formulaDescription})
                         </span>
                         <Badge variant="info">First-Order Taylor</Badge>
                       </div>
 
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono tabular-nums">
-                        <div className="bg-white p-2 border border-[#DBEAFE]">
+                        <div className="bg-white p-2 border border-[#DBEAFE] rounded-[4px]">
                           <div className="text-[10px] text-[#6B7280]">
                             Combined Value (y)
                           </div>
@@ -2942,9 +3157,9 @@ export function ResearchAnalyticsWorkspace() {
                             {propagationResult.data.unit}
                           </div>
                         </div>
-                        <div className="bg-white p-2 border border-[#DBEAFE]">
+                        <div className="bg-white p-2 border border-[#DBEAFE] rounded-[4px]">
                           <div className="text-[10px] text-[#6B7280]">
-                            Combined Std. Unc (u_c)
+                            Combined Std. Unc (u<sub>c</sub>)
                           </div>
                           <div className="text-sm font-semibold text-[#0F52BA]">
                             ±
@@ -2954,9 +3169,9 @@ export function ResearchAnalyticsWorkspace() {
                             {propagationResult.data.unit}
                           </div>
                         </div>
-                        <div className="bg-white p-2 border border-[#DBEAFE]">
+                        <div className="bg-white p-2 border border-[#DBEAFE] rounded-[4px]">
                           <div className="text-[10px] text-[#6B7280]">
-                            Relative Std. Unc (u_c/|y|)
+                            Relative Std. Unc (u<sub>c</sub>/|y|)
                           </div>
                           <div className="text-sm font-semibold text-[#111827]">
                             {propagationResult.data
@@ -2965,7 +3180,7 @@ export function ResearchAnalyticsWorkspace() {
                               : 'N/A'}
                           </div>
                         </div>
-                        <div className="bg-white p-2 border border-[#DBEAFE]">
+                        <div className="bg-white p-2 border border-[#DBEAFE] rounded-[4px]">
                           <div className="text-[10px] text-[#6B7280]">
                             Expanded Unc (U, k=
                             {propagationResult.data.coverageFactor ?? '—'})
@@ -2981,19 +3196,23 @@ export function ResearchAnalyticsWorkspace() {
                       {/* Variance Contribution Breakdown */}
                       <div className="space-y-1 pt-1">
                         <div className="text-[11px] font-semibold text-[#1E3A8A]">
-                          Term Variance Contributions ((∂y/∂x_i · u(x_i))²):
+                          Term Variance Contributions ((∂y/∂x<sub>i</sub> · u(x
+                          <sub>i</sub>))²):
                         </div>
                         {propagationResult.data.termContributions.map((tc) => (
                           <div
                             key={tc.termId}
-                            className="flex items-center justify-between text-[11px] font-mono"
+                            className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono"
                           >
                             <span>
                               {tc.label} (∂y/∂x ={' '}
                               {tc.sensitivityCoefficient.toFixed(3)}, u ={' '}
                               {tc.standardUncertainty})
                             </span>
-                            <span>{tc.varianceSharePct}% of uncorrelated u_c²</span>
+                            <span className="whitespace-nowrap">
+                              {tc.varianceSharePct}% of uncorrelated u
+                              <sub>c</sub>²
+                            </span>
                           </div>
                         ))}
                       </div>
@@ -3045,19 +3264,51 @@ export function ResearchAnalyticsWorkspace() {
                 </Button>
               }
             />
-            <div className="overflow-x-auto">
+            <div
+              tabIndex={0}
+              role="region"
+              aria-label="Recorded measurement uncertainty registry"
+              className="overflow-x-auto"
+            >
               <table className="w-full text-xs text-left border-collapse">
                 <thead>
                   <tr className="bg-[#F3F4F6] border-b border-[#E5E7EB] text-[#4B5563] font-mono text-[11px]">
-                    <th className="py-2 px-3">Experiment</th>
-                    <th className="py-2 px-3">Measurement / Target</th>
-                    <th className="py-2 px-3">Quantity</th>
-                    <th className="py-2 px-3 text-right">Value ± Uncertainty</th>
-                    <th className="py-2 px-3">Explicit Uncertainty Type</th>
-                    <th className="py-2 px-3 text-right">k</th>
-                    <th className="py-2 px-3">Source & Conditions</th>
-                    <th className="py-2 px-3">Provenance</th>
-                    <th className="py-2 px-3 text-right">Action</th>
+                    <th scope="col" className="py-2 px-3 font-medium">
+                      Experiment
+                    </th>
+                    <th scope="col" className="py-2 px-3 font-medium">
+                      Measurement / Target
+                    </th>
+                    <th scope="col" className="py-2 px-3 font-medium">
+                      Quantity
+                    </th>
+                    <th
+                      scope="col"
+                      className="py-2 px-3 font-medium text-right whitespace-nowrap"
+                    >
+                      Value ± Uncertainty
+                    </th>
+                    <th scope="col" className="py-2 px-3 font-medium">
+                      Explicit Uncertainty Type
+                    </th>
+                    <th
+                      scope="col"
+                      className="py-2 px-3 font-medium text-right"
+                    >
+                      k
+                    </th>
+                    <th scope="col" className="py-2 px-3 font-medium">
+                      Source &amp; Conditions
+                    </th>
+                    <th scope="col" className="py-2 px-3 font-medium">
+                      Provenance
+                    </th>
+                    <th
+                      scope="col"
+                      className="py-2 px-3 font-medium text-right"
+                    >
+                      Action
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E5E7EB]">
@@ -3075,7 +3326,7 @@ export function ResearchAnalyticsWorkspace() {
                   ) : (
                     scopedUncertaintyRecords.map((rec) => (
                       <tr key={rec.id} className="hover:bg-[#F8F9FA]">
-                        <td className="py-2 px-3 font-mono font-semibold text-[#0F52BA]">
+                        <td className="py-2 px-3 font-mono font-semibold text-[#0F52BA] whitespace-nowrap">
                           {rec.experimentIdLabel}
                         </td>
                         <td className="py-2 px-3">
@@ -3083,11 +3334,13 @@ export function ResearchAnalyticsWorkspace() {
                             {rec.measurementLabel}
                           </div>
                           <div className="text-[11px] font-mono text-[#6B7280]">
-                            {rec.targetKind} · ID: {rec.measurementId}
+                            {TARGET_KIND_LABELS[rec.targetKind] ??
+                              rec.targetKind}{' '}
+                            · ID: {rec.measurementId}
                           </div>
                         </td>
                         <td className="py-2 px-3">{rec.quantityName}</td>
-                        <td className="py-2 px-3 text-right font-mono tabular-nums font-semibold">
+                        <td className="py-2 px-3 text-right font-mono tabular-nums font-semibold whitespace-nowrap">
                           {rec.value !== null ? rec.value : '—'} ±{' '}
                           {rec.uncertaintyValue !== null
                             ? rec.uncertaintyValue
@@ -3114,7 +3367,9 @@ export function ResearchAnalyticsWorkspace() {
                           {rec.provenance === 'synthetic_demo' ? (
                             <Badge variant="demo">Synthetic Demo</Badge>
                           ) : (
-                            <Badge variant="neutral">{rec.provenance}</Badge>
+                            <Badge variant="neutral">
+                              {formatProvenanceLabel(rec.provenance)}
+                            </Badge>
                           )}
                         </td>
                         <td className="py-2 px-3 text-right">
@@ -3126,8 +3381,9 @@ export function ResearchAnalyticsWorkspace() {
                                 rec.id
                               )
                             }
-                            className="p-1 text-[#6B7280] hover:text-[#B91C1C]"
+                            className="p-1 text-[#6B7280] hover:text-[#B91C1C] cursor-pointer"
                             title="Delete uncertainty record"
+                            aria-label={`Delete uncertainty record ${rec.measurementLabel}`}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -3152,9 +3408,10 @@ export function ResearchAnalyticsWorkspace() {
             <CardBody className="space-y-3">
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div className="flex flex-wrap items-end gap-3">
-                  <div className="w-48">
-                    <Label>Row Granularity</Label>
+                  <div className="w-full sm:w-48">
+                    <Label htmlFor="matrix-granularity">Row Granularity</Label>
                     <Select
+                      id="matrix-granularity"
                       value={matrixGranularity}
                       onChange={(e) =>
                         setMatrixGranularity(
@@ -3174,9 +3431,12 @@ export function ResearchAnalyticsWorkspace() {
                     </Select>
                   </div>
 
-                  <div className="w-64">
-                    <Label>Statistical Summary Quantity</Label>
+                  <div className="w-full sm:w-64">
+                    <Label htmlFor="matrix-quantity">
+                      Statistical Summary Quantity
+                    </Label>
                     <Select
+                      id="matrix-quantity"
                       value={matrixQuantity}
                       onChange={(e) =>
                         setMatrixQuantity(
@@ -3192,9 +3452,10 @@ export function ResearchAnalyticsWorkspace() {
                     </Select>
                   </div>
 
-                  <div className="w-56">
-                    <Label>Search Matrix Rows</Label>
+                  <div className="w-full sm:w-56">
+                    <Label htmlFor="matrix-search">Search Matrix Rows</Label>
                     <Input
+                      id="matrix-search"
                       value={matrixSearch}
                       onChange={(e) => setMatrixSearch(e.target.value)}
                       placeholder="Filter by ID, material, project..."
@@ -3213,6 +3474,7 @@ export function ResearchAnalyticsWorkspace() {
 
                 <div className="flex flex-wrap items-center gap-2">
                   <Input
+                    aria-label="Matrix configuration preset name"
                     value={matrixPresetName}
                     onChange={(e) => setMatrixPresetName(e.target.value)}
                     placeholder="Matrix config name..."
@@ -3265,7 +3527,7 @@ export function ResearchAnalyticsWorkspace() {
                 <div className="pt-3 border-t border-[#E5E7EB] space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-semibold text-[#111827]">
-                      Customize Visible Matrix Columns & Order
+                      Customize Visible Matrix Columns &amp; Order
                     </span>
                     <Button
                       variant="secondary"
@@ -3288,34 +3550,38 @@ export function ResearchAnalyticsWorkspace() {
                       return (
                         <div
                           key={colId}
-                          className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] border ${
+                          className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] border rounded-[5px] ${
                             isSelected
                               ? 'bg-[#EFF6FF] border-[#BFDBFE] text-[#1E3A8A]'
                               : 'bg-[#F8F9FA] border-[#E5E7EB] text-[#6B7280]'
                           }`}
                         >
-                          <input
-                            type="checkbox"
-                            checked={isSelected}
-                            onChange={() => toggleMatrixColumn(colId)}
-                            className="accent-[#0F52BA]"
-                          />
-                          <span>{RESEARCH_MATRIX_COLUMN_LABELS[colId]}</span>
+                          <label className="inline-flex items-center gap-1 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              onChange={() => toggleMatrixColumn(colId)}
+                              className="accent-[#0F52BA]"
+                            />
+                            <span>{RESEARCH_MATRIX_COLUMN_LABELS[colId]}</span>
+                          </label>
                           {isSelected && (
                             <span className="inline-flex items-center gap-0.5 ml-1">
                               <button
                                 type="button"
                                 onClick={() => moveMatrixColumn(colId, -1)}
-                                className="px-1 hover:bg-white"
+                                className="px-1 hover:bg-white cursor-pointer"
                                 title="Move column left"
+                                aria-label={`Move ${RESEARCH_MATRIX_COLUMN_LABELS[colId]} column left`}
                               >
                                 ←
                               </button>
                               <button
                                 type="button"
                                 onClick={() => moveMatrixColumn(colId, 1)}
-                                className="px-1 hover:bg-white"
+                                className="px-1 hover:bg-white cursor-pointer"
                                 title="Move column right"
+                                aria-label={`Move ${RESEARCH_MATRIX_COLUMN_LABELS[colId]} column right`}
                               >
                                 →
                               </button>
@@ -3336,52 +3602,58 @@ export function ResearchAnalyticsWorkspace() {
               title={`Research Comparison Matrix (${matrixRows.length} rows)`}
               subtitle="Click any column header to sort; click any Record ID to open the source record"
             />
-            <div className="overflow-x-auto max-h-[540px]">
-              <table className="w-full text-xs text-left border-collapse">
-                <thead className="sticky top-0 z-10 bg-[#F3F4F6] border-b border-[#E5E7EB]">
-                  <tr>
-                    {matrixColumns.map((colId) => {
-                      const isSorted = matrixSortCol === colId;
-                      return (
-                        <th
-                          key={colId}
-                          onClick={() => {
-                            if (isSorted) {
-                              setMatrixSortDir((d) =>
-                                d === 'asc' ? 'desc' : 'asc'
-                              );
-                            } else {
-                              setMatrixSortCol(colId);
-                              setMatrixSortDir('asc');
-                            }
-                          }}
-                          className="py-2.5 px-3 font-mono text-[11px] text-[#4B5563] uppercase whitespace-nowrap cursor-pointer hover:text-[#111827] select-none"
-                        >
-                          <span className="inline-flex items-center gap-1">
-                            {RESEARCH_MATRIX_COLUMN_LABELS[colId]}
-                            {isSorted && (
-                              <span className="text-[#0F52BA]">
-                                {matrixSortDir === 'asc' ? '▲' : '▼'}
-                              </span>
-                            )}
-                          </span>
-                        </th>
-                      );
-                    })}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E5E7EB]">
-                  {matrixRows.length === 0 ? (
+            {matrixRows.length === 0 ? (
+              <div className="py-10 px-4 text-center text-xs text-[#6B7280]">
+                No matrix rows match the current scope and search filter.
+              </div>
+            ) : (
+              <div
+                tabIndex={0}
+                role="region"
+                aria-label="Research comparison matrix table"
+                className="overflow-x-auto max-h-[540px]"
+              >
+                <table className="w-full text-xs text-left border-collapse">
+                  <thead className="sticky top-0 z-10 bg-[#F3F4F6] border-b border-[#E5E7EB]">
                     <tr>
-                      <td
-                        colSpan={matrixColumns.length}
-                        className="py-8 text-center text-[#6B7280]"
-                      >
-                        No matrix rows match the current scope and search filter.
-                      </td>
+                      {matrixColumns.map((colId) => {
+                        const isSorted = matrixSortCol === colId;
+                        const isStickyId = colId === 'recordId';
+                        return (
+                          <th
+                            key={colId}
+                            scope="col"
+                            onClick={() => {
+                              if (isSorted) {
+                                setMatrixSortDir((d) =>
+                                  d === 'asc' ? 'desc' : 'asc'
+                                );
+                              } else {
+                                setMatrixSortCol(colId);
+                                setMatrixSortDir('asc');
+                              }
+                            }}
+                            className={`py-2.5 px-3 font-mono text-[11px] font-medium text-[#4B5563] whitespace-nowrap cursor-pointer hover:text-[#111827] select-none ${
+                              isStickyId
+                                ? 'sticky left-0 z-20 bg-[#F3F4F6] border-r border-[#E5E7EB]'
+                                : ''
+                            }`}
+                          >
+                            <span className="inline-flex items-center gap-1">
+                              {RESEARCH_MATRIX_COLUMN_LABELS[colId]}
+                              {isSorted && (
+                                <span className="text-[#0F52BA]">
+                                  {matrixSortDir === 'asc' ? '▲' : '▼'}
+                                </span>
+                              )}
+                            </span>
+                          </th>
+                        );
+                      })}
                     </tr>
-                  ) : (
-                    matrixRows.map((row) => (
+                  </thead>
+                  <tbody className="divide-y divide-[#E5E7EB]">
+                    {matrixRows.map((row) => (
                       <tr key={row.rowId} className="hover:bg-[#F8F9FA]">
                         {matrixColumns.map((colId) => {
                           const cellVal = formatMatrixCellValue(row, colId);
@@ -3390,7 +3662,7 @@ export function ResearchAnalyticsWorkspace() {
                             return (
                               <td
                                 key={colId}
-                                className="py-2 px-3 font-mono font-semibold whitespace-nowrap"
+                                className="py-2 px-3 font-mono font-semibold whitespace-nowrap sticky left-0 z-10 bg-white border-r border-[#E5E7EB]"
                               >
                                 <button
                                   type="button"
@@ -3410,7 +3682,7 @@ export function ResearchAnalyticsWorkspace() {
                                         row.sessionId ?? undefined,
                                     })
                                   }
-                                  className="text-[#0F52BA] hover:underline"
+                                  className="text-[#0F52BA] hover:underline cursor-pointer"
                                 >
                                   {cellVal}
                                 </button>
@@ -3424,9 +3696,11 @@ export function ResearchAnalyticsWorkspace() {
                                 className="py-2 px-3 whitespace-nowrap"
                               >
                                 {row.isSynthetic ? (
-                                  <Badge variant="demo">synthetic_demo</Badge>
+                                  <Badge variant="demo">Synthetic Demo</Badge>
                                 ) : (
-                                  <Badge variant="neutral">{cellVal}</Badge>
+                                  <Badge variant="neutral">
+                                    {formatProvenanceLabel(row.provenance)}
+                                  </Badge>
                                 )}
                               </td>
                             );
@@ -3447,11 +3721,11 @@ export function ResearchAnalyticsWorkspace() {
                           );
                         })}
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </Card>
 
           {/* Saved Matrix Configurations */}
@@ -3475,25 +3749,34 @@ export function ResearchAnalyticsWorkspace() {
                     return (
                       <div
                         key={cfg.id}
-                        className="p-3 border border-[#E5E7EB] bg-[#F8F9FA] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                        className="p-3 border border-[#E5E7EB] rounded-[6px] bg-[#F8F9FA] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
                       >
                         <div>
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-semibold text-[#111827]">
                               {cfg.name}
                             </span>
-                            <Badge variant="neutral">{cfg.granularity}</Badge>
-                            <Badge variant="info">{cfg.quantityKey}</Badge>
+                            <Badge variant="neutral">
+                              {MATRIX_GRANULARITY_LABELS[cfg.granularity] ??
+                                cfg.granularity}
+                            </Badge>
+                            <Badge variant="info">
+                              {getComparisonQuantityMeta(cfg.quantityKey).label}
+                            </Badge>
                             {staleness.status === 'saved_current' && (
-                              <Badge variant="valid">saved_current</Badge>
+                              <Badge variant="valid">
+                                {STALENESS_LABELS.saved_current}
+                              </Badge>
                             )}
                             {staleness.status === 'requires_regeneration' && (
                               <Badge variant="warning">
-                                requires_regeneration
+                                {STALENESS_LABELS.requires_regeneration}
                               </Badge>
                             )}
                             {staleness.status === 'source_unavailable' && (
-                              <Badge variant="error">source_unavailable</Badge>
+                              <Badge variant="error">
+                                {STALENESS_LABELS.source_unavailable}
+                              </Badge>
                             )}
                           </div>
                           <p className="text-[11px] text-[#4B5563] mt-0.5">
@@ -3520,8 +3803,9 @@ export function ResearchAnalyticsWorkspace() {
                           <button
                             type="button"
                             onClick={() => deleteResearchMatrixConfig(cfg.id)}
-                            className="p-1.5 text-[#6B7280] hover:text-[#B91C1C]"
+                            className="p-1.5 text-[#6B7280] hover:text-[#B91C1C] cursor-pointer"
                             title="Delete matrix configuration"
+                            aria-label={`Delete matrix configuration ${cfg.name}`}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Archive,
   Camera,
@@ -26,7 +26,7 @@ import {
   buildResearchExportPackage,
   triggerBinaryDownload,
 } from '../../services/import-export/researchPackage';
-import { Panel, StatusText } from '../../components/ui/Primitives';
+import { Button, Panel, StatusText } from '../../components/ui/Primitives';
 
 interface SnapshotsRevisionTabProps {
   experiment: Experiment;
@@ -50,6 +50,15 @@ export function SnapshotsRevisionTab({
   const [inspectSnap, setInspectSnap] = useState<ExperimentSnapshot | null>(
     null
   );
+
+  useEffect(() => {
+    if (!inspectSnap) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setInspectSnap(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [inspectSnap]);
   const [compareLeftId, setCompareLeftId] = useState<string>(
     snapshots[0]?.snapshotId ?? ''
   );
@@ -111,7 +120,7 @@ export function SnapshotsRevisionTab({
           onSubmit={handleCreate}
           className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end"
         >
-          <div className="md:col-span-4 space-y-1">
+          <div className="md:col-span-4 space-y-1 min-w-0">
             <label
               htmlFor="snapshot-name-input"
               className="text-[11px] font-medium text-[#374151] block"
@@ -124,10 +133,10 @@ export function SnapshotsRevisionTab({
               value={snapName}
               onChange={(e) => setSnapName(e.target.value)}
               placeholder="e.g., Pre-Manuscript Submission v2"
-              className="w-full h-8 px-2.5 text-[12px] border border-[#E5E7EB] bg-white focus:outline-none focus:border-[#0F52BA]"
+              className="w-full min-w-0 h-8 px-2.5 text-[12px] rounded-[6px] border border-[#E5E7EB] bg-white placeholder:text-[#6B7280] focus:border-[#0F52BA]"
             />
           </div>
-          <div className="md:col-span-6 space-y-1">
+          <div className="md:col-span-6 space-y-1 min-w-0">
             <label
               htmlFor="snapshot-desc-input"
               className="text-[11px] font-medium text-[#374151] block"
@@ -140,17 +149,14 @@ export function SnapshotsRevisionTab({
               value={snapDesc}
               onChange={(e) => setSnapDesc(e.target.value)}
               placeholder="Document what changed or why this milestone snapshot is captured..."
-              className="w-full h-8 px-2.5 text-[12px] border border-[#E5E7EB] bg-white focus:outline-none focus:border-[#0F52BA]"
+              className="w-full min-w-0 h-8 px-2.5 text-[12px] rounded-[6px] border border-[#E5E7EB] bg-white placeholder:text-[#6B7280] focus:border-[#0F52BA]"
             />
           </div>
           <div className="md:col-span-2">
-            <button
-              type="submit"
-              className="w-full h-8 px-3 inline-flex items-center justify-center gap-1.5 text-[12px] font-medium bg-[#0F52BA] text-white hover:bg-[#0D47A1]"
-            >
+            <Button type="submit" variant="primary" size="sm" className="w-full">
               <Camera className="h-3.5 w-3.5" />
               Capture
-            </button>
+            </Button>
           </div>
         </form>
       </Panel>
@@ -243,7 +249,7 @@ export function SnapshotsRevisionTab({
                     <button
                       type="button"
                       onClick={() => setInspectSnap(snap)}
-                      className="h-7 px-2 text-[11px] font-medium border border-[#E5E7EB] bg-white text-[#111827] hover:border-[#0F52BA] hover:text-[#0F52BA] inline-flex items-center gap-1"
+                      className="h-7 px-2 text-[11px] font-medium rounded-[6px] border border-[#E5E7EB] bg-white text-[#111827] hover:border-[#0F52BA] hover:text-[#0F52BA] inline-flex items-center gap-1 cursor-pointer"
                     >
                       <Eye className="h-3.5 w-3.5" />
                       Inspect
@@ -251,7 +257,7 @@ export function SnapshotsRevisionTab({
                     <button
                       type="button"
                       onClick={() => handleExportSnapshotJson(snap)}
-                      className="h-7 px-2 text-[11px] font-medium border border-[#E5E7EB] bg-white text-[#111827] hover:border-[#0F52BA] hover:text-[#0F52BA] inline-flex items-center gap-1"
+                      className="h-7 px-2 text-[11px] font-medium rounded-[6px] border border-[#E5E7EB] bg-white text-[#111827] hover:border-[#0F52BA] hover:text-[#0F52BA] inline-flex items-center gap-1 cursor-pointer"
                     >
                       <Download className="h-3.5 w-3.5" />
                       JSON
@@ -259,7 +265,7 @@ export function SnapshotsRevisionTab({
                     <button
                       type="button"
                       onClick={() => handleExportSnapshotZip(snap)}
-                      className="h-7 px-2 text-[11px] font-medium border border-[#E5E7EB] bg-white text-[#111827] hover:border-[#0F52BA] hover:text-[#0F52BA] inline-flex items-center gap-1"
+                      className="h-7 px-2 text-[11px] font-medium rounded-[6px] border border-[#E5E7EB] bg-white text-[#111827] hover:border-[#0F52BA] hover:text-[#0F52BA] inline-flex items-center gap-1 cursor-pointer"
                     >
                       <Package className="h-3.5 w-3.5" />
                       ZIP
@@ -267,7 +273,7 @@ export function SnapshotsRevisionTab({
                     <button
                       type="button"
                       onClick={() => onRestoreSnapshot(snap.snapshotId)}
-                      className="h-7 px-2 text-[11px] font-medium border border-[#0F52BA] text-[#0F52BA] hover:bg-[#0F52BA] hover:text-white inline-flex items-center gap-1"
+                      className="h-7 px-2 text-[11px] font-medium rounded-[6px] border border-[#0F52BA] text-[#0F52BA] hover:bg-[#0F52BA] hover:text-white inline-flex items-center gap-1 cursor-pointer"
                     >
                       <CopyPlus className="h-3.5 w-3.5" />
                       Restore Copy
@@ -278,7 +284,7 @@ export function SnapshotsRevisionTab({
                         aria-label={`Delete snapshot ${snap.name}`}
                         onClick={() => onDeleteSnapshot(snap.snapshotId)}
                         title="Delete snapshot (unbound snapshots only)"
-                        className="h-7 px-2 text-[11px] border border-[#E5E7EB] text-[#6B7280] hover:text-[#DC2626] hover:border-[#DC2626]"
+                        className="h-7 px-2 text-[11px] rounded-[6px] border border-[#E5E7EB] text-[#6B7280] hover:text-[#DC2626] hover:border-[#DC2626] cursor-pointer"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -310,7 +316,7 @@ export function SnapshotsRevisionTab({
                   id="compare-snap-a"
                   value={compareLeftId}
                   onChange={(e) => setCompareLeftId(e.target.value)}
-                  className="w-full h-8 px-2 text-[12px] border border-[#E5E7EB] bg-white text-[#111827]"
+                  className="w-full min-w-0 h-8 px-2 text-[12px] rounded-[6px] border border-[#E5E7EB] bg-white text-[#111827]"
                 >
                   {snapshots.map((s) => (
                     <option key={s.snapshotId} value={s.snapshotId}>
@@ -330,7 +336,7 @@ export function SnapshotsRevisionTab({
                   id="compare-snap-b"
                   value={compareRightId}
                   onChange={(e) => setCompareRightId(e.target.value)}
-                  className="w-full h-8 px-2 text-[12px] border border-[#E5E7EB] bg-white text-[#111827]"
+                  className="w-full min-w-0 h-8 px-2 text-[12px] rounded-[6px] border border-[#E5E7EB] bg-white text-[#111827]"
                 >
                   {snapshots.map((s) => (
                     <option key={s.snapshotId} value={s.snapshotId}>
@@ -342,7 +348,12 @@ export function SnapshotsRevisionTab({
             </div>
 
             {comparison ? (
-              <div className="border border-[#E5E7EB] bg-white overflow-x-auto">
+              <div
+                tabIndex={0}
+                role="region"
+                aria-label="Snapshot comparison table"
+                className="border border-[#E5E7EB] rounded-[8px] bg-white overflow-x-auto"
+              >
                 <div className="px-3 py-2 bg-[#F8F9FA] border-b border-[#E5E7EB] flex items-center justify-between text-[11px] font-mono text-[#374151]">
                   <span className="inline-flex items-center gap-1.5">
                     <GitCompare className="h-3.5 w-3.5 text-[#0F52BA]" />
@@ -352,11 +363,11 @@ export function SnapshotsRevisionTab({
                 </div>
                 <table className="w-full text-left border-collapse text-[11.5px]">
                   <thead>
-                    <tr className="border-b border-[#E5E7EB] text-[10px] font-mono uppercase text-[#6B7280] bg-[#F8F9FA]">
-                      <th className="py-1.5 px-3">Area</th>
-                      <th className="py-1.5 px-2">Field</th>
-                      <th className="py-1.5 px-2">Baseline (A)</th>
-                      <th className="py-1.5 px-3">Comparison (B)</th>
+                    <tr className="border-b border-[#E5E7EB] text-[11px] font-semibold tracking-[0.01em] text-[#4B5563] bg-[#F8F9FA]">
+                      <th scope="col" className="py-1.5 px-3">Area</th>
+                      <th scope="col" className="py-1.5 px-2">Field</th>
+                      <th scope="col" className="py-1.5 px-2">Baseline (A)</th>
+                      <th scope="col" className="py-1.5 px-3">Comparison (B)</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E5E7EB]">
@@ -403,9 +414,13 @@ export function SnapshotsRevisionTab({
           role="dialog"
           aria-modal="true"
           aria-label={`Read-only snapshot ${inspectSnap.name}`}
+          onClick={() => setInspectSnap(null)}
           className="fixed inset-0 z-50 bg-black/35 flex items-center justify-center p-4"
         >
-          <div className="bg-white border border-[#E5E7EB] w-full max-w-2xl max-h-[85vh] flex flex-col">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white border border-[#E5E7EB] rounded-[8px] w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden"
+          >
             <div className="px-4 py-3 border-b border-[#E5E7EB] flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Archive className="h-4 w-4 text-[#0F52BA]" />
@@ -424,12 +439,12 @@ export function SnapshotsRevisionTab({
                 type="button"
                 aria-label="Close snapshot inspector"
                 onClick={() => setInspectSnap(null)}
-                className="p-1 text-[#6B7280] hover:text-[#111827]"
+                className="p-1 rounded-[6px] text-[#6B7280] hover:text-[#111827] hover:bg-[#F3F4F6] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="p-4 overflow-y-auto space-y-3 text-[12px]">
+            <div className="p-4 overflow-y-auto overscroll-contain space-y-3 text-[12px]">
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 <div className="border border-[#E5E7EB] p-2 bg-[#F8F9FA]">
                   <div className="text-[10px] font-mono uppercase text-[#6B7280]">
@@ -504,23 +519,23 @@ export function SnapshotsRevisionTab({
               </div>
             </div>
             <div className="px-4 py-3 border-t border-[#E5E7EB] flex justify-end gap-2">
-              <button
-                type="button"
+              <Button
+                variant="secondary"
+                size="sm"
                 onClick={() => handleExportSnapshotZip(inspectSnap)}
-                className="h-8 px-3 text-[12px] font-medium border border-[#E5E7EB] text-[#111827] hover:border-[#0F52BA]"
               >
                 Export ZIP Package
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
                 onClick={() => {
                   onRestoreSnapshot(inspectSnap.snapshotId);
                   setInspectSnap(null);
                 }}
-                className="h-8 px-3 text-[12px] font-medium bg-[#0F52BA] text-white hover:bg-[#0D47A1]"
               >
                 Restore as Independent Experiment
-              </button>
+              </Button>
             </div>
           </div>
         </div>

@@ -4,6 +4,8 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpDown,
+  ChevronDown,
+  ChevronRight,
   Columns3,
   Copy,
   Download,
@@ -47,7 +49,6 @@ import {
   ConfirmDialog,
   NumericInput,
   Panel,
-  PanelHeader,
   ProvenanceIndicator,
   compactCellInputClass,
   inputBaseClass,
@@ -135,6 +136,7 @@ export function SampleMeasurementsTab({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [importOpen, setImportOpen] = useState(false);
   const [showColumnMenu, setShowColumnMenu] = useState(false);
+  const [showLinkagePanel, setShowLinkagePanel] = useState(false);
   const [visibleCols, setVisibleCols] = useState({
     analyte: true,
     stage: true,
@@ -345,64 +347,23 @@ export function SampleMeasurementsTab({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-2.5">
       <Panel>
-        <PanelHeader
-          title={`Instrument Sample Measurements (${filtered.length} of ${session.sampleMeasurements.length})`}
-          subtitle="Record or import ICP-OES / AAS sample outputs with explicit value basis, calibration association, and exclusion tracking."
-          actions={
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Button
-                size="sm"
-                variant="primary"
-                onClick={() => onAddSample('Final')}
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Add Sample
-              </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => setImportOpen(true)}
-              >
-                <Upload className="w-3.5 h-3.5" />
-                Import Instrument CSV
-              </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() =>
-                  triggerFileDownload(
-                    exportAnalyticalSessionSamplesCsv(
-                      { experimentId: experiment.experimentId },
-                      session
-                    ),
-                    `${experiment.experimentId}-${session.sessionId}-samples.csv`,
-                    'text/csv;charset=utf-8'
-                  )
-                }
-              >
-                <Download className="w-3.5 h-3.5" />
-                Export CSV
-              </Button>
-            </div>
-          }
-        />
-
-        {/* Filter & Column Toolbar */}
-        <div className="px-4 py-2.5 border-b border-[#E5E7EB] bg-[#F8F9FA] flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
+        {/* Single Excel-Style Filter & Action Toolbar */}
+        <div className="px-2.5 py-1.5 border-b border-[#E5E7EB] bg-[#F8F9FA] flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-[#6B7280] absolute left-2.5 top-2" />
+              <Search className="w-3.5 h-3.5 text-[#6B7280] absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
+                aria-label="Search sample measurements"
                 value={search}
                 onChange={(e) => {
                   setSearch(e.target.value);
                   setPage(1);
                 }}
-                placeholder="Search sample, flag, notes..."
-                className="h-7 pl-7 pr-2.5 text-[12px] bg-white border border-[#E5E7EB] rounded-[6px] w-48"
+                placeholder="Filter samples..."
+                className="h-7 pl-7 pr-2 text-[12px] bg-white border border-[#E5E7EB] rounded-[5px] w-36 sm:w-44 placeholder:text-[#6B7280]"
               />
             </div>
 
@@ -413,7 +374,7 @@ export function SampleMeasurementsTab({
                 setStageFilter(e.target.value);
                 setPage(1);
               }}
-              className="h-7 px-2 text-[12px] bg-white border border-[#E5E7EB] rounded-[6px]"
+              className="h-7 px-2 text-[12px] bg-white border border-[#E5E7EB] rounded-[5px]"
             >
               <option value="all">All Stages</option>
               {SAMPLE_STAGES.map((st) => (
@@ -430,7 +391,7 @@ export function SampleMeasurementsTab({
                 setAnalyteFilter(e.target.value);
                 setPage(1);
               }}
-              className="h-7 px-2 text-[12px] bg-white border border-[#E5E7EB] rounded-[6px]"
+              className="h-7 px-2 text-[12px] bg-white border border-[#E5E7EB] rounded-[5px]"
             >
               <option value="all">All Analytes</option>
               {distinctAnalytes.map((a) => (
@@ -447,7 +408,7 @@ export function SampleMeasurementsTab({
                 setQualityFilter(e.target.value);
                 setPage(1);
               }}
-              className="h-7 px-2 text-[12px] bg-white border border-[#E5E7EB] rounded-[6px]"
+              className="h-7 px-2 text-[12px] bg-white border border-[#E5E7EB] rounded-[5px]"
             >
               <option value="all">All Quality</option>
               <option value="valid">Valid</option>
@@ -455,66 +416,90 @@ export function SampleMeasurementsTab({
               <option value="excluded_by_user">Excluded</option>
               <option value="pending">Pending</option>
             </select>
+
+            <div className="relative">
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => setShowColumnMenu((s) => !s)}
+              >
+                <Columns3 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Columns</span>
+              </Button>
+              {showColumnMenu && (
+                <div className="absolute left-0 top-8 z-30 w-48 p-2.5 bg-white border border-[#D1D5DB] rounded-[6px] shadow-sm space-y-1 text-[12px]">
+                  {(Object.keys(visibleCols) as Array<keyof typeof visibleCols>).map(
+                    (col) => (
+                      <label
+                        key={col}
+                        className="flex items-center gap-2 cursor-pointer capitalize"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={visibleCols[col]}
+                          onChange={(e) =>
+                            setVisibleCols((prev) => ({
+                              ...prev,
+                              [col]: e.target.checked,
+                            }))
+                          }
+                          className="accent-[#0F52BA]"
+                        />
+                        {col}
+                      </label>
+                    )
+                  )}
+                </div>
+              )}
+            </div>
           </div>
 
-          <div className="flex items-center gap-2 relative">
-            <select
-              aria-label="Rows per page"
-              value={pageSize}
-              onChange={(e) => {
-                setPageSize(Number(e.target.value));
-                setPage(1);
-              }}
-              className="h-7 px-2 text-[12px] bg-white border border-[#E5E7EB] rounded-[6px]"
-            >
-              <option value={25}>25 / page</option>
-              <option value={50}>50 / page</option>
-              <option value={100}>100 / page</option>
-              <option value={0}>All rows</option>
-            </select>
+          <div className="flex flex-wrap items-center gap-1.5">
             <Button
               size="sm"
               variant="secondary"
-              onClick={() => setShowColumnMenu((s) => !s)}
+              onClick={() => setImportOpen(true)}
             >
-              <Columns3 className="w-3.5 h-3.5" />
-              Columns
+              <Upload className="w-3.5 h-3.5" />
+              Import
             </Button>
-            {showColumnMenu && (
-              <div className="absolute right-0 top-8 z-30 w-48 p-2.5 bg-white border border-[#E5E7EB] rounded-[6px] space-y-1.5 text-[12px]">
-                {(Object.keys(visibleCols) as Array<keyof typeof visibleCols>).map(
-                  (col) => (
-                    <label
-                      key={col}
-                      className="flex items-center gap-2 cursor-pointer capitalize"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={visibleCols[col]}
-                        onChange={(e) =>
-                          setVisibleCols((prev) => ({
-                            ...prev,
-                            [col]: e.target.checked,
-                          }))
-                        }
-                      />
-                      {col}
-                    </label>
-                  )
-                )}
-              </div>
-            )}
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() =>
+                triggerFileDownload(
+                  exportAnalyticalSessionSamplesCsv(
+                    { experimentId: experiment.experimentId },
+                    session
+                  ),
+                  `${experiment.experimentId}-${session.sessionId}-samples.csv`,
+                  'text/csv;charset=utf-8'
+                )
+              }
+            >
+              <Download className="w-3.5 h-3.5" />
+              CSV
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() => onAddSample('Final')}
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Add Sample
+            </Button>
           </div>
         </div>
 
         {/* Bulk Action Bar */}
         {selectedIds.size > 0 && (
-          <div className="px-4 py-2 bg-[#EFF6FF] border-b border-[#BFDBFE] flex flex-wrap items-center justify-between gap-2 text-[12px]">
+          <div className="px-3 py-1.5 bg-[#EFF6FF] border-b border-[#BFDBFE] flex flex-wrap items-center justify-between gap-2 text-[12px]">
             <span className="font-medium text-[#0F52BA]">
-              {selectedIds.size} row(s) selected
+              {selectedIds.size} selected
             </span>
             <div className="flex flex-wrap items-center gap-1.5">
               <select
+                aria-label="Bulk set sample stage"
                 value={bulkStage}
                 onChange={(e) => setBulkStage(e.target.value as SampleStage | '')}
                 className="h-7 px-2 text-[11.5px] bg-white border border-[#BFDBFE] rounded-[4px]"
@@ -527,6 +512,7 @@ export function SampleMeasurementsTab({
                 ))}
               </select>
               <select
+                aria-label="Bulk set quality status"
                 value={bulkQuality}
                 onChange={(e) =>
                   setBulkQuality(
@@ -542,6 +528,7 @@ export function SampleMeasurementsTab({
                 <option value="pending">Pending</option>
               </select>
               <select
+                aria-label="Bulk assign calibration dataset"
                 value={bulkCalId}
                 onChange={(e) => setBulkCalId(e.target.value)}
                 className="h-7 px-2 text-[11.5px] bg-white border border-[#BFDBFE] rounded-[4px]"
@@ -555,7 +542,7 @@ export function SampleMeasurementsTab({
                 ))}
               </select>
               <Button size="sm" variant="primary" onClick={applyBulkUpdate}>
-                Apply Bulk
+                Apply
               </Button>
               <Button
                 size="sm"
@@ -581,11 +568,16 @@ export function SampleMeasurementsTab({
         )}
 
         {/* Main Scrollable Table with Sticky Header & Sticky Sample ID */}
-        <div className="overflow-x-auto max-h-[520px]">
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label="Analytical sample measurements table"
+          className="overflow-x-auto max-h-[calc(100vh-225px)] min-h-[380px]"
+        >
           <table className="w-full text-[12px] border-collapse">
             <thead className="bg-[#F8F9FA] sticky top-0 z-20 border-b border-[#E5E7EB]">
-              <tr className="text-left text-[10.5px] uppercase tracking-[0.04em] text-[#6B7280]">
-                <th className="px-2.5 py-2 w-8 sticky left-0 bg-[#F8F9FA] z-30">
+              <tr className="text-left text-[11px] font-semibold tracking-[0.01em] text-[#4B5563]">
+                <th scope="col" className="px-2.5 py-2 w-8 sticky left-0 bg-[#F8F9FA] z-30">
                   <input
                     type="checkbox"
                     aria-label="Select all visible sample rows"
@@ -596,7 +588,7 @@ export function SampleMeasurementsTab({
                     onChange={toggleSelectAllPage}
                   />
                 </th>
-                <th className="px-2 py-2 sticky left-8 bg-[#F8F9FA] z-30 border-r border-[#E5E7EB] min-w-[140px]">
+                <th scope="col" className="px-2 py-2 sticky left-8 bg-[#F8F9FA] z-30 border-r border-[#E5E7EB] min-w-[140px]">
                   <button
                     type="button"
                     onClick={() => toggleSort('sampleId')}
@@ -606,16 +598,16 @@ export function SampleMeasurementsTab({
                   </button>
                 </th>
                 {visibleCols.analyte && (
-                  <th className="px-2 py-2 min-w-[70px]">Analyte</th>
+                  <th scope="col" className="px-2 py-2 min-w-[70px]">Analyte</th>
                 )}
                 {visibleCols.stage && (
-                  <th className="px-2 py-2 min-w-[115px]">Stage</th>
+                  <th scope="col" className="px-2 py-2 min-w-[125px]">Stage</th>
                 )}
                 {visibleCols.replicate && (
-                  <th className="px-2 py-2 w-16">Rep</th>
+                  <th scope="col" className="px-2 py-2 min-w-[60px]">Rep</th>
                 )}
                 {visibleCols.conc && (
-                  <th className="px-2 py-2 text-right min-w-[115px]">
+                  <th scope="col" className="px-2 py-2 text-right min-w-[115px]">
                     <button
                       type="button"
                       onClick={() => toggleSort('reportedConc')}
@@ -626,33 +618,33 @@ export function SampleMeasurementsTab({
                   </th>
                 )}
                 {visibleCols.qualifier && (
-                  <th className="px-2 py-2 min-w-[145px]">Value Qualifier / Limit</th>
+                  <th scope="col" className="px-2 py-2 min-w-[155px]">Value Qualifier / Limit</th>
                 )}
                 {visibleCols.signal && (
-                  <th className="px-2 py-2 text-right min-w-[95px]">Raw Signal</th>
+                  <th scope="col" className="px-2 py-2 text-right min-w-[95px]">Raw Signal</th>
                 )}
                 {visibleCols.dilution && (
-                  <th className="px-2 py-2 text-right w-20">Dil. (×)</th>
+                  <th scope="col" className="px-2 py-2 text-right min-w-[76px]">Dil. (×)</th>
                 )}
                 {visibleCols.valueBasis && (
-                  <th className="px-2 py-2 min-w-[155px]">Value Basis</th>
+                  <th scope="col" className="px-2 py-2 min-w-[165px]">Value Basis</th>
                 )}
                 {visibleCols.calibration && (
-                  <th className="px-2 py-2 min-w-[125px]">Calibration</th>
+                  <th scope="col" className="px-2 py-2 min-w-[130px]">Calibration</th>
                 )}
                 {visibleCols.flag && (
-                  <th className="px-2 py-2 min-w-[130px]">Instrument Flag</th>
+                  <th scope="col" className="px-2 py-2 min-w-[130px]">Instrument Flag</th>
                 )}
                 {visibleCols.quality && (
-                  <th className="px-2 py-2 min-w-[110px]">Quality</th>
+                  <th scope="col" className="px-2 py-2 min-w-[115px]">Quality</th>
                 )}
-                <th className="px-2 py-2 min-w-[170px]">
+                <th scope="col" className="px-2 py-2 min-w-[170px]">
                   Exclusion Reason / Notes
                 </th>
                 {visibleCols.provenance && (
-                  <th className="px-2 py-2">Provenance</th>
+                  <th scope="col" className="px-2 py-2">Provenance</th>
                 )}
-                <th className="px-2 py-2 w-8" />
+                <th scope="col" className="px-2 py-2 w-8"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F3F4F6]">
@@ -680,6 +672,7 @@ export function SampleMeasurementsTab({
                       <td className="px-2.5 py-1.5 sticky left-0 bg-white z-10">
                         <input
                           type="checkbox"
+                          aria-label={`Select sample ${row.sampleId}`}
                           checked={isSelected}
                           onChange={(e) => {
                             setSelectedIds((prev) => {
@@ -694,6 +687,7 @@ export function SampleMeasurementsTab({
                       <td className="px-2 py-1.5 sticky left-8 bg-white z-10 border-r border-[#E5E7EB]">
                         <input
                           type="text"
+                          aria-label={`Sample ID for ${row.sampleId}`}
                           value={row.sampleId}
                           onChange={(e) =>
                             onUpdateSample(row.id, { sampleId: e.target.value })
@@ -705,6 +699,7 @@ export function SampleMeasurementsTab({
                         <td className="px-2 py-1.5">
                           <input
                             type="text"
+                            aria-label={`Analyte for ${row.sampleId}`}
                             value={row.analyte}
                             onChange={(e) =>
                               onUpdateSample(row.id, { analyte: e.target.value })
@@ -716,13 +711,14 @@ export function SampleMeasurementsTab({
                       {visibleCols.stage && (
                         <td className="px-2 py-1.5">
                           <select
+                            aria-label={`Stage for ${row.sampleId}`}
                             value={row.stage}
                             onChange={(e) =>
                               onUpdateSample(row.id, {
                                 stage: e.target.value as SampleStage,
                               })
                             }
-                            className="h-7 px-1.5 text-[11.5px] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[4px] w-full"
+                            className="h-7 px-1.5 text-[11.5px] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[4px] w-full min-w-[110px]"
                           >
                             {SAMPLE_STAGES.map((st) => (
                               <option key={st} value={st}>
@@ -736,13 +732,14 @@ export function SampleMeasurementsTab({
                         <td className="px-2 py-1.5">
                           <input
                             type="text"
+                            aria-label={`Replicate ID for ${row.sampleId}`}
                             value={row.replicateId}
                             onChange={(e) =>
                               onUpdateSample(row.id, {
                                 replicateId: e.target.value,
                               })
                             }
-                            className={`${compactCellInputClass} font-mono`}
+                            className={`${compactCellInputClass} font-mono min-w-[44px]`}
                           />
                         </td>
                       )}
@@ -752,6 +749,7 @@ export function SampleMeasurementsTab({
                             <div className="flex items-center gap-1">
                               <NumericInput
                                 compact
+                                ariaLabel={`Reported concentration for ${row.sampleId}`}
                                 value={row.reportedConc}
                                 onChange={(v) =>
                                   onUpdateSample(row.id, {
@@ -873,6 +871,7 @@ export function SampleMeasurementsTab({
                         <td className="px-2 py-1.5">
                           <NumericInput
                             compact
+                            ariaLabel={`Raw signal for ${row.sampleId}`}
                             value={row.rawSignal}
                             onChange={(v) =>
                               onUpdateSample(row.id, { rawSignal: v })
@@ -885,6 +884,7 @@ export function SampleMeasurementsTab({
                           <NumericInput
                             compact
                             min={0}
+                            ariaLabel={`Dilution factor for ${row.sampleId}`}
                             value={row.dilutionFactor}
                             onChange={(v) =>
                               onUpdateSample(row.id, { dilutionFactor: v })
@@ -895,6 +895,7 @@ export function SampleMeasurementsTab({
                       {visibleCols.valueBasis && (
                         <td className="px-2 py-1.5">
                           <select
+                            aria-label={`Reported value basis for ${row.sampleId}`}
                             value={row.reportedValueBasis ?? 'unspecified'}
                             onChange={(e) =>
                               onUpdateSample(row.id, {
@@ -902,7 +903,7 @@ export function SampleMeasurementsTab({
                                   .value as ReportedValueBasis,
                               })
                             }
-                            className="h-7 px-1.5 text-[11px] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[4px] w-full"
+                            className="h-7 px-1.5 text-[11px] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[4px] w-full min-w-[155px]"
                           >
                             <option value="as_measured_diluted">As-Measured (Diluted)</option>
                             <option value="already_dilution_corrected">
@@ -915,13 +916,14 @@ export function SampleMeasurementsTab({
                       {visibleCols.calibration && (
                         <td className="px-2 py-1.5">
                           <select
+                            aria-label={`Calibration dataset for ${row.sampleId}`}
                             value={row.calibrationDatasetId ?? ''}
                             onChange={(e) =>
                               onUpdateSample(row.id, {
                                 calibrationDatasetId: e.target.value || null,
                               })
                             }
-                            className="h-7 px-1.5 text-[11px] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[4px] w-full"
+                            className="h-7 px-1.5 text-[11px] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[4px] w-full min-w-[115px]"
                           >
                             <option value="">— None —</option>
                             {session.calibrationDatasets.map((c) => (
@@ -936,6 +938,7 @@ export function SampleMeasurementsTab({
                         <td className="px-2 py-1.5">
                           <input
                             type="text"
+                            aria-label={`Instrument flag for ${row.sampleId}`}
                             value={row.instrumentFlag ?? ''}
                             placeholder="—"
                             onChange={(e) =>
@@ -950,6 +953,7 @@ export function SampleMeasurementsTab({
                       {visibleCols.quality && (
                         <td className="px-2 py-1.5">
                           <select
+                            aria-label={`Quality status for ${row.sampleId}`}
                             value={row.qualityStatus}
                             onChange={(e) =>
                               onUpdateSample(row.id, {
@@ -957,7 +961,7 @@ export function SampleMeasurementsTab({
                                   .value as MeasurementQualityStatus,
                               })
                             }
-                            className="h-7 px-1.5 text-[11.5px] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[4px]"
+                            className="h-7 px-1.5 text-[11.5px] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[4px] min-w-[100px]"
                           >
                             <option value="valid">Valid</option>
                             <option value="flagged">Flagged</option>
@@ -969,6 +973,11 @@ export function SampleMeasurementsTab({
                       <td className="px-2 py-1.5">
                         <input
                           type="text"
+                          aria-label={
+                            isExcluded
+                              ? `Exclusion reason for ${row.sampleId}`
+                              : `Notes for ${row.sampleId}`
+                          }
                           value={
                             isExcluded ? row.exclusionReason ?? '' : row.notes
                           }
@@ -1011,65 +1020,106 @@ export function SampleMeasurementsTab({
           </table>
         </div>
 
-        {/* Pagination Footer */}
-        {pageSize > 0 && filtered.length > pageSize && (
-          <div className="px-4 py-2 border-t border-[#E5E7EB] flex items-center justify-between text-[12px] text-[#4B5563]">
-            <span>
-              Page {safePage} of {totalPages} ({filtered.length} rows)
-            </span>
-            <div className="flex items-center gap-1.5">
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={safePage <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-              >
-                Previous
-              </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={safePage >= totalPages}
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              >
-                Next
-              </Button>
-            </div>
+        {/* Compact Pagination Footer */}
+        <div className="px-3 py-1.5 border-t border-[#E5E7EB] bg-[#F8F9FA] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#6B7280]">
+          <span className="font-mono tabular-nums">
+            {paginated.length} / {filtered.length} samples
+            {filtered.length !== session.sampleMeasurements.length
+              ? ` (${session.sampleMeasurements.length} total)`
+              : ''}
+          </span>
+          <div className="flex items-center gap-2">
+            <select
+              aria-label="Rows per page"
+              value={pageSize}
+              onChange={(e) => {
+                setPageSize(Number(e.target.value));
+                setPage(1);
+              }}
+              className="h-6 px-1.5 text-[11px] font-mono bg-white border border-[#E5E7EB] rounded-[4px]"
+            >
+              <option value={25}>25/pg</option>
+              <option value={50}>50/pg</option>
+              <option value={100}>100/pg</option>
+              <option value={0}>All</option>
+            </select>
+            {pageSize > 0 && filtered.length > pageSize && (
+              <div className="flex items-center gap-1">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={safePage <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                >
+                  Prev
+                </Button>
+                <span className="font-mono px-1">
+                  {safePage}/{totalPages}
+                </span>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                >
+                  Next
+                </Button>
+              </div>
+            )}
           </div>
-        )}
+        </div>
       </Panel>
 
-      {/* Survey <-> Analytical Traceable Linkage Workspace */}
+      {/* Collapsible Survey <-> Analytical Linkage Workspace */}
       <Panel>
-        <PanelHeader
-          title="Survey & Analytical Measurement Linkage"
-          subtitle="Explicit UUID-based traceability between Uptake/PZC survey rows and analytical aliquots. Discrepancies are surfaced for researcher review and never silently overwritten."
-          actions={
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() =>
-                triggerFileDownload(
-                  exportMeasurementLinkageCsv(experiment),
-                  `${experiment.experimentId}-measurement-linkage.csv`,
-                  'text/csv;charset=utf-8'
-                )
-              }
-            >
-              <Download className="w-3.5 h-3.5" />
-              Linkage CSV
-            </Button>
-          }
-        />
+        <div className="px-3 py-2 flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setShowLinkagePanel((v) => !v)}
+            aria-expanded={showLinkagePanel}
+            className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[#111827] hover:text-[#0F52BA] cursor-pointer"
+          >
+            {showLinkagePanel ? (
+              <ChevronDown className="w-3.5 h-3.5 text-[#6B7280]" />
+            ) : (
+              <ChevronRight className="w-3.5 h-3.5 text-[#6B7280]" />
+            )}
+            <span>Survey–Analytical Linkage ({surveyLinkRows.length} linked)</span>
+            {matchSuggestions.length > 0 && (
+              <span className="font-mono text-[10.5px] px-1.5 py-0.5 rounded-[4px] bg-[#EFF6FF] text-[#0F52BA] border border-[#BFDBFE]">
+                {matchSuggestions.length} suggested
+              </span>
+            )}
+          </button>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() =>
+              triggerFileDownload(
+                exportMeasurementLinkageCsv(experiment),
+                `${experiment.experimentId}-measurement-linkage.csv`,
+                'text/csv;charset=utf-8'
+              )
+            }
+          >
+            <Download className="w-3.5 h-3.5" />
+            Linkage CSV
+          </Button>
+        </div>
 
-        <div className="p-4 space-y-4">
+        {showLinkagePanel && (
+        <div className="p-3 border-t border-[#E5E7EB] space-y-3">
           {/* Manual Association Controls */}
           <div className="p-3 bg-[#F8F9FA] border border-[#E5E7EB] rounded-[6px] grid grid-cols-1 md:grid-cols-4 gap-2 items-end">
-            <div>
-              <label className="block text-[10.5px] uppercase text-[#6B7280] mb-1">
+            <div className="min-w-0">
+              <label
+                htmlFor="manual-link-sample"
+                className="block text-[10.5px] uppercase text-[#4B5563] font-medium mb-1"
+              >
                 Analytical Sample ({session.sessionId})
               </label>
               <select
+                id="manual-link-sample"
                 value={manualSampleId}
                 onChange={(e) => setManualSampleId(e.target.value)}
                 className={`${inputBaseClass} bg-white`}
@@ -1084,11 +1134,15 @@ export function SampleMeasurementsTab({
                   ))}
               </select>
             </div>
-            <div>
-              <label className="block text-[10.5px] uppercase text-[#6B7280] mb-1">
+            <div className="min-w-0">
+              <label
+                htmlFor="manual-link-survey"
+                className="block text-[10.5px] uppercase text-[#4B5563] font-medium mb-1"
+              >
                 Target Survey Measurement
               </label>
               <select
+                id="manual-link-survey"
                 value={manualSurveyId}
                 onChange={(e) => setManualSurveyId(e.target.value)}
                 className={`${inputBaseClass} bg-white`}
@@ -1101,11 +1155,15 @@ export function SampleMeasurementsTab({
                 ))}
               </select>
             </div>
-            <div>
-              <label className="block text-[10.5px] uppercase text-[#6B7280] mb-1">
+            <div className="min-w-0">
+              <label
+                htmlFor="manual-link-stage"
+                className="block text-[10.5px] uppercase text-[#4B5563] font-medium mb-1"
+              >
                 Link Slot
               </label>
               <select
+                id="manual-link-stage"
                 value={manualStage}
                 onChange={(e) =>
                   setManualStage(e.target.value as 'Initial' | 'Final')
@@ -1178,17 +1236,22 @@ export function SampleMeasurementsTab({
           )}
 
           {/* Active Linked Records & Discrepancy Inspection Table */}
-          <div className="overflow-x-auto border border-[#E5E7EB] rounded-[6px]">
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label="Confirmed survey and analytical measurement links table"
+            className="overflow-x-auto border border-[#E5E7EB] rounded-[6px]"
+          >
             <table className="w-full text-[12px] border-collapse">
               <thead className="bg-[#F8F9FA] border-b border-[#E5E7EB]">
-                <tr className="text-left text-[10.5px] uppercase text-[#6B7280]">
-                  <th className="px-3 py-2">Survey Record</th>
-                  <th className="px-3 py-2">Stage</th>
-                  <th className="px-3 py-2">Linked Analytical Sample</th>
-                  <th className="px-3 py-2 text-right">Survey Conc (ppm)</th>
-                  <th className="px-3 py-2 text-right">Analytical Eff. (ppm)</th>
-                  <th className="px-3 py-2">Status / Discrepancy</th>
-                  <th className="px-3 py-2 text-right">Actions</th>
+                <tr className="text-left text-[11px] font-semibold tracking-[0.01em] text-[#4B5563]">
+                  <th scope="col" className="px-3 py-2">Survey Record</th>
+                  <th scope="col" className="px-3 py-2">Stage</th>
+                  <th scope="col" className="px-3 py-2">Linked Analytical Sample</th>
+                  <th scope="col" className="px-3 py-2 text-right">Survey Conc (ppm)</th>
+                  <th scope="col" className="px-3 py-2 text-right">Analytical Eff. (ppm)</th>
+                  <th scope="col" className="px-3 py-2">Status / Discrepancy</th>
+                  <th scope="col" className="px-3 py-2 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F3F4F6]">
@@ -1281,6 +1344,7 @@ export function SampleMeasurementsTab({
             </table>
           </div>
         </div>
+        )}
       </Panel>
 
       <InstrumentImportModal

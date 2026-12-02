@@ -22,12 +22,18 @@ import {
   Panel,
   PanelHeader,
   ProvenanceIndicator,
+  VERIFICATION_LABELS,
   VerificationIndicator,
   WorkspaceHeader,
+  handleTabListKeyDown,
   inputBaseClass,
 } from '../../components/ui/Primitives';
 
 type DbTab = 'precursors' | 'supports';
+const DB_TABS: ReadonlyArray<{ id: DbTab }> = [
+  { id: 'precursors' },
+  { id: 'supports' },
+];
 
 const VERIFICATION_OPTIONS: VerificationStatus[] = [
   'unverified',
@@ -313,7 +319,7 @@ function StructuredReferenceEditor({
           >
             {VERIFICATION_OPTIONS.map((v) => (
               <option key={v} value={v}>
-                {v.replace(/_/g, ' ')}
+                {VERIFICATION_LABELS[v]}
               </option>
             ))}
           </select>
@@ -663,40 +669,25 @@ export function DatabasesWorkspace({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3">
       <WorkspaceHeader
-        title="Material Databases"
-        description="Manage metal precursors and oxide/carbon supports with structured scientific references, explicit provenance, and verification tracking. Historical experiment snapshots are never overwritten by edits here."
-        metadata={
-          <>
-            <span>
-              Precursors:{' '}
-              <strong className="font-mono tabular-nums text-[#111827]">
-                {precursors.length}
-              </strong>
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              Supports:{' '}
-              <strong className="font-mono tabular-nums text-[#111827]">
-                {supports.length}
-              </strong>
-            </span>
-          </>
-        }
+        title="Materials"
+        description="Metal precursors and oxide/carbon supports with structured references and immutable experiment snapshots."
         actions={
           <>
             <div
               role="tablist"
               aria-label="Material database category"
+              onKeyDown={(e) => handleTabListKeyDown(e, DB_TABS, tab, setTab)}
               className="inline-flex items-center p-0.5 bg-[#F3F4F6] border border-[#E5E7EB] rounded-[6px]"
             >
               <button
                 type="button"
                 role="tab"
                 aria-selected={tab === 'precursors'}
+                tabIndex={tab === 'precursors' ? 0 : -1}
                 onClick={() => setTab('precursors')}
-                className={`px-3 py-1 text-[12px] font-medium rounded-[5px] transition-colors cursor-pointer ${
+                className={`px-2.5 py-1 text-[12px] font-medium rounded-[4px] transition-colors cursor-pointer ${
                   tab === 'precursors'
                     ? 'bg-white text-[#0F52BA] border border-[#E5E7EB]'
                     : 'text-[#4B5563] hover:text-[#111827] border border-transparent'
@@ -708,8 +699,9 @@ export function DatabasesWorkspace({
                 type="button"
                 role="tab"
                 aria-selected={tab === 'supports'}
+                tabIndex={tab === 'supports' ? 0 : -1}
                 onClick={() => setTab('supports')}
-                className={`px-3 py-1 text-[12px] font-medium rounded-[5px] transition-colors cursor-pointer ${
+                className={`px-2.5 py-1 text-[12px] font-medium rounded-[4px] transition-colors cursor-pointer ${
                   tab === 'supports'
                     ? 'bg-white text-[#0F52BA] border border-[#E5E7EB]'
                     : 'text-[#4B5563] hover:text-[#111827] border border-transparent'
@@ -720,6 +712,7 @@ export function DatabasesWorkspace({
             </div>
             <Button
               variant="primary"
+              size="sm"
               onClick={tab === 'precursors' ? openAddPrecursor : openAddSupport}
             >
               <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
@@ -729,72 +722,86 @@ export function DatabasesWorkspace({
         }
       />
 
-      {/* Search & Filter Toolbar */}
-      <div className="bg-white border border-[#E5E7EB] rounded-[8px] p-3 grid grid-cols-1 md:grid-cols-12 gap-2.5">
-        <div className="md:col-span-6 relative">
-          <Search
-            className="w-3.5 h-3.5 text-[#6B7280] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-            strokeWidth={1.75}
-          />
-          <input
-            type="search"
-            aria-label={`Search ${tab}`}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={
-              tab === 'precursors'
-                ? 'Search precursor name, formula, metal, CAS...'
-                : 'Search support name, composition, supplier grade...'
-            }
-            className={`${inputBaseClass} pl-8`}
-          />
-        </div>
-        <div className="md:col-span-3">
-          <select
-            aria-label="Filter by verification status"
-            value={verificationFilter}
-            onChange={(e) =>
-              setVerificationFilter(
-                e.target.value as VerificationStatus | 'All'
-              )
-            }
-            className={inputBaseClass}
-          >
-            <option value="All">All Verification States</option>
-            {VERIFICATION_OPTIONS.map((v) => (
-              <option key={v} value={v}>
-                {v.replace(/_/g, ' ')}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="md:col-span-3">
-          <select
-            aria-label="Sort materials"
-            value={sortAsc ? 'asc' : 'desc'}
-            onChange={(e) => setSortAsc(e.target.value === 'asc')}
-            className={inputBaseClass}
-          >
-            <option value="asc">Sort: Name (A–Z)</option>
-            <option value="desc">Sort: Name (Z–A)</option>
-          </select>
-        </div>
-      </div>
-
-      {/* Master-Detail Split */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      {/* Master-Detail Split with inline search bar inside table panel */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
         {/* Table List (7 cols) */}
         <Panel className="lg:col-span-7 overflow-hidden">
+          <div className="px-3 py-2 border-b border-[#E5E7EB] bg-[#F8F9FA] grid grid-cols-1 sm:grid-cols-12 gap-2">
+            <div className="sm:col-span-6 relative">
+              <Search
+                className="w-3.5 h-3.5 text-[#6B7280] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                strokeWidth={1.75}
+              />
+              <input
+                type="search"
+                aria-label={`Search ${tab}`}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={
+                  tab === 'precursors'
+                    ? 'Filter precursor, formula, metal, CAS...'
+                    : 'Filter support, composition, grade...'
+                }
+                className={`${inputBaseClass} h-8 pl-8 text-[12.5px] bg-white`}
+              />
+            </div>
+            <div className="sm:col-span-3">
+              <select
+                aria-label="Filter by verification status"
+                value={verificationFilter}
+                onChange={(e) =>
+                  setVerificationFilter(
+                    e.target.value as VerificationStatus | 'All'
+                  )
+                }
+                className={`${inputBaseClass} h-8 text-[12.5px] bg-white`}
+              >
+                <option value="All">All Statuses</option>
+                {VERIFICATION_OPTIONS.map((v) => (
+                  <option key={v} value={v}>
+                    {VERIFICATION_LABELS[v]}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="sm:col-span-3">
+              <select
+                aria-label="Sort materials"
+                value={sortAsc ? 'asc' : 'desc'}
+                onChange={(e) => setSortAsc(e.target.value === 'asc')}
+                className={`${inputBaseClass} h-8 text-[12.5px] bg-white`}
+              >
+                <option value="asc">Name (A–Z)</option>
+                <option value="desc">Name (Z–A)</option>
+              </select>
+            </div>
+          </div>
           {tab === 'precursors' ? (
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse min-w-[540px]">
                 <thead>
-                  <tr className="bg-[#F3F4F6] border-b border-[#E5E7EB] text-[11px] uppercase tracking-[0.04em] text-[#4B5563]">
-                    <th className="py-2.5 px-3 font-medium">Precursor &amp; Formula</th>
-                    <th className="py-2.5 px-2.5 font-medium">Metal / Charge</th>
-                    <th className="py-2.5 px-2.5 font-medium text-right">MW (g/mol)</th>
-                    <th className="py-2.5 px-2.5 font-medium">Status</th>
-                    <th className="py-2.5 px-2.5 font-medium text-right">Actions</th>
+                  <tr className="bg-[#F3F4F6] border-b border-[#E5E7EB] text-[11px] font-semibold tracking-[0.01em] text-[#4B5563]">
+                    <th scope="col" className="py-2.5 px-3 font-semibold">
+                      Precursor &amp; Formula
+                    </th>
+                    <th scope="col" className="py-2.5 px-2.5 font-semibold">
+                      Metal / Charge
+                    </th>
+                    <th
+                      scope="col"
+                      className="py-2.5 px-2.5 font-semibold text-right"
+                    >
+                      MW (g/mol)
+                    </th>
+                    <th scope="col" className="py-2.5 px-2.5 font-semibold">
+                      Status
+                    </th>
+                    <th
+                      scope="col"
+                      className="py-2.5 px-2.5 font-semibold text-right"
+                    >
+                      Actions
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E5E7EB] text-[12.5px]">
@@ -878,12 +885,31 @@ export function DatabasesWorkspace({
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse min-w-[540px]">
                 <thead>
-                  <tr className="bg-[#F3F4F6] border-b border-[#E5E7EB] text-[11px] uppercase tracking-[0.04em] text-[#4B5563]">
-                    <th className="py-2.5 px-3 font-medium">Support &amp; Composition</th>
-                    <th className="py-2.5 px-2.5 font-medium text-right">BET (m²/g)</th>
-                    <th className="py-2.5 px-2.5 font-medium text-right">PZC (pH)</th>
-                    <th className="py-2.5 px-2.5 font-medium">Status</th>
-                    <th className="py-2.5 px-2.5 font-medium text-right">Actions</th>
+                  <tr className="bg-[#F3F4F6] border-b border-[#E5E7EB] text-[11px] font-semibold tracking-[0.01em] text-[#4B5563]">
+                    <th scope="col" className="py-2.5 px-3 font-semibold">
+                      Support &amp; Composition
+                    </th>
+                    <th
+                      scope="col"
+                      className="py-2.5 px-2.5 font-semibold text-right"
+                    >
+                      BET (m²/g)
+                    </th>
+                    <th
+                      scope="col"
+                      className="py-2.5 px-2.5 font-semibold text-right"
+                    >
+                      PZC (pH)
+                    </th>
+                    <th scope="col" className="py-2.5 px-2.5 font-semibold">
+                      Status
+                    </th>
+                    <th
+                      scope="col"
+                      className="py-2.5 px-2.5 font-semibold text-right"
+                    >
+                      Actions
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E5E7EB] text-[12.5px]">
@@ -1197,7 +1223,7 @@ export function DatabasesWorkspace({
               >
                 {VERIFICATION_OPTIONS.map((v) => (
                   <option key={v} value={v}>
-                    {v.replace(/_/g, ' ')}
+                    {VERIFICATION_LABELS[v]}
                   </option>
                 ))}
               </select>
@@ -1221,6 +1247,7 @@ export function DatabasesWorkspace({
               />
               <input
                 type="text"
+                aria-label="Molar mass source or COA"
                 placeholder="Source / COA"
                 value={precDraft.molarMass.source}
                 onChange={(e) =>
@@ -1252,6 +1279,7 @@ export function DatabasesWorkspace({
               />
               <input
                 type="text"
+                aria-label="Metal weight fraction assay source"
                 placeholder="Assay source"
                 value={precDraft.metalWeightFraction.source}
                 onChange={(e) =>
@@ -1283,6 +1311,7 @@ export function DatabasesWorkspace({
               />
               <input
                 type="text"
+                aria-label="Purity COA or basis"
                 placeholder="COA / basis"
                 value={precDraft.purity.source}
                 onChange={(e) =>
@@ -1396,7 +1425,7 @@ export function DatabasesWorkspace({
               >
                 {VERIFICATION_OPTIONS.map((v) => (
                   <option key={v} value={v}>
-                    {v.replace(/_/g, ' ')}
+                    {VERIFICATION_LABELS[v]}
                   </option>
                 ))}
               </select>
@@ -1420,6 +1449,7 @@ export function DatabasesWorkspace({
               />
               <input
                 type="text"
+                aria-label="BET surface area source or method"
                 placeholder="BET source / method"
                 value={suppDraft.betSurfaceArea.source}
                 onChange={(e) =>
@@ -1451,6 +1481,7 @@ export function DatabasesWorkspace({
               />
               <input
                 type="text"
+                aria-label="PZC method or measurement conditions"
                 placeholder="PZC method / conditions"
                 value={suppDraft.pzc.conditions}
                 onChange={(e) =>
@@ -1478,6 +1509,7 @@ export function DatabasesWorkspace({
               />
               <input
                 type="text"
+                aria-label="Pore volume source"
                 placeholder="Source"
                 value={suppDraft.poreVolume.source}
                 onChange={(e) =>

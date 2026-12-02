@@ -6,6 +6,8 @@ import {
   ArrowDown,
   ArrowUp,
   CheckSquare,
+  ChevronDown,
+  ChevronRight,
   Copy,
   Link2,
   Pause,
@@ -241,6 +243,7 @@ export function BenchRunnerWorkspace({
   const [obsCategory, setObsCategory] =
     useState<ObservationCategory>('General observation');
   const [obsRefValue, setObsRefValue] = useState('');
+  const [showActivityLog, setShowActivityLog] = useState(false);
 
   const elapsedRef = useRef(elapsedMs);
   const countdownRef = useRef(countdownMs);
@@ -625,50 +628,39 @@ export function BenchRunnerWorkspace({
     totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3.5">
       <WorkspaceHeader
-        title="Bench Runner"
-        description="Experiment progress tracking, persistent primary and named timers, researcher-defined milestones, and categorized timestamped observations."
+        title="Bench & Timers"
+        description="Persistent primary and named timers, milestones, and timestamped observations."
         metadata={
           <>
-            <span>
-              Record:{' '}
-              <strong className="font-mono text-[#0F52BA]">
-                {experiment.experimentId}
-              </strong>
-            </span>
+            <strong className="font-mono text-[#0F52BA]">
+              {experiment.experimentId}
+            </strong>
             <span aria-hidden="true">·</span>
             <span>
-              Milestones:{' '}
+              Milestones{' '}
               <strong className="font-mono tabular-nums text-[#111827]">
-                {completedCount}/{totalCount} ({progressPct}%)
+                {completedCount}/{totalCount}
               </strong>
             </span>
             <span aria-hidden="true">·</span>
             <span>
-              Named Timers:{' '}
+              Timers{' '}
               <strong className="font-mono tabular-nums text-[#111827]">
                 {(experiment.timers ?? []).length}
               </strong>
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              Started:{' '}
-              <span className="font-mono tabular-nums">
-                {formatIsoShort(experiment.benchTimer.startedAt)}
-              </span>
             </span>
           </>
         }
       />
 
       {/* Primary Timers Row */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
         {/* Elapsed Timer */}
         <Panel>
           <PanelHeader
-            title="Elapsed Experiment Timer"
-            subtitle="Tracks cumulative experiment session time and persists running/paused state across navigation and browser reload."
+            title="Elapsed Timer"
             actions={
               <span
                 data-testid="elapsed-timer-status"
@@ -678,43 +670,38 @@ export function BenchRunnerWorkspace({
               </span>
             }
           />
-          <div className="p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="p-3 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <div className="text-[10.5px] uppercase tracking-[0.05em] text-[#6B7280] mb-1">
-                  Elapsed Time
-                </div>
                 <div
                   data-testid="elapsed-timer-display"
-                  className="text-[32px] font-mono tabular-nums font-semibold tracking-tight text-[#111827] leading-none"
+                  className="text-[28px] font-mono tabular-nums font-semibold tracking-tight text-[#111827] leading-none"
                 >
                   {formatClock(elapsedMs)}
                 </div>
+                <div className="text-[11px] font-mono tabular-nums text-[#6B7280] mt-1">
+                  Started: {formatIsoShort(experiment.benchTimer.startedAt)}
+                </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
                 {elapsedStatus !== 'running' ? (
-                  <Button variant="primary" onClick={handleStartElapsed}>
+                  <Button variant="primary" size="sm" onClick={handleStartElapsed}>
                     <Play className="w-3.5 h-3.5" strokeWidth={1.75} />
                     {elapsedStatus === 'paused' && elapsedMs > 0
                       ? 'Resume'
                       : 'Start'}
                   </Button>
                 ) : (
-                  <Button variant="secondary" onClick={handlePauseElapsed}>
+                  <Button variant="secondary" size="sm" onClick={handlePauseElapsed}>
                     <Pause className="w-3.5 h-3.5" strokeWidth={1.75} />
                     Pause
                   </Button>
                 )}
-                <Button variant="secondary" onClick={handleResetElapsed}>
+                <Button variant="secondary" size="sm" onClick={handleResetElapsed}>
                   <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} />
                   Reset
                 </Button>
               </div>
-            </div>
-            <div className="pt-2.5 border-t border-[#E5E7EB] text-[11.5px] font-mono tabular-nums text-[#6B7280] flex flex-wrap gap-x-5 gap-y-1">
-              <span>
-                Session Started: {formatIsoShort(experiment.benchTimer.startedAt)}
-              </span>
             </div>
           </div>
         </Panel>
@@ -722,8 +709,7 @@ export function BenchRunnerWorkspace({
         {/* Configurable Countdown Timer */}
         <Panel>
           <PanelHeader
-            title="Configurable Countdown Timer"
-            subtitle="Explicitly separates configured duration, active session duration, and remaining time."
+            title="Countdown Timer"
             actions={
               <span
                 data-testid="countdown-timer-status"
@@ -733,15 +719,12 @@ export function BenchRunnerWorkspace({
               </span>
             }
           />
-          <div className="p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="p-3 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <div className="text-[10.5px] uppercase tracking-[0.05em] text-[#6B7280] mb-1">
-                  Remaining Time
-                </div>
                 <div
                   data-testid="countdown-timer-display"
-                  className={`text-[32px] font-mono tabular-nums font-semibold tracking-tight leading-none ${
+                  className={`text-[28px] font-mono tabular-nums font-semibold tracking-tight leading-none ${
                     countdownStatus === 'completed'
                       ? 'text-[#065F46]'
                       : 'text-[#0F52BA]'
@@ -852,10 +835,9 @@ export function BenchRunnerWorkspace({
       {onAddResearchTimer && onUpdateResearchTimer && onDeleteResearchTimer && (
         <Panel>
           <PanelHeader
-            title={`Independent Named Timers (${(experiment.timers ?? []).length})`}
-            subtitle="Create multiple independent elapsed or countdown timers (e.g., equilibration, settling, drying) with wall-clock persistence across reload."
+            title={`Named Timers (${(experiment.timers ?? []).length})`}
           />
-          <div className="p-4 space-y-3">
+          <div className="p-3 space-y-2.5">
             <form
               onSubmit={handleCreateNamedTimer}
               className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end"
@@ -926,7 +908,10 @@ export function BenchRunnerWorkspace({
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <div className="text-[12.5px] font-semibold text-[#111827] truncate">
+                          <div
+                            title={t.name}
+                            className="text-[12.5px] font-semibold text-[#111827] leading-snug line-clamp-2"
+                          >
                             {t.name}
                           </div>
                           <div className="text-[10.5px] font-mono text-[#6B7280] uppercase">
@@ -996,15 +981,14 @@ export function BenchRunnerWorkspace({
       )}
 
       {/* Milestones & Observations Split */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
         {/* Researcher-Defined Milestones (7 cols) */}
-        <div className="lg:col-span-7 space-y-5">
+        <div className="lg:col-span-7 space-y-3.5">
           <Panel>
             <PanelHeader
-              title="Researcher-Defined Milestones & Documentation Checklist"
-              subtitle="Add, reorder, duplicate, complete, or archive milestones with planned vs. actual timestamps and deviation notes. Does not generate operational lab handling instructions."
+              title={`Milestones (${completedCount}/${totalCount})`}
             />
-            <div className="p-4 space-y-4">
+            <div className="p-3 space-y-3">
               {/* Progress Bar */}
               <div>
                 <div className="flex justify-between text-[11.5px] text-[#4B5563] mb-1">
@@ -1161,7 +1145,7 @@ export function BenchRunnerWorkspace({
                                   })
                                 }
                                 placeholder="Optional deviation or completion note..."
-                                className="w-full text-[11.5px] text-[#4B5563] bg-transparent border-b border-transparent hover:border-[#E5E7EB] focus:border-[#0F52BA] focus:outline-none py-0.5"
+                                className="w-full text-[11.5px] text-[#4B5563] bg-transparent border-b border-transparent hover:border-[#E5E7EB] focus:border-[#0F52BA] rounded-[3px] py-0.5"
                               />
                             </div>
                           </div>
@@ -1293,13 +1277,10 @@ export function BenchRunnerWorkspace({
         </div>
 
         {/* Categorized Observations & Activity Log (5 cols) */}
-        <div className="lg:col-span-5 space-y-5">
+        <div className="lg:col-span-5 space-y-3.5">
           <Panel>
-            <PanelHeader
-              title="Categorized Timestamped Observations"
-              subtitle="Log structured research observations linked to datasets, sessions, or milestones."
-            />
-            <div className="p-4 space-y-3">
+            <PanelHeader title={`Observations (${experiment.observations.length})`} />
+            <div className="p-3 space-y-2.5">
               <form onSubmit={handleAddObs} className="space-y-2">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <select
@@ -1394,31 +1375,44 @@ export function BenchRunnerWorkspace({
           </Panel>
 
           <Panel>
-            <PanelHeader
-              title="Bench Activity Log"
-              subtitle="Local chronological record of timer, milestone, and observation events."
-            />
-            <div className="p-4">
-              {experiment.benchLogs.length === 0 ? (
-                <p className="text-[12.5px] text-[#6B7280]">
-                  No activity logged for this experiment yet.
-                </p>
-              ) : (
-                <ul className="space-y-2 max-h-[220px] overflow-y-auto">
-                  {experiment.benchLogs.map((log) => (
-                    <li
-                      key={log.id}
-                      className="text-[12px] pb-2 border-b border-[#F3F4F6] last:border-b-0"
-                    >
-                      <div className="font-mono tabular-nums text-[10.5px] text-[#6B7280] uppercase">
-                        {formatIsoShort(log.timestamp)} · {log.eventType}
-                      </div>
-                      <div className="text-[#4B5563] mt-0.5">{log.message}</div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
+            <button
+              type="button"
+              onClick={() => setShowActivityLog((v) => !v)}
+              aria-expanded={showActivityLog}
+              className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-[#F8F9FA] transition-colors cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[#111827]">
+                {showActivityLog ? (
+                  <ChevronDown className="w-3.5 h-3.5 text-[#6B7280]" />
+                ) : (
+                  <ChevronRight className="w-3.5 h-3.5 text-[#6B7280]" />
+                )}
+                History Log ({experiment.benchLogs.length})
+              </span>
+            </button>
+            {showActivityLog && (
+              <div className="p-3 border-t border-[#E5E7EB]">
+                {experiment.benchLogs.length === 0 ? (
+                  <p className="text-[12px] text-[#6B7280]">
+                    No activity logged yet.
+                  </p>
+                ) : (
+                  <ul className="space-y-1.5 max-h-[220px] overflow-y-auto">
+                    {experiment.benchLogs.map((log) => (
+                      <li
+                        key={log.id}
+                        className="text-[12px] pb-1.5 border-b border-[#F3F4F6] last:border-b-0"
+                      >
+                        <div className="font-mono tabular-nums text-[10.5px] text-[#6B7280] uppercase">
+                          {formatIsoShort(log.timestamp)} · {log.eventType}
+                        </div>
+                        <div className="text-[#4B5563] mt-0.5">{log.message}</div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
           </Panel>
         </div>
       </div>

@@ -1,15 +1,14 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
   Copy,
   Database,
   FlaskConical,
-  Layers,
+  MoreHorizontal,
   Plus,
   RotateCcw,
-  Search,
   Trash2,
 } from 'lucide-react';
 import {
@@ -54,7 +53,7 @@ import {
   EmptyState,
   FieldLabel,
   Modal,
-  WorkspaceHeader,
+  handleTabListKeyDown,
   inputBaseClass,
 } from '../../components/ui/Primitives';
 
@@ -69,12 +68,12 @@ const INSTRUMENT_TECHNIQUES: InstrumentType[] = [
 ];
 
 const TABS: Array<{ id: AnalyticalWorkspaceTab; label: string }> = [
-  { id: 'overview', label: 'Analytical Overview' },
-  { id: 'calibration', label: 'Calibration & Regression' },
-  { id: 'samples', label: 'Sample Measurements' },
-  { id: 'dilutions', label: 'Dilution Records' },
-  { id: 'quality', label: 'Quality Review' },
-  { id: 'figures', label: 'Figures & Documentation' },
+  { id: 'samples', label: 'Samples' },
+  { id: 'calibration', label: 'Calibration' },
+  { id: 'dilutions', label: 'Dilutions' },
+  { id: 'figures', label: 'Figure' },
+  { id: 'quality', label: 'Review' },
+  { id: 'overview', label: 'Info' },
 ];
 
 export interface DilutionStandardsWorkspaceProps {
@@ -288,7 +287,7 @@ export function DilutionStandardsWorkspace({
     tab: AnalyticalWorkspaceTab;
   }>({
     nonce: navigationNonce,
-    tab: requestedTab ?? 'overview',
+    tab: requestedTab ?? 'samples',
   });
   const activeTab: AnalyticalWorkspaceTab =
     requestedTab && navigationNonce !== undefined && tabState.nonce !== navigationNonce
@@ -297,8 +296,9 @@ export function DilutionStandardsWorkspace({
   const setActiveTab = (tab: AnalyticalWorkspaceTab) => {
     setTabState({ nonce: navigationNonce, tab });
   };
-  const [sessionSearch, setSessionSearch] = useState('');
   const [showArchived, setShowArchived] = useState(false);
+  const [sessionMenuOpen, setSessionMenuOpen] = useState(false);
+  const sessionMenuRef = useRef<HTMLDivElement>(null);
 
   const [newModalOpen, setNewModalOpen] = useState(false);
   const [newTitle, setNewTitle] = useState('');
@@ -309,6 +309,27 @@ export function DilutionStandardsWorkspace({
 
   const [deleteSessionTarget, setDeleteSessionTarget] =
     useState<AnalyticalSession | null>(null);
+
+  useEffect(() => {
+    if (!sessionMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (
+        sessionMenuRef.current &&
+        !sessionMenuRef.current.contains(e.target as Node)
+      ) {
+        setSessionMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSessionMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [sessionMenuOpen]);
 
   const sessions = useMemo(
     () => experiment.analyticalSessions ?? [],
@@ -321,20 +342,13 @@ export function DilutionStandardsWorkspace({
     : null;
 
   const filteredSessions = useMemo(() => {
-    const q = sessionSearch.trim().toLowerCase();
     return sessions.filter((s) => {
       if (!showArchived && s.status === 'Archived') {
         if (!activeSession || s.id !== activeSession.id) return false;
       }
-      if (!q) return true;
-      return (
-        s.sessionId.toLowerCase().includes(q) ||
-        s.title.toLowerCase().includes(q) ||
-        s.technique.toLowerCase().includes(q) ||
-        s.analytes.some((a) => a.symbol.toLowerCase().includes(q))
-      );
+      return true;
     });
-  }, [sessions, showArchived, sessionSearch, activeSession]);
+  }, [sessions, showArchived, activeSession]);
 
   // Derived shared Phase 4 calculations (single source of truth)
   const calibrationAnalysis = useMemo(
@@ -381,245 +395,216 @@ export function DilutionStandardsWorkspace({
     setNewTitle('');
     setNewSessionCode('');
     setNewCustomTechnique('');
-    setActiveTab('overview');
+    setActiveTab('samples');
   };
 
   const archivedCount = sessions.filter((s) => s.status === 'Archived').length;
 
   return (
-    <div className="space-y-4">
-      <WorkspaceHeader
-        title="Dilution & Standards — Analytical Chemistry Workspace"
-        description="Manage ICP-OES, AAS, and related analytical sessions, calibration standards, exploratory OLS regressions, sample measurements, traceable dilution logs, quality reviews, and publication-grade analytical figures."
-        metadata={
-          <>
-            <span>
-              Experiment:{' '}
-              <strong className="font-mono text-[#0F52BA]">
-                {experiment.experimentId}
-              </strong>
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              Sessions:{' '}
-              <strong className="font-mono text-[#111827]">
-                {sessions.length}
-              </strong>
-            </span>
-            {activeSession && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span>
-                  Active:{' '}
-                  <strong className="font-mono text-[#111827]">
-                    {activeSession.sessionId} ({activeSession.technique})
-                  </strong>
-                </span>
-                {activeSession.isDemonstration && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span className="font-mono text-[#B45309] font-medium">
-                      Synthetic Demo Session
-                    </span>
-                  </>
-                )}
-              </>
+    <div className="space-y-2.5">
+      {/* Unified Compact Analytical Bar: Session + Analyte + Actions + Segmented Views */}
+      <div className="bg-white border border-[#E5E7EB] rounded-[6px] px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
+          <h1 className="sr-only">Analytical Data — {experiment.experimentId}</h1>
+          <select
+            id="analytical-session-selector"
+            aria-label="Select analytical session"
+            value={activeSession?.id ?? ''}
+            onChange={(e) => onSelectSession(e.target.value)}
+            className="h-7 max-w-[260px] sm:max-w-[320px] min-w-[150px] px-2 text-[12px] font-medium text-[#111827] bg-[#F8F9FA] border border-[#E5E7EB] rounded-[5px] hover:border-[#D1D5DB] focus:bg-white focus:border-[#0F52BA] truncate cursor-pointer"
+          >
+            {filteredSessions.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.sessionId} · {s.technique} — {s.title}
+                {s.status === 'Archived' ? ' [Archived]' : ''}
+              </option>
+            ))}
+            {filteredSessions.length === 0 && (
+              <option value="">No sessions</option>
             )}
-          </>
-        }
-        actions={
-          <>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => onLoadSyntheticSession('ICP-OES')}
-            >
-              <Database className="w-3.5 h-3.5" strokeWidth={1.75} />
-              Load Demo ICP-OES
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => onLoadSyntheticSession('Flame AAS')}
-            >
-              <FlaskConical className="w-3.5 h-3.5" strokeWidth={1.75} />
-              Load Demo Flame AAS
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => {
-                setNewAnalyst(experiment.researcher || '');
-                setNewModalOpen(true);
-              }}
-            >
-              <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
-              New Analytical Session
-            </Button>
-          </>
-        }
-      />
+          </select>
 
-      {/* Analytical Session Management Bar */}
-      <div className="bg-white border border-[#E5E7EB] rounded-[8px] px-4 py-3 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
-            <label
-              htmlFor="analytical-session-selector"
-              className="text-[11px] uppercase tracking-[0.05em] font-semibold text-[#4B5563] shrink-0"
-            >
-              Analytical Session
-            </label>
+          {activeSession && activeSession.analytes.length > 0 && (
             <select
-              id="analytical-session-selector"
-              aria-label="Select analytical session"
-              value={activeSession?.id ?? ''}
-              onChange={(e) => onSelectSession(e.target.value)}
-              className={`${inputBaseClass} !w-auto min-w-[260px] max-w-[440px] font-medium`}
+              aria-label="Select active analyte"
+              value={activeAnalyte?.id ?? ''}
+              onChange={(e) => onSelectAnalyte(e.target.value)}
+              className="h-7 px-2 text-[12px] font-mono text-[#0F52BA] bg-[#EFF6FF] border border-[#BFDBFE] rounded-[5px] cursor-pointer"
             >
-              {filteredSessions.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.sessionId} — {s.title} [{s.technique}]
-                  {s.status === 'Archived' ? ' (Archived)' : ''}
-                  {s.isDemonstration ? ' · Demo' : ''}
+              {activeSession.analytes.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.symbol}
+                  {a.wavelengthNm !== null ? ` (${a.wavelengthNm} nm)` : ''}
                 </option>
               ))}
-              {filteredSessions.length === 0 && (
-                <option value="">No matching analytical sessions</option>
-              )}
             </select>
+          )}
 
-            <div className="relative w-44">
-              <Search
-                className="w-3.5 h-3.5 text-[#6B7280] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                strokeWidth={1.75}
-              />
-              <input
-                type="search"
-                value={sessionSearch}
-                onChange={(e) => setSessionSearch(e.target.value)}
-                placeholder="Filter sessions..."
-                aria-label="Filter analytical sessions"
-                className={`${inputBaseClass} !pl-8 !py-1 text-[12px]`}
-              />
-            </div>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              setNewAnalyst(experiment.researcher || '');
+              setNewModalOpen(true);
+            }}
+          >
+            <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
+            <span className="hidden sm:inline">New</span>
+          </Button>
 
-            {archivedCount > 0 && (
-              <label className="inline-flex items-center gap-1.5 text-[11.5px] text-[#4B5563] cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={showArchived}
-                  onChange={(e) => setShowArchived(e.target.checked)}
-                  className="accent-[#0F52BA]"
-                />
-                <span>Archived ({archivedCount})</span>
-              </label>
-            )}
-          </div>
+          {/* Session Actions Menu */}
+          <div ref={sessionMenuRef} className="relative">
+            <Button
+              variant="ghost"
+              size="sm"
+              ariaLabel="Session actions"
+              aria-expanded={sessionMenuOpen}
+              aria-haspopup="menu"
+              onClick={() => setSessionMenuOpen((v) => !v)}
+              className="px-1.5 border border-[#E5E7EB]"
+            >
+              <MoreHorizontal className="w-3.5 h-3.5" strokeWidth={1.75} />
+            </Button>
 
-          {activeSession && (
-            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => onDuplicateSession(activeSession.id)}
+            {sessionMenuOpen && (
+              <div
+                role="menu"
+                aria-label="Analytical session actions"
+                className="absolute left-0 mt-1 w-52 bg-white border border-[#D1D5DB] rounded-[6px] py-1 z-40 shadow-sm text-[12px]"
               >
-                <Copy className="w-3.5 h-3.5" strokeWidth={1.75} />
-                Duplicate
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => onArchiveSession(activeSession.id)}
-              >
-                {activeSession.status === 'Archived' ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setSessionMenuOpen(false);
+                    onLoadSyntheticSession('ICP-OES');
+                  }}
+                  className="w-full px-3 py-1.5 text-left text-[#111827] hover:bg-[#F3F4F6] flex items-center gap-2 cursor-pointer"
+                >
+                  <Database className="w-3.5 h-3.5 text-[#4B5563]" />
+                  Load Demo ICP-OES
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setSessionMenuOpen(false);
+                    onLoadSyntheticSession('Flame AAS');
+                  }}
+                  className="w-full px-3 py-1.5 text-left text-[#111827] hover:bg-[#F3F4F6] flex items-center gap-2 cursor-pointer"
+                >
+                  <FlaskConical className="w-3.5 h-3.5 text-[#4B5563]" />
+                  Load Demo Flame AAS
+                </button>
+                {activeSession && (
                   <>
-                    <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} />
-                    Restore
-                  </>
-                ) : (
-                  <>
-                    <Archive className="w-3.5 h-3.5" strokeWidth={1.75} />
-                    Archive
+                    <div className="my-1 border-t border-[#E5E7EB]" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setSessionMenuOpen(false);
+                        onDuplicateSession(activeSession.id);
+                      }}
+                      className="w-full px-3 py-1.5 text-left text-[#111827] hover:bg-[#F3F4F6] flex items-center gap-2 cursor-pointer"
+                    >
+                      <Copy className="w-3.5 h-3.5 text-[#4B5563]" />
+                      Duplicate Session
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setSessionMenuOpen(false);
+                        onArchiveSession(activeSession.id);
+                      }}
+                      className="w-full px-3 py-1.5 text-left text-[#111827] hover:bg-[#F3F4F6] flex items-center gap-2 cursor-pointer"
+                    >
+                      {activeSession.status === 'Archived' ? (
+                        <RotateCcw className="w-3.5 h-3.5 text-[#4B5563]" />
+                      ) : (
+                        <Archive className="w-3.5 h-3.5 text-[#4B5563]" />
+                      )}
+                      {activeSession.status === 'Archived'
+                        ? 'Restore Session'
+                        : 'Archive Session'}
+                    </button>
+                    {archivedCount > 0 && (
+                      <label className="w-full px-3 py-1.5 text-left text-[#4B5563] hover:bg-[#F3F4F6] flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={showArchived}
+                          onChange={(e) => setShowArchived(e.target.checked)}
+                          className="accent-[#0F52BA]"
+                        />
+                        <span>Show Archived ({archivedCount})</span>
+                      </label>
+                    )}
+                    <div className="my-1 border-t border-[#E5E7EB]" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setSessionMenuOpen(false);
+                        setDeleteSessionTarget(activeSession);
+                      }}
+                      className="w-full px-3 py-1.5 text-left text-[#991B1B] hover:bg-[#FEF2F2] flex items-center gap-2 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Delete Session
+                    </button>
                   </>
                 )}
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setDeleteSessionTarget(activeSession)}
-                aria-label={`Delete analytical session ${activeSession.sessionId}`}
-                className="text-[#991B1B] hover:bg-[#FEF2F2]"
-              >
-                <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
-                Delete
-              </Button>
-            </div>
-          )}
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* Multi-Analyte Quick Switcher & Active Context Strip */}
-        {activeSession && (
-          <div className="pt-2 border-t border-[#E5E7EB] flex flex-wrap items-center justify-between gap-2 text-[12px]">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1 text-[11px] uppercase tracking-[0.05em] font-semibold text-[#4B5563]">
-                <Layers className="w-3.5 h-3.5" strokeWidth={1.75} />
-                Analytes
-              </span>
-              {activeSession.analytes.length === 0 ? (
-                <span className="text-[#6B7280] text-[11.5px]">
-                  No analytes registered yet (add in Analytical Overview).
-                </span>
-              ) : (
-                <div className="flex flex-wrap items-center gap-1">
-                  {activeSession.analytes.map((a) => {
-                    const selected = activeAnalyte?.id === a.id;
-                    return (
-                      <button
-                        key={a.id}
-                        type="button"
-                        onClick={() => onSelectAnalyte(a.id)}
-                        className={`px-2 py-0.5 rounded-[4px] border text-[11.5px] font-mono cursor-pointer transition-colors ${
-                          selected
-                            ? 'bg-[#EFF6FF] border-[#0F52BA] text-[#0F52BA] font-semibold'
-                            : 'bg-[#F8F9FA] border-[#E5E7EB] text-[#4B5563] hover:text-[#111827]'
-                        }`}
-                      >
-                        {a.symbol}
-                        {a.wavelengthNm !== null ? ` (${a.wavelengthNm} nm)` : ''}{' '}
-                        · {a.measurementUnit}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            <div className="font-mono tabular-nums text-[11.5px] text-[#4B5563] flex flex-wrap items-center gap-3">
-              <span>
-                Calibrations:{' '}
-                <strong className="text-[#111827]">
-                  {activeSession.calibrationDatasets.length}
-                </strong>
-              </span>
-              <span>
-                Samples:{' '}
-                <strong className="text-[#111827]">
-                  {activeSession.sampleMeasurements.length}
-                </strong>
-              </span>
-              <span>
-                Dilutions:{' '}
-                <strong className="text-[#111827]">
-                  {activeSession.dilutionRecords.length}
-                </strong>
-              </span>
-              {activeSession.status === 'Archived' && (
-                <span className="text-[#B45309] font-sans font-medium">
-                  Archived Session
-                </span>
-              )}
-            </div>
+        {/* Segmented Analytical Views */}
+        {activeSession && overview && (
+          <div
+            role="tablist"
+            aria-label="Analytical chemistry workspace views"
+            className="inline-flex items-center p-0.5 bg-[#F3F4F6] border border-[#E5E7EB] rounded-[6px] overflow-x-auto max-w-full"
+          >
+            {TABS.map((tab, idx) => {
+              const selected = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  tabIndex={selected ? 0 : -1}
+                  onClick={() => setActiveTab(tab.id)}
+                  onKeyDown={(e) =>
+                    handleTabListKeyDown(
+                      e,
+                      TABS.map((t) => t.id),
+                      idx,
+                      setActiveTab
+                    )
+                  }
+                  className={`px-2.5 py-1 text-[12px] font-medium rounded-[4px] whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-1 ${
+                    selected
+                      ? 'bg-white text-[#0F52BA] border border-[#E5E7EB]'
+                      : 'text-[#4B5563] hover:text-[#111827] border border-transparent'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  {tab.id === 'samples' && (
+                    <span className="font-mono text-[10.5px] text-[#6B7280]">
+                      ({activeSession.sampleMeasurements.length})
+                    </span>
+                  )}
+                  {tab.id === 'quality' && openQualityCount > 0 && (
+                    <span className="font-mono text-[10px] px-1 rounded-[3px] bg-[#FEF3C7] text-[#92400E] border border-[#FDE68A]">
+                      {openQualityCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
         )}
       </div>
@@ -628,12 +613,12 @@ export function DilutionStandardsWorkspace({
       {!activeSession || !overview ? (
         <EmptyState
           title="No Analytical Sessions Recorded"
-          description="Create a blank ICP-OES, AAS, ICP-MS, or UV-Vis analytical session, or load a clearly labeled synthetic demonstration session to explore calibration regression, sample import, dilution logging, and quality review."
+          description="Create a blank ICP-OES, AAS, ICP-MS, or UV-Vis analytical session, or load a synthetic demonstration session."
           action={
             <div className="flex flex-wrap items-center justify-center gap-2">
               <Button variant="primary" onClick={() => setNewModalOpen(true)}>
                 <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
-                New Blank Analytical Session
+                New Analytical Session
               </Button>
               <Button
                 variant="secondary"
@@ -646,37 +631,6 @@ export function DilutionStandardsWorkspace({
         />
       ) : (
         <>
-          {/* Compact 6-View Analytical Navigation Bar */}
-          <div
-            role="tablist"
-            aria-label="Analytical chemistry workspace views"
-            className="flex flex-wrap items-center gap-1 border-b border-[#E5E7EB] pb-2"
-          >
-            {TABS.map((tab) => {
-              const selected = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`px-3 py-1.5 rounded-[5px] text-[12.5px] font-medium transition-colors cursor-pointer inline-flex items-center gap-1.5 border ${
-                    selected
-                      ? 'bg-white border-[#0F52BA] text-[#0F52BA]'
-                      : 'bg-transparent border-transparent text-[#4B5563] hover:text-[#111827] hover:bg-[#F3F4F6]'
-                  }`}
-                >
-                  <span>{tab.label}</span>
-                  {tab.id === 'quality' && openQualityCount > 0 && (
-                    <span className="font-mono text-[10.5px] px-1.5 py-0.2 rounded-[3px] bg-[#FEF3C7] text-[#92400E] border border-[#FDE68A]">
-                      {openQualityCount}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
 
           {/* Active Sub-View */}
           {activeTab === 'overview' && (
