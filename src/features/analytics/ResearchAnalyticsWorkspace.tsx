@@ -1058,51 +1058,81 @@ export function ResearchAnalyticsWorkspace() {
           </CardBody>
         )}
 
-        {/* Compact Provenance & Synthetic Guardrail Strip */}
-        {((!scope.includeSyntheticDemo &&
-          scopeSummary.counts.experimentCount === 0 &&
-          demoExperimentCount > 0) ||
-          (scopeSummary.containsMixedProvenance && nonDemoExperimentCount > 0) ||
-          scopeSummary.containsSynthetic) && (
-          <div className="px-3 py-1.5 bg-[#F8F9FA] flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
-            {!scope.includeSyntheticDemo &&
-            scopeSummary.counts.experimentCount === 0 &&
-            demoExperimentCount > 0 ? (
-              <div className="flex flex-wrap items-center justify-between w-full gap-2 text-[#92400E]">
-                <span className="inline-flex items-center gap-1.5">
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                  0 user experiments in scope ({demoExperimentCount} demo hidden by default).
-                </span>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() =>
-                    setScope((prev) => ({ ...prev, includeSyntheticDemo: true }))
-                  }
-                >
-                  Include Demo Data
-                </Button>
-              </div>
-            ) : scopeSummary.containsMixedProvenance &&
+        {/* Compact Provenance & Synthetic Guardrail Strip (only when records are present in scope) */}
+        {scopeSummary.counts.experimentCount > 0 &&
+          ((scopeSummary.containsMixedProvenance && nonDemoExperimentCount > 0) ||
+            scopeSummary.containsSynthetic) && (
+            <div className="px-3 py-1.5 bg-[#F8F9FA] flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+              {scopeSummary.containsMixedProvenance &&
               nonDemoExperimentCount > 0 ? (
-              <span className="inline-flex items-center gap-1.5 text-[#B45309] font-medium">
-                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                Mixed Provenance Active: Scope combines user records with synthetic demo fixtures.
-              </span>
+                <span className="inline-flex items-center gap-1.5 text-[#B45309] font-medium">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  Mixed Provenance Active: Scope combines user records with synthetic demo fixtures.
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 text-[#1E3A8A] font-medium">
+                  <Activity className="w-3.5 h-3.5 shrink-0" />
+                  Synthetic Demonstration Scope Active
+                </span>
+              )}
+            </div>
+          )}
+      </div>
+
+      {/* Single Concise Empty State when 0 Eligible Experiments Exist in Active Scope */}
+      {scopeSummary.counts.experimentCount === 0 && (
+        <div className="bg-white border border-[#E5E7EB] rounded-[6px] px-6 py-10 text-center space-y-3">
+          <p className="text-[13px] text-[#374151] max-w-md mx-auto">
+            {!scope.includeSyntheticDemo &&
+            demoExperimentCount > 0 &&
+            nonDemoExperimentCount === 0
+              ? `No user experiments in the selected scope. ${demoExperimentCount} synthetic demonstration record(s) are excluded by default.`
+              : experiments.length > 0
+                ? 'No experiments match the active scope filters.'
+                : 'No experiments recorded in this workspace yet.'}
+          </p>
+          <div>
+            {!scope.includeSyntheticDemo &&
+            demoExperimentCount > 0 &&
+            nonDemoExperimentCount === 0 ? (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() =>
+                  setScope((prev) => ({ ...prev, includeSyntheticDemo: true }))
+                }
+              >
+                Include Demo Data
+              </Button>
+            ) : experiments.length > 0 ? (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() =>
+                  setScope(
+                    createDefaultResearchScopeFilter(scope.includeSyntheticDemo)
+                  )
+                }
+              >
+                Reset Scope Filters
+              </Button>
             ) : (
-              <span className="inline-flex items-center gap-1.5 text-[#1E3A8A] font-medium">
-                <Activity className="w-3.5 h-3.5 shrink-0" />
-                Synthetic Demonstration Scope Active
-              </span>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => navigateToContext({ module: 'library' })}
+              >
+                Open Experiments
+              </Button>
             )}
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* =====================================================================
        * VIEW 1: RESEARCH OVERVIEW (§6)
        * ===================================================================== */}
-      {activeTab === 'overview' && (
+      {scopeSummary.counts.experimentCount > 0 && activeTab === 'overview' && (
         <div className="space-y-6">
           {/* Factual Portfolio Metric Grid (12 Factual Cards — No Quality Score or Lab Rating) */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
@@ -1678,7 +1708,7 @@ export function ResearchAnalyticsWorkspace() {
       {/* =====================================================================
        * VIEW 2: CROSS-EXPERIMENT COMPARISON & ADVANCED STATISTICS (§7 & §9)
        * ===================================================================== */}
-      {activeTab === 'comparison' && (
+      {scopeSummary.counts.experimentCount > 0 && activeTab === 'comparison' && (
         <div className="space-y-3">
           {/* Compact Inline Comparison Controls Bar */}
           <div className="bg-white border border-[#E5E7EB] rounded-[6px] px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2">
@@ -1778,6 +1808,17 @@ export function ResearchAnalyticsWorkspace() {
             </NoticeBanner>
           ) : null}
 
+          {/* Render distribution & statistics panels only when eligible series exist */}
+          {compatibilityReport.seriesSummaries.length === 0 ? (
+            <div className="bg-white border border-[#E5E7EB] rounded-[6px] px-5 py-6 text-center text-[12.5px] text-[#6B7280]">
+              No recorded observations for{' '}
+              <span className="font-medium text-[#111827]">
+                {compatibilityReport.quantityLabel}
+              </span>{' '}
+              in the active scope. Select another quantity or adjust scope filters.
+            </div>
+          ) : (
+            <>
           {/* Side-by-Side Box-Plot & Interval SVG Visualization */}
           <Card>
             <CardHeader
@@ -1785,16 +1826,9 @@ export function ResearchAnalyticsWorkspace() {
               subtitle="Displays 5-number box-plot summary (Min, Q1, Median Q2, Q3, Max, 1.5×IQR fences) and Mean ± Interval bars per series"
             />
             <CardBody>
-              {compatibilityReport.seriesSummaries.length === 0 ? (
-                <p className="text-xs text-[#6B7280] py-6 text-center">
-                  No matching records in the active Research Scope. Enable
-                  &ldquo;Include Synthetic Demonstration Data&rdquo; or adjust
-                  scope filters above.
-                </p>
-              ) : (
-                <div className="space-y-4">
-                  <div className="overflow-x-auto border border-[#E5E7EB] bg-white p-4">
-                    {(() => {
+              <div className="space-y-4">
+                <div className="overflow-x-auto border border-[#E5E7EB] bg-white p-4">
+                  {(() => {
                       const validSeries =
                         compatibilityReport.seriesSummaries.filter(
                           (s) => s.stats.count > 0
@@ -2017,7 +2051,7 @@ export function ResearchAnalyticsWorkspace() {
                     <span>
                       Legend: Blue Box = Interquartile Range (Q1 to Q3, R-7
                       linear interpolation) · Dark Vertical Line = Median (Q2) ·
-                      Amber Dot & Lower Bar = Mean ±{' '}
+                      Amber Dot &amp; Lower Bar = Mean ±{' '}
                       {comparisonErrorBarMode.toUpperCase()} · Open Red Circles
                       = Points outside 1.5×IQR fences (never auto-removed).
                     </span>
@@ -2026,7 +2060,6 @@ export function ResearchAnalyticsWorkspace() {
                     </span>
                   </div>
                 </div>
-              )}
             </CardBody>
           </Card>
 
@@ -2266,8 +2299,13 @@ export function ResearchAnalyticsWorkspace() {
               </table>
             </div>
           </Card>
+            </>
+          )}
 
-          {/* Paired-Observation Differences & Exploratory Correlation Panel (§9.1) */}
+          {/* Paired-Observation Differences & Exploratory Correlation Panel (§9.1) — only when survey pairs exist */}
+          {((pairedAndCorrelationSummary.phDiffs.data?.validPairCount ?? 0) > 0 ||
+            (pairedAndCorrelationSummary.concDiffs.data?.validPairCount ?? 0) > 0 ||
+            (pairedAndCorrelationSummary.correlation.data?.sampleSize ?? 0) > 0) && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <Card>
               <CardHeader
@@ -2460,21 +2498,18 @@ export function ResearchAnalyticsWorkspace() {
               </CardBody>
             </Card>
           </div>
+          )}
 
-          {/* Saved Comparison Configurations List (§7.4) */}
+          {/* Saved Comparison Configurations List (§7.4) — render only when presets exist */}
+          {(researchComparisonConfigs ?? []).length > 0 && (
           <Card>
             <CardHeader
               title="Saved Cross-Experiment Comparison Configurations"
               subtitle="Reload saved comparison presets or verify staleness against current source records"
             />
             <CardBody>
-              {(researchComparisonConfigs ?? []).length === 0 ? (
-                <p className="text-xs text-[#6B7280]">
-                  No comparison configurations saved yet.
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {(researchComparisonConfigs ?? []).map((cfg) => {
+              <div className="space-y-2">
+                {(researchComparisonConfigs ?? []).map((cfg) => {
                     const staleness = evaluateResearchAnalysisStaleness(
                       workspace,
                       cfg
@@ -2548,17 +2583,17 @@ export function ResearchAnalyticsWorkspace() {
                       </div>
                     );
                   })}
-                </div>
-              )}
+              </div>
             </CardBody>
           </Card>
+          )}
         </div>
       )}
 
       {/* =====================================================================
        * VIEW 3: MEASUREMENT UNCERTAINTY & PROPAGATION (§8)
        * ===================================================================== */}
-      {activeTab === 'uncertainty' && (
+      {scopeSummary.counts.experimentCount > 0 && activeTab === 'uncertainty' && (
         <div className="space-y-6">
           <NoticeBanner
             variant="info"
@@ -3401,7 +3436,7 @@ export function ResearchAnalyticsWorkspace() {
       {/* =====================================================================
        * VIEW 4: RESEARCH COMPARISON MATRIX (§10)
        * ===================================================================== */}
-      {activeTab === 'matrix' && (
+      {scopeSummary.counts.experimentCount > 0 && activeTab === 'matrix' && (
         <div className="space-y-6">
           {/* Matrix Controls Bar */}
           <Card>

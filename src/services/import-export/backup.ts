@@ -15,6 +15,7 @@ import {
   MEASUREMENT_QUALIFIER_LABELS,
   SurveyDatasetAnalysis,
   resolveEffectiveMeasurementQualifier,
+  resolveSurveyAnalyticalLinks,
 } from '../../domain/calculations/seaMath';
 import {
   ValidationResult,
@@ -864,31 +865,49 @@ export function exportMeasurementLinkageCsv(
     'Status',
   ];
 
-  const allInstrument = experiment.instrumentMeasurements ?? [];
-  const instById = new Map(allInstrument.map((i) => [i.id, i]));
+  const allInstrument = [
+    ...(experiment.instrumentMeasurements ?? []),
+    ...(experiment.analyticalSessions ?? []).flatMap(
+      (s) => s.sampleMeasurements ?? []
+    ),
+  ];
+  const uniqueInstById = new Map<string, InstrumentMeasurement>();
+  for (const inst of allInstrument) {
+    uniqueInstById.set(inst.id, inst);
+  }
+  const uniqueInstrumentList = Array.from(uniqueInstById.values());
   const rows: Array<Array<string | number | null | undefined>> = [];
 
   for (const ds of experiment.surveyDatasets ?? []) {
+    const linkMap = resolveSurveyAnalyticalLinks(
+      ds.measurements ?? [],
+      uniqueInstrumentList,
+      ds.analysisConfig?.discrepancyTolerancePpm ?? 0.05
+    );
     for (const sm of ds.measurements ?? []) {
+      const resolved = linkMap[sm.id];
       const pairs: Array<{
         stage: 'Initial' | 'Final';
         surveyConc: number | null;
         linkedId: string | null;
+        linkStatusLabel: string;
       }> = [
         {
           stage: 'Initial',
           surveyConc: sm.initialConcPpm,
           linkedId: sm.linkedInitialMeasurementId,
+          linkStatusLabel: resolved?.initial.statusLabel ?? 'Not linked',
         },
         {
           stage: 'Final',
           surveyConc: sm.finalConcPpm,
           linkedId: sm.linkedFinalMeasurementId,
+          linkStatusLabel: resolved?.final.statusLabel ?? 'Not linked',
         },
       ];
       for (const p of pairs) {
         if (!p.linkedId) continue;
-        const inst = instById.get(p.linkedId);
+        const inst = uniqueInstById.get(p.linkedId);
         rows.push([
           experiment.experimentId,
           ds.datasetId,
@@ -902,7 +921,7 @@ export function exportMeasurementLinkageCsv(
           inst?.concUnit ?? '',
           inst?.dilutionFactor ?? null,
           inst?.reportedValueBasis ?? 'unspecified',
-          inst ? 'Linked' : 'Source Unavailable',
+          p.linkStatusLabel,
         ]);
       }
     }

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpDown,
@@ -34,6 +34,8 @@ import {
 } from '../../domain/models/projections';
 import {
   MEASUREMENT_QUALIFIER_LABELS,
+  SurveyAnalyticalLinkStatus,
+  isCalibrationCompatibleWithSample,
   resolveEffectiveMeasurementQualifier,
   resolveSurveyAnalyticalLinks,
   suggestSurveyAnalyticalMatches,
@@ -107,6 +109,91 @@ export interface SampleMeasurementsTabProps {
   }) => void;
 }
 
+type AnalyticalColumnKey =
+  | 'analyte'
+  | 'stage'
+  | 'replicate'
+  | 'conc'
+  | 'qualifier'
+  | 'signal'
+  | 'dilution'
+  | 'valueBasis'
+  | 'calibration'
+  | 'flag'
+  | 'quality'
+  | 'notes'
+  | 'provenance';
+
+const ANALYTICAL_COLS_STORAGE_KEY = 'sea-workbench-ui-cols-analytical-v1';
+
+const COMPACT_ANALYTICAL_COLS: Record<AnalyticalColumnKey, boolean> = {
+  analyte: true,
+  stage: true,
+  replicate: true,
+  conc: true,
+  qualifier: true,
+  signal: false,
+  dilution: true,
+  valueBasis: false,
+  calibration: false,
+  flag: false,
+  quality: true,
+  notes: false,
+  provenance: false,
+};
+
+const FULL_ANALYTICAL_COLS: Record<AnalyticalColumnKey, boolean> = {
+  analyte: true,
+  stage: true,
+  replicate: true,
+  conc: true,
+  qualifier: true,
+  signal: true,
+  dilution: true,
+  valueBasis: true,
+  calibration: true,
+  flag: true,
+  quality: true,
+  notes: true,
+  provenance: true,
+};
+
+const ANALYTICAL_COLUMN_LABELS: Record<AnalyticalColumnKey, string> = {
+  analyte: 'Analyte',
+  stage: 'Stage',
+  replicate: 'Replicate',
+  conc: 'Reported Conc.',
+  qualifier: 'Value Qualifier / Limit',
+  signal: 'Raw Signal',
+  dilution: 'Dilution (×)',
+  valueBasis: 'Value Basis',
+  calibration: 'Calibration',
+  flag: 'Instrument Flag',
+  quality: 'Quality',
+  notes: 'Exclusion Reason / Notes',
+  provenance: 'Provenance',
+};
+
+function loadAnalyticalVisibleCols(): Record<AnalyticalColumnKey, boolean> {
+  if (typeof window === 'undefined') return { ...COMPACT_ANALYTICAL_COLS };
+  try {
+    const raw = window.localStorage.getItem(ANALYTICAL_COLS_STORAGE_KEY);
+    if (!raw) return { ...COMPACT_ANALYTICAL_COLS };
+    const parsed = JSON.parse(raw) as Partial<
+      Record<AnalyticalColumnKey, unknown>
+    >;
+    const merged = { ...COMPACT_ANALYTICAL_COLS };
+    (Object.keys(COMPACT_ANALYTICAL_COLS) as AnalyticalColumnKey[]).forEach(
+      (k) => {
+        if (typeof parsed[k] === 'boolean') merged[k] = parsed[k] as boolean;
+      }
+    );
+    return merged;
+  } catch {
+    return { ...COMPACT_ANALYTICAL_COLS };
+  }
+}
+
 export function SampleMeasurementsTab({
   experiment,
   session,
@@ -137,20 +224,55 @@ export function SampleMeasurementsTab({
   const [importOpen, setImportOpen] = useState(false);
   const [showColumnMenu, setShowColumnMenu] = useState(false);
   const [showLinkagePanel, setShowLinkagePanel] = useState(false);
-  const [visibleCols, setVisibleCols] = useState({
-    analyte: true,
-    stage: true,
-    replicate: true,
-    conc: true,
-    qualifier: true,
-    signal: true,
-    dilution: true,
-    valueBasis: true,
-    calibration: true,
-    flag: true,
-    quality: true,
-    provenance: false,
-  });
+  const [visibleCols, setVisibleCols] = useState<
+    Record<AnalyticalColumnKey, boolean>
+  >(() => loadAnalyticalVisibleCols());
+  const [bulkCalNotice, setBulkCalNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        ANALYTICAL_COLS_STORAGE_KEY,
+        JSON.stringify(visibleCols)
+      );
+    } catch {
+      // Ignore storage quota errors for UI-only column preferences
+    }
+  }, [visibleCols]);
+
+  const isCompactPreset = (
+    Object.keys(COMPACT_ANALYTICAL_COLS) as AnalyticalColumnKey[]
+  ).every((k) => visibleCols[k] === COMPACT_ANALYTICAL_COLS[k]);
+  const isFullPreset = (
+    Object.keys(FULL_ANALYTICAL_COLS) as AnalyticalColumnKey[]
+  ).every((k) => visibleCols[k] === FULL_ANALYTICAL_COLS[k]);
+
+  const concHeaderUnit = useMemo(() => {
+    const distinct = Array.from(
+      new Set(
+        (session.sampleMeasurements ?? [])
+          .map((m) => (m.concUnit ?? '').trim())
+          .filter((u) => u.length > 0)
+      )
+    );
+    if (distinct.length === 1) return distinct[0];
+    if (distinct.length === 0) return 'ppm';
+    return 'unit';
+  }, [session.sampleMeasurements]);
+
+  const signalHeaderUnit = useMemo(() => {
+    const distinct = Array.from(
+      new Set(
+        (session.calibrationDatasets ?? [])
+          .flatMap((c) => c.standards ?? [])
+          .map((s) => (s.responseUnit ?? '').trim())
+          .filter((u) => u.length > 0)
+      )
+    );
+    if (distinct.length === 1) return distinct[0];
+    if (distinct.length === 0) return 'cps';
+    return 'signal';
+  }, [session.calibrationDatasets]);
 
   // Bulk edit controls
   const [bulkStage, setBulkStage] = useState<SampleStage | ''>('');
@@ -199,6 +321,9 @@ export function SampleMeasurementsTab({
       discrepancyDeltaPpm: number | null;
       sourceUnavailable: boolean;
       conversionError: string | null;
+      status: SurveyAnalyticalLinkStatus;
+      statusLabel: string;
+      statusReason: string | null;
     }> = [];
 
     for (const ds of experiment.surveyDatasets ?? []) {
@@ -226,6 +351,9 @@ export function SampleMeasurementsTab({
             discrepancyDeltaPpm: pair.discrepancyDeltaPpm,
             sourceUnavailable: pair.sourceUnavailable,
             conversionError: pair.conversionError,
+            status: pair.status,
+            statusLabel: pair.statusLabel,
+            statusReason: pair.statusReason,
           });
         }
       }
@@ -307,12 +435,55 @@ export function SampleMeasurementsTab({
   const applyBulkUpdate = () => {
     const ids = Array.from(selectedIds);
     if (ids.length === 0) return;
-    const patch: Partial<InstrumentMeasurement> = {};
-    if (bulkStage) patch.stage = bulkStage;
-    if (bulkQuality) patch.qualityStatus = bulkQuality;
-    if (bulkCalId) patch.calibrationDatasetId = bulkCalId === '__none__' ? null : bulkCalId;
-    if (Object.keys(patch).length > 0) {
-      onBulkUpdateSamples(ids, patch);
+    setBulkCalNotice(null);
+
+    const commonPatch: Partial<InstrumentMeasurement> = {};
+    if (bulkStage) commonPatch.stage = bulkStage;
+    if (bulkQuality) commonPatch.qualityStatus = bulkQuality;
+
+    if (bulkCalId && bulkCalId !== '__none__') {
+      const targetCal = session.calibrationDatasets.find(
+        (c) => c.id === bulkCalId
+      );
+      if (targetCal) {
+        const compatibleIds: string[] = [];
+        const skippedIds: string[] = [];
+        for (const id of ids) {
+          const sample = (session.sampleMeasurements ?? []).find(
+            (m) => m.id === id
+          );
+          if (!sample) continue;
+          const check = isCalibrationCompatibleWithSample(
+            targetCal,
+            sample,
+            session.analytes
+          );
+          if (check.compatible) compatibleIds.push(id);
+          else skippedIds.push(sample.sampleId);
+        }
+        if (compatibleIds.length > 0) {
+          onBulkUpdateSamples(compatibleIds, {
+            ...commonPatch,
+            calibrationDatasetId: bulkCalId,
+          });
+        }
+        if (skippedIds.length > 0) {
+          if (Object.keys(commonPatch).length > 0) {
+            const incompatibleRowIds = ids.filter(
+              (id) => !compatibleIds.includes(id)
+            );
+            onBulkUpdateSamples(incompatibleRowIds, commonPatch);
+          }
+          setBulkCalNotice(
+            `Skipped ${targetCal.calibrationId} for ${skippedIds.length} sample(s) with a different analyte (${skippedIds.slice(0, 3).join(', ')}${skippedIds.length > 3 ? '…' : ''}).`
+          );
+        }
+      }
+    } else {
+      if (bulkCalId === '__none__') commonPatch.calibrationDatasetId = null;
+      if (Object.keys(commonPatch).length > 0) {
+        onBulkUpdateSamples(ids, commonPatch);
+      }
     }
     setBulkStage('');
     setBulkQuality('');
@@ -385,7 +556,7 @@ export function SampleMeasurementsTab({
             </select>
 
             <select
-              aria-label="Filter by analyte"
+              aria-label="Filter sample table by analyte"
               value={analyteFilter}
               onChange={(e) => {
                 setAnalyteFilter(e.target.value);
@@ -393,10 +564,10 @@ export function SampleMeasurementsTab({
               }}
               className="h-7 px-2 text-[12px] bg-white border border-[#E5E7EB] rounded-[5px]"
             >
-              <option value="all">All Analytes</option>
+              <option value="all">Samples: All Analytes</option>
               {distinctAnalytes.map((a) => (
                 <option key={a} value={a}>
-                  {a}
+                  Samples: {a}
                 </option>
               ))}
             </select>
@@ -417,6 +588,35 @@ export function SampleMeasurementsTab({
               <option value="pending">Pending</option>
             </select>
 
+            <div
+              className="inline-flex items-center bg-[#F3F4F6] border border-[#E5E7EB] rounded-[5px] p-0.5"
+              role="group"
+              aria-label="Sample table column preset"
+            >
+              <button
+                type="button"
+                onClick={() => setVisibleCols({ ...COMPACT_ANALYTICAL_COLS })}
+                className={`h-6 px-2 text-[11px] font-medium rounded-[4px] cursor-pointer ${
+                  isCompactPreset
+                    ? 'bg-white text-[#111827] shadow-[0_1px_1px_rgba(0,0,0,0.06)]'
+                    : 'text-[#4B5563] hover:text-[#111827]'
+                }`}
+              >
+                Compact
+              </button>
+              <button
+                type="button"
+                onClick={() => setVisibleCols({ ...FULL_ANALYTICAL_COLS })}
+                className={`h-6 px-2 text-[11px] font-medium rounded-[4px] cursor-pointer ${
+                  isFullPreset
+                    ? 'bg-white text-[#111827] shadow-[0_1px_1px_rgba(0,0,0,0.06)]'
+                    : 'text-[#4B5563] hover:text-[#111827]'
+                }`}
+              >
+                Full
+              </button>
+            </div>
+
             <div className="relative">
               <Button
                 size="sm"
@@ -427,28 +627,46 @@ export function SampleMeasurementsTab({
                 <span className="hidden sm:inline">Columns</span>
               </Button>
               {showColumnMenu && (
-                <div className="absolute left-0 top-8 z-30 w-48 p-2.5 bg-white border border-[#D1D5DB] rounded-[6px] shadow-sm space-y-1 text-[12px]">
-                  {(Object.keys(visibleCols) as Array<keyof typeof visibleCols>).map(
-                    (col) => (
-                      <label
-                        key={col}
-                        className="flex items-center gap-2 cursor-pointer capitalize"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={visibleCols[col]}
-                          onChange={(e) =>
-                            setVisibleCols((prev) => ({
-                              ...prev,
-                              [col]: e.target.checked,
-                            }))
-                          }
-                          className="accent-[#0F52BA]"
-                        />
-                        {col}
-                      </label>
-                    )
-                  )}
+                <div className="absolute left-0 top-8 z-30 w-56 p-2.5 bg-white border border-[#D1D5DB] rounded-[6px] shadow-sm space-y-1 text-[12px]">
+                  <div className="flex items-center justify-between pb-1.5 border-b border-[#E5E7EB]">
+                    <span className="text-[10.5px] uppercase tracking-[0.05em] text-[#6B7280] font-semibold">
+                      Visible Columns
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowColumnMenu(false)}
+                      className="text-[11px] text-[#0F52BA] hover:underline cursor-pointer"
+                    >
+                      Done
+                    </button>
+                  </div>
+                  {(
+                    Object.keys(ANALYTICAL_COLUMN_LABELS) as AnalyticalColumnKey[]
+                  ).map((col) => (
+                    <label
+                      key={col}
+                      className="flex items-center gap-2 cursor-pointer py-0.5 text-[#374151]"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={visibleCols[col]}
+                        onChange={(e) =>
+                          setVisibleCols((prev) => ({
+                            ...prev,
+                            [col]: e.target.checked,
+                          }))
+                        }
+                        className="accent-[#0F52BA]"
+                      />
+                      <span>
+                        {col === 'conc'
+                          ? `Reported Conc. (${concHeaderUnit})`
+                          : col === 'signal'
+                            ? `Raw Signal (${signalHeaderUnit})`
+                            : ANALYTICAL_COLUMN_LABELS[col]}
+                      </span>
+                    </label>
+                  ))}
                 </div>
               )}
             </div>
@@ -535,11 +753,17 @@ export function SampleMeasurementsTab({
               >
                 <option value="">Assign Calibration...</option>
                 <option value="__none__">— Clear Calibration —</option>
-                {session.calibrationDatasets.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.calibrationId}
-                  </option>
-                ))}
+                {session.calibrationDatasets.map((c) => {
+                  const calAnalyte = session.analytes.find(
+                    (a) => a.id === c.analyteId
+                  );
+                  return (
+                    <option key={c.id} value={c.id}>
+                      {c.calibrationId}
+                      {calAnalyte ? ` (${calAnalyte.symbol})` : ''}
+                    </option>
+                  );
+                })}
               </select>
               <Button size="sm" variant="primary" onClick={applyBulkUpdate}>
                 Apply
@@ -564,6 +788,19 @@ export function SampleMeasurementsTab({
                 Delete
               </Button>
             </div>
+          </div>
+        )}
+
+        {bulkCalNotice && (
+          <div className="px-3 py-1.5 bg-[#FFFBEB] border-b border-[#FDE68A] flex items-center justify-between gap-2 text-[11.5px] text-[#92400E]">
+            <span>{bulkCalNotice}</span>
+            <button
+              type="button"
+              onClick={() => setBulkCalNotice(null)}
+              className="text-[11px] font-medium underline cursor-pointer"
+            >
+              Dismiss
+            </button>
           </div>
         )}
 
@@ -607,13 +844,14 @@ export function SampleMeasurementsTab({
                   <th scope="col" className="px-2 py-2 min-w-[60px]">Rep</th>
                 )}
                 {visibleCols.conc && (
-                  <th scope="col" className="px-2 py-2 text-right min-w-[115px]">
+                  <th scope="col" className="px-2 py-2 text-right min-w-[125px]">
                     <button
                       type="button"
                       onClick={() => toggleSort('reportedConc')}
-                      className="inline-flex items-center gap-1 hover:text-[#111827] cursor-pointer"
+                      className="inline-flex items-center gap-1 hover:text-[#111827] cursor-pointer whitespace-nowrap"
                     >
-                      Reported Conc <ArrowUpDown className="w-3 h-3" />
+                      Reported Conc. ({concHeaderUnit}){' '}
+                      <ArrowUpDown className="w-3 h-3" />
                     </button>
                   </th>
                 )}
@@ -621,7 +859,9 @@ export function SampleMeasurementsTab({
                   <th scope="col" className="px-2 py-2 min-w-[155px]">Value Qualifier / Limit</th>
                 )}
                 {visibleCols.signal && (
-                  <th scope="col" className="px-2 py-2 text-right min-w-[95px]">Raw Signal</th>
+                  <th scope="col" className="px-2 py-2 text-right min-w-[110px] whitespace-nowrap">
+                    Raw Signal ({signalHeaderUnit})
+                  </th>
                 )}
                 {visibleCols.dilution && (
                   <th scope="col" className="px-2 py-2 text-right min-w-[76px]">Dil. (×)</th>
@@ -630,17 +870,19 @@ export function SampleMeasurementsTab({
                   <th scope="col" className="px-2 py-2 min-w-[165px]">Value Basis</th>
                 )}
                 {visibleCols.calibration && (
-                  <th scope="col" className="px-2 py-2 min-w-[130px]">Calibration</th>
+                  <th scope="col" className="px-2 py-2 min-w-[140px]">Calibration</th>
                 )}
                 {visibleCols.flag && (
                   <th scope="col" className="px-2 py-2 min-w-[130px]">Instrument Flag</th>
                 )}
                 {visibleCols.quality && (
-                  <th scope="col" className="px-2 py-2 min-w-[115px]">Quality</th>
+                  <th scope="col" className="px-2 py-2 min-w-[112px]">Quality</th>
                 )}
-                <th scope="col" className="px-2 py-2 min-w-[170px]">
-                  Exclusion Reason / Notes
-                </th>
+                {visibleCols.notes && (
+                  <th scope="col" className="px-2 py-2 min-w-[170px]">
+                    Exclusion Reason / Notes
+                  </th>
+                )}
                 {visibleCols.provenance && (
                   <th scope="col" className="px-2 py-2">Provenance</th>
                 )}
@@ -658,6 +900,21 @@ export function SampleMeasurementsTab({
                 paginated.map((row) => {
                   const isExcluded = row.qualityStatus === 'excluded_by_user';
                   const isSelected = selectedIds.has(row.id);
+                  const assignedCal = row.calibrationDatasetId
+                    ? session.calibrationDatasets.find(
+                        (c) => c.id === row.calibrationDatasetId
+                      ) ?? null
+                    : null;
+                  const assignedCalCompat = assignedCal
+                    ? isCalibrationCompatibleWithSample(
+                        assignedCal,
+                        row,
+                        session.analytes
+                      )
+                    : null;
+                  const hasCalMismatch = Boolean(
+                    assignedCalCompat && !assignedCalCompat.compatible
+                  );
                   return (
                     <tr
                       key={row.id}
@@ -694,6 +951,53 @@ export function SampleMeasurementsTab({
                           }
                           className={`${compactCellInputClass} font-mono font-medium`}
                         />
+                        {((!visibleCols.flag && row.instrumentFlag?.trim()) ||
+                          (!visibleCols.valueBasis &&
+                            row.reportedValueBasis ===
+                              'already_dilution_corrected') ||
+                          (!visibleCols.calibration && hasCalMismatch) ||
+                          (!visibleCols.notes &&
+                            isExcluded &&
+                            row.exclusionReason?.trim())) && (
+                          <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                            {!visibleCols.flag && row.instrumentFlag?.trim() && (
+                              <span
+                                title={`Instrument flag: ${row.instrumentFlag}`}
+                                className="text-[10px] font-mono px-1 rounded-[3px] bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E]"
+                              >
+                                {row.instrumentFlag}
+                              </span>
+                            )}
+                            {!visibleCols.valueBasis &&
+                              row.reportedValueBasis ===
+                                'already_dilution_corrected' && (
+                                <span
+                                  title="Value basis: already dilution corrected"
+                                  className="text-[10px] font-mono px-1 rounded-[3px] bg-[#EFF6FF] border border-[#BFDBFE] text-[#1E40AF]"
+                                >
+                                  Pre-corr.
+                                </span>
+                              )}
+                            {!visibleCols.calibration && hasCalMismatch && (
+                              <span
+                                title={assignedCalCompat?.reason ?? 'Calibration analyte mismatch'}
+                                className="text-[10px] font-mono px-1 rounded-[3px] bg-[#FEF2F2] border border-[#FECACA] text-[#991B1B]"
+                              >
+                                Cal. mismatch
+                              </span>
+                            )}
+                            {!visibleCols.notes &&
+                              isExcluded &&
+                              row.exclusionReason?.trim() && (
+                                <span
+                                  title={row.exclusionReason}
+                                  className="text-[10px] px-1 rounded-[3px] bg-[#F3F4F6] border border-[#E5E7EB] text-[#4B5563]"
+                                >
+                                  Excluded note
+                                </span>
+                              )}
+                          </div>
+                        )}
                       </td>
                       {visibleCols.analyte && (
                         <td className="px-2 py-1.5">
@@ -917,20 +1221,52 @@ export function SampleMeasurementsTab({
                         <td className="px-2 py-1.5">
                           <select
                             aria-label={`Calibration dataset for ${row.sampleId}`}
+                            title={
+                              hasCalMismatch
+                                ? assignedCalCompat?.reason ??
+                                  'Calibration analyte mismatch'
+                                : undefined
+                            }
                             value={row.calibrationDatasetId ?? ''}
                             onChange={(e) =>
                               onUpdateSample(row.id, {
                                 calibrationDatasetId: e.target.value || null,
                               })
                             }
-                            className="h-7 px-1.5 text-[11px] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[4px] w-full min-w-[115px]"
+                            className={`h-7 px-1.5 text-[11px] rounded-[4px] w-full min-w-[130px] border ${
+                              hasCalMismatch
+                                ? 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
+                                : 'bg-[#F3F4F6] border-[#E5E7EB]'
+                            }`}
                           >
                             <option value="">— None —</option>
-                            {session.calibrationDatasets.map((c) => (
-                              <option key={c.id} value={c.id}>
-                                {c.calibrationId}
-                              </option>
-                            ))}
+                            {session.calibrationDatasets
+                              .filter((c) => {
+                                if (c.id === row.calibrationDatasetId) {
+                                  return true;
+                                }
+                                return isCalibrationCompatibleWithSample(
+                                  c,
+                                  row,
+                                  session.analytes
+                                ).compatible;
+                              })
+                              .map((c) => {
+                                const compat = isCalibrationCompatibleWithSample(
+                                  c,
+                                  row,
+                                  session.analytes
+                                );
+                                return (
+                                  <option key={c.id} value={c.id}>
+                                    {compat.compatible ? '' : '[Mismatch] '}
+                                    {c.calibrationId}
+                                    {compat.calibrationAnalyteLabel
+                                      ? ` (${compat.calibrationAnalyteLabel})`
+                                      : ''}
+                                  </option>
+                                );
+                              })}
                           </select>
                         </td>
                       )}
@@ -970,33 +1306,35 @@ export function SampleMeasurementsTab({
                           </select>
                         </td>
                       )}
-                      <td className="px-2 py-1.5">
-                        <input
-                          type="text"
-                          aria-label={
-                            isExcluded
-                              ? `Exclusion reason for ${row.sampleId}`
-                              : `Notes for ${row.sampleId}`
-                          }
-                          value={
-                            isExcluded ? row.exclusionReason ?? '' : row.notes
-                          }
-                          placeholder={
-                            isExcluded
-                              ? 'Document exclusion reason...'
-                              : 'Sample notes...'
-                          }
-                          onChange={(e) =>
-                            onUpdateSample(
-                              row.id,
+                      {visibleCols.notes && (
+                        <td className="px-2 py-1.5">
+                          <input
+                            type="text"
+                            aria-label={
                               isExcluded
-                                ? { exclusionReason: e.target.value }
-                                : { notes: e.target.value }
-                            )
-                          }
-                          className={compactCellInputClass}
-                        />
-                      </td>
+                                ? `Exclusion reason for ${row.sampleId}`
+                                : `Notes for ${row.sampleId}`
+                            }
+                            value={
+                              isExcluded ? row.exclusionReason ?? '' : row.notes
+                            }
+                            placeholder={
+                              isExcluded
+                                ? 'Document exclusion reason...'
+                                : 'Sample notes...'
+                            }
+                            onChange={(e) =>
+                              onUpdateSample(
+                                row.id,
+                                isExcluded
+                                  ? { exclusionReason: e.target.value }
+                                  : { notes: e.target.value }
+                              )
+                            }
+                            className={compactCellInputClass}
+                          />
+                        </td>
+                      )}
                       {visibleCols.provenance && (
                         <td className="px-2 py-1.5">
                           <ProvenanceIndicator provenance={row.provenance} />
@@ -1288,23 +1626,58 @@ export function SampleMeasurementsTab({
                           : '—'}
                       </td>
                       <td className="px-3 py-1.5">
-                        {lr.sourceUnavailable ? (
-                          <span className="text-[#991B1B] font-medium">
-                            Broken source link
+                        {lr.status === 'aligned' ? (
+                          <span className="text-[#065F46] font-medium">
+                            {lr.statusLabel}
                           </span>
-                        ) : lr.conversionError ? (
-                          <span className="text-[#991B1B]">{lr.conversionError}</span>
-                        ) : lr.hasDiscrepancy ? (
-                          <span className="inline-flex items-center gap-1 text-[#92400E] font-medium">
-                            <AlertTriangle className="w-3.5 h-3.5" />
-                            Δ = {lr.discrepancyDeltaPpm?.toFixed(2)} ppm
+                        ) : lr.status === 'discrepancy' ? (
+                          <span
+                            title={lr.statusReason ?? undefined}
+                            className="inline-flex items-center gap-1 text-[#92400E] font-medium"
+                          >
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                            <span>
+                              {lr.statusLabel} (Δ ={' '}
+                              {lr.discrepancyDeltaPpm !== null
+                                ? `${lr.discrepancyDeltaPpm >= 0 ? '+' : ''}${lr.discrepancyDeltaPpm.toFixed(2)}`
+                                : '—'}{' '}
+                              ppm)
+                            </span>
+                          </span>
+                        ) : lr.status === 'incompatible_measurements' ? (
+                          <span
+                            title={lr.statusReason ?? lr.conversionError ?? undefined}
+                            className="text-[#991B1B] font-medium"
+                          >
+                            {lr.statusLabel}
+                          </span>
+                        ) : lr.status === 'review_required' ? (
+                          <span
+                            title={lr.statusReason ?? undefined}
+                            className="text-[#991B1B] font-medium"
+                          >
+                            {lr.statusLabel}
+                            {lr.sourceUnavailable ? ' (Source unavailable)' : ''}
+                          </span>
+                        ) : lr.status === 'incomplete_measurement' ? (
+                          <span
+                            title={lr.statusReason ?? undefined}
+                            className="text-[#92400E]"
+                          >
+                            {lr.statusLabel}
                           </span>
                         ) : (
-                          <span className="text-[#065F46]">Aligned</span>
+                          <span
+                            title={lr.statusReason ?? undefined}
+                            className="text-[#6B7280]"
+                          >
+                            {lr.statusLabel}
+                          </span>
                         )}
                       </td>
                       <td className="px-3 py-1.5 text-right space-x-1.5">
-                        {lr.hasDiscrepancy &&
+                        {(lr.hasDiscrepancy ||
+                          lr.status === 'incomplete_measurement') &&
                           lr.linkedEffectiveConcPpm !== null && (
                             <Button
                               size="sm"

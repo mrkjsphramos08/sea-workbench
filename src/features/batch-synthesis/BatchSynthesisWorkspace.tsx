@@ -116,6 +116,9 @@ export function BatchSynthesisWorkspace({
   const [templateDescDraft, setTemplateDescDraft] = useState('');
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
   const [showPlanDetails, setShowPlanDetails] = useState(false);
+  const [showMetadata, setShowMetadata] = useState(false);
+  const [showSnapshotDetails, setShowSnapshotDetails] = useState(false);
+  const [showSummaryTable, setShowSummaryTable] = useState(false);
 
   const calcBoundary = useMemo(
     () => evaluateBatchSynthesisBoundary(experiment.batch),
@@ -158,7 +161,6 @@ export function BatchSynthesisWorkspace({
     <div className="space-y-3.5">
       <WorkspaceHeader
         title="Batch & Materials"
-        description="Configure experiment metadata, lock material snapshots, and record planned versus actual batch parameters."
         metadata={
           <>
             <strong className="font-mono text-[#0F52BA]">
@@ -175,299 +177,42 @@ export function BatchSynthesisWorkspace({
         }
       />
 
-      {/* Responsive 45% / 55% two-column layout */}
+      {/* Primary Data-First Layout: Planned vs. Actual Editor First, Materials & Collapsible Secondary Records Beside */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        {/* LEFT COLUMN (5 cols): Metadata & Material Snapshots */}
-        <div className="lg:col-span-5 space-y-3.5">
-          {/* 1. Experiment Information */}
+        {/* PRIMARY COLUMN (7 cols): Planned vs. Actual Batch Parameters */}
+        <div className="lg:col-span-7 space-y-3">
           <Panel>
-            <PanelHeader title="Experiment Metadata" />
-            <div className="p-3 space-y-2.5">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <FieldLabel htmlFor="batch-researcher">Researcher</FieldLabel>
-                  <input
-                    id="batch-researcher"
-                    type="text"
-                    value={experiment.researcher}
-                    onChange={(e) =>
-                      onUpdateMeta({ researcher: e.target.value })
-                    }
-                    className={inputBaseClass}
-                  />
-                </div>
-                <div>
-                  <FieldLabel htmlFor="batch-date">Experiment Date</FieldLabel>
-                  <input
-                    id="batch-date"
-                    type="date"
-                    value={experiment.experimentDate}
-                    onChange={(e) =>
-                      onUpdateMeta({ experimentDate: e.target.value })
-                    }
-                    className={`${inputBaseClass} font-mono`}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
-                <div className="min-w-0">
-                  <FieldLabel htmlFor="batch-project">Research Project</FieldLabel>
-                  <select
-                    id="batch-project"
-                    value={experiment.projectId ?? ''}
-                    onChange={(e) =>
-                      onUpdateMeta({ projectId: e.target.value || null })
-                    }
-                    className={inputBaseClass}
+            <PanelHeader
+              title="Planned vs. Actual Parameters"
+              actions={
+                <div className="flex items-center gap-2">
+                  <label
+                    htmlFor="batch-provenance"
+                    className="text-[11px] text-[#6B7280] hidden sm:inline"
                   >
-                    <option value="">Unassigned</option>
-                    {projects.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.code} — {p.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="min-w-0">
-                  <FieldLabel htmlFor="batch-review-status">
-                    Scientific Review Status
-                  </FieldLabel>
+                    Provenance:
+                  </label>
                   <select
-                    id="batch-review-status"
-                    value={experiment.scientificReviewStatus}
+                    id="batch-provenance"
+                    aria-label="Batch Record Provenance"
+                    value={experiment.batch.dataProvenance}
                     onChange={(e) =>
-                      onUpdateMeta({
-                        scientificReviewStatus: e.target
-                          .value as ScientificReviewStatus,
+                      onUpdateBatch({
+                        dataProvenance: e.target.value as DataProvenance,
                       })
                     }
-                    className={inputBaseClass}
+                    className="h-7 px-2 text-[11.5px] bg-[#F8F9FA] border border-[#E5E7EB] rounded-[5px] text-[#111827]"
                   >
-                    {REVIEW_STATUSES.map((st) => (
-                      <option key={st} value={st}>
-                        {st}
+                    {PROVENANCE_OPTIONS.map((p) => (
+                      <option key={p} value={p}>
+                        {PROVENANCE_LABELS[p]}
                       </option>
                     ))}
                   </select>
                 </div>
-              </div>
-
-              <div>
-                <FieldLabel htmlFor="batch-objective">Research Objective</FieldLabel>
-                <textarea
-                  id="batch-objective"
-                  rows={2}
-                  value={experiment.objective}
-                  onChange={(e) => onUpdateMeta({ objective: e.target.value })}
-                  className="w-full p-2.5 text-[13px] text-[#111827] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[6px] focus:bg-white focus:border-[#0F52BA]"
-                />
-              </div>
-            </div>
-          </Panel>
-
-          {/* 2. Support & Precursor Selection with Immutable Snapshots */}
-          <Panel>
-            <PanelHeader title="Support & Precursor Snapshots" />
-            <div className="p-3 space-y-3">
-              {/* Support */}
-              <div className="space-y-2">
-                <FieldLabel htmlFor="batch-support-select">
-                  Support Material
-                </FieldLabel>
-                <select
-                  id="batch-support-select"
-                  value={experiment.batch.supportId ?? ''}
-                  onChange={(e) => onAssignSupport(e.target.value || null)}
-                  className={inputBaseClass}
-                >
-                  <option value="">— Select Support from Database —</option>
-                  {!liveSupport && supportSnap && experiment.batch.supportId && (
-                    <option value={experiment.batch.supportId}>
-                      {supportSnap.name} ({supportSnap.composition}) [Archived Snapshot]
-                    </option>
-                  )}
-                  {supports.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} ({s.composition})
-                    </option>
-                  ))}
-                </select>
-
-                {supportSnap ? (
-                  <div className="p-3 bg-[#F8F9FA] border border-[#E5E7EB] rounded-[6px] text-[12px] space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-medium text-[#111827]">
-                        Snapshot: {supportSnap.name}
-                      </span>
-                      <VerificationIndicator status={supportSnap.verificationStatus} />
-                    </div>
-                    <div className="grid grid-cols-2 gap-x-4 gap-y-1 font-mono tabular-nums text-[11.5px] text-[#4B5563]">
-                      <div>
-                        BET:{' '}
-                        {formatScientificNumber(supportSnap.betSurfaceArea.value, 1)}{' '}
-                        {supportSnap.betSurfaceArea.unit}
-                      </div>
-                      <div>
-                        PZC:{' '}
-                        {formatScientificNumber(supportSnap.pzc.value, 2)}{' '}
-                        {supportSnap.pzc.unit}
-                      </div>
-                      <div>Composition: {supportSnap.composition}</div>
-                      <div>
-                        Captured:{' '}
-                        {experiment.batch.supportSnapshot?.capturedAt.slice(0, 10)}
-                      </div>
-                    </div>
-                    {supportSnap.references.length > 0 && (
-                      <div className="pt-1.5 border-t border-[#E5E7EB] text-[11px] text-[#4B5563]">
-                        <span className="text-[#6B7280]">References ({supportSnap.references.length}):</span>{' '}
-                        {supportSnap.references
-                          .map((r) => r.title || r.citation)
-                          .join('; ')}
-                      </div>
-                    )}
-                    {supportDrift && (
-                      <div className="pt-2 border-t border-[#E5E7EB] flex items-center justify-between gap-2 text-[#92400E]">
-                        <span className="text-[11px]">
-                          Database record updated since snapshot. Historical values preserved.
-                        </span>
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => setRefreshConfirm('support')}
-                        >
-                          <RefreshCw className="w-3 h-3" strokeWidth={1.75} />
-                          Sync
-                        </Button>
-                      </div>
-                    )}
-                    {!liveSupport && experiment.batch.supportId && (
-                      <div className="pt-1 text-[11px] text-[#6B7280]">
-                        Source record removed from database; experiment snapshot remains intact.
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <p className="text-[12px] text-[#6B7280]">
-                    No support snapshot attached to this experiment.
-                  </p>
-                )}
-              </div>
-
-              {/* Precursor */}
-              <div className="space-y-2 pt-3 border-t border-[#E5E7EB]">
-                <FieldLabel htmlFor="batch-precursor-select">
-                  Metal Precursor
-                </FieldLabel>
-                <select
-                  id="batch-precursor-select"
-                  value={experiment.batch.precursorId ?? ''}
-                  onChange={(e) => onAssignPrecursor(e.target.value || null)}
-                  className={inputBaseClass}
-                >
-                  <option value="">— Select Precursor from Database —</option>
-                  {!livePrecursor && precursorSnap && experiment.batch.precursorId && (
-                    <option value={experiment.batch.precursorId}>
-                      {precursorSnap.name} ({precursorSnap.formula}) [Archived Snapshot]
-                    </option>
-                  )}
-                  {precursors.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({p.formula})
-                    </option>
-                  ))}
-                </select>
-
-                {precursorSnap ? (
-                  <div className="p-3 bg-[#F8F9FA] border border-[#E5E7EB] rounded-[6px] text-[12px] space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-medium text-[#111827]">
-                        Snapshot: {precursorSnap.name}
-                      </span>
-                      <VerificationIndicator status={precursorSnap.verificationStatus} />
-                    </div>
-                    <div className="grid grid-cols-2 gap-x-4 gap-y-1 font-mono tabular-nums text-[11.5px] text-[#4B5563]">
-                      <div>Formula: {precursorSnap.formula}</div>
-                      <div>Charge: {precursorSnap.chargeClassification}</div>
-                      <div>
-                        MW:{' '}
-                        {formatScientificNumber(precursorSnap.molarMass.value, 2)}{' '}
-                        {precursorSnap.molarMass.unit}
-                      </div>
-                      <div>
-                        Metal wt%:{' '}
-                        {formatScientificNumber(
-                          precursorSnap.metalWeightFraction.value,
-                          2
-                        )}{' '}
-                        {precursorSnap.metalWeightFraction.unit}
-                      </div>
-                    </div>
-                    {precursorSnap.references.length > 0 && (
-                      <div className="pt-1.5 border-t border-[#E5E7EB] text-[11px] text-[#4B5563]">
-                        <span className="text-[#6B7280]">References ({precursorSnap.references.length}):</span>{' '}
-                        {precursorSnap.references
-                          .map((r) => r.title || r.citation)
-                          .join('; ')}
-                      </div>
-                    )}
-                    {precursorDrift && (
-                      <div className="pt-2 border-t border-[#E5E7EB] flex items-center justify-between gap-2 text-[#92400E]">
-                        <span className="text-[11px]">
-                          Database record updated since snapshot. Historical values preserved.
-                        </span>
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => setRefreshConfirm('precursor')}
-                        >
-                          <RefreshCw className="w-3 h-3" strokeWidth={1.75} />
-                          Sync
-                        </Button>
-                      </div>
-                    )}
-                    {!livePrecursor && experiment.batch.precursorId && (
-                      <div className="pt-1 text-[11px] text-[#6B7280]">
-                        Source record removed from database; experiment snapshot remains intact.
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <p className="text-[12px] text-[#6B7280]">
-                    No precursor snapshot attached to this experiment.
-                  </p>
-                )}
-              </div>
-            </div>
-          </Panel>
-
-          {/* 3. Experimental Configuration: Planned vs Actual */}
-          <Panel>
-            <PanelHeader title="Planned vs. Actual Parameters" />
-            <div className="p-3 space-y-3">
-              <div>
-                <FieldLabel htmlFor="batch-provenance">
-                  Batch Record Provenance
-                </FieldLabel>
-                <select
-                  id="batch-provenance"
-                  value={experiment.batch.dataProvenance}
-                  onChange={(e) =>
-                    onUpdateBatch({
-                      dataProvenance: e.target.value as DataProvenance,
-                    })
-                  }
-                  className={inputBaseClass}
-                >
-                  {PROVENANCE_OPTIONS.map((p) => (
-                    <option key={p} value={p}>
-                      {PROVENANCE_LABELS[p]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
+              }
+            />
+            <div className="p-3 space-y-2.5">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <FieldLabel htmlFor="batch-plan-mass">
@@ -688,7 +433,7 @@ export function BatchSynthesisWorkspace({
 
               <div>
                 <FieldLabel htmlFor="batch-agitation">
-                  Agitation & Post-Processing Notes
+                  Agitation &amp; Post-Processing Notes
                 </FieldLabel>
                 <input
                   id="batch-agitation"
@@ -701,142 +446,469 @@ export function BatchSynthesisWorkspace({
                   className={inputBaseClass}
                 />
               </div>
-            </div>
-          </Panel>
-        </div>
 
-        {/* RIGHT COLUMN (7 cols): Recorded Summary, Observations & Collapsible Research Plan */}
-        <div className="lg:col-span-7 space-y-3.5">
-          {/* Recorded Summary Panel */}
-          <Panel>
-            <PanelHeader
-              title="Recorded Planned vs. Actual Summary"
-              actions={
-                <span className="text-[11px] font-mono text-[#6B7280]">
-                  {calcBoundary.engineVersion}
-                </span>
-              }
-            />
-            <div className="p-3 space-y-2.5">
-              <div className="overflow-x-auto border border-[#E5E7EB] rounded-[6px]">
-                <table className="w-full text-left border-collapse text-[12.5px]">
-                  <thead>
-                    <tr className="bg-[#F3F4F6] border-b border-[#E5E7EB] text-[11px] font-semibold tracking-[0.01em] text-[#4B5563]">
-                      <th scope="col" className="py-2 px-3 font-semibold">
-                        Parameter
-                      </th>
-                      <th
-                        scope="col"
-                        className="py-2 px-3 font-semibold text-right"
-                      >
-                        Planned
-                      </th>
-                      <th
-                        scope="col"
-                        className="py-2 px-3 font-semibold text-right"
-                      >
-                        Actual
-                      </th>
-                      <th scope="col" className="py-2 px-3 font-semibold">
-                        Unit
-                      </th>
-                      <th scope="col" className="py-2 px-3 font-semibold">
-                        Provenance
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#E5E7EB]">
-                    {[
-                      {
-                        label: 'Support Mass',
-                        planned: experiment.batch.plannedSupportMassG,
-                        actual: experiment.batch.actualSupportMassG,
-                        unit: 'g',
-                        decimals: 3,
-                      },
-                      {
-                        label: 'Solution Volume',
-                        planned: experiment.batch.plannedSolutionVolumeMl,
-                        actual: experiment.batch.actualSolutionVolumeMl,
-                        unit: 'mL',
-                        decimals: 2,
-                      },
-                      {
-                        label: 'Surface Loading (SL)',
-                        planned: experiment.batch.plannedSurfaceLoadingM2L,
-                        actual: experiment.batch.actualSurfaceLoadingM2L,
-                        unit: 'm²/L',
-                        decimals: 1,
-                      },
-                      {
-                        label: 'Metal Loading',
-                        planned: experiment.batch.plannedTargetMetalLoadingWtPct,
-                        actual: experiment.batch.actualMeasuredMetalLoadingWtPct,
-                        unit: 'wt%',
-                        decimals: 2,
-                      },
-                      {
-                        label: 'Initial pH',
-                        planned: experiment.batch.plannedInitialPh,
-                        actual: experiment.batch.actualInitialPh,
-                        unit: 'pH',
-                        decimals: 2,
-                      },
-                      {
-                        label: 'Final Equilibrium pH',
-                        planned: null,
-                        actual: experiment.batch.actualFinalPh,
-                        unit: 'pH',
-                        decimals: 2,
-                      },
-                      {
-                        label: 'Precursor Concentration',
-                        planned: experiment.batch.plannedPrecursorConcPpm,
-                        actual: experiment.batch.actualPrecursorConcPpm,
-                        unit: 'ppm',
-                        decimals: 1,
-                      },
-                    ].map((row) => (
-                      <tr key={row.label}>
-                        <td className="py-1.5 px-3 text-[#111827] font-medium">
-                          {row.label}
-                        </td>
-                        <td className="py-1.5 px-3 text-right font-mono tabular-nums text-[#4B5563]">
-                          {formatScientificNumber(row.planned, row.decimals)}
-                        </td>
-                        <td className="py-1.5 px-3 text-right font-mono tabular-nums text-[#0F52BA] font-medium">
-                          {formatScientificNumber(row.actual, row.decimals)}
-                        </td>
-                        <td className="py-1.5 px-3 font-mono text-[11.5px] text-[#6B7280]">
-                          {row.unit}
-                        </td>
-                        <td className="py-1.5 px-3">
-                          <ProvenanceIndicator
-                            provenance={
-                              row.actual === null && row.planned === null
-                                ? 'unavailable'
-                                : experiment.batch.dataProvenance
-                            }
-                          />
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[#6B7280]">
+              <div className="pt-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#6B7280] border-t border-[#F3F4F6]">
                 <span>
-                  Stoichiometric monolayer and solution-prep calculations are deferred pending specialist review.
+                  Stoichiometric dosing and solution-prep calculations remain deferred pending specialist review.
                 </span>
                 {experiment.isDemonstration && (
                   <span className="inline-flex items-center gap-1 text-[#92400E] font-medium">
-                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                    <AlertTriangle className="w-3 h-3 shrink-0" strokeWidth={1.75} />
                     Synthetic Demo Record
                   </span>
                 )}
               </div>
             </div>
+          </Panel>
+
+          {/* Secondary Collapsible Review Table (Collapsed by default to avoid duplicating the editor) */}
+          <Panel>
+            <button
+              type="button"
+              onClick={() => setShowSummaryTable((v) => !v)}
+              aria-expanded={showSummaryTable}
+              className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-[#F8F9FA] transition-colors cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[#111827]">
+                {showSummaryTable ? (
+                  <ChevronDown className="w-3.5 h-3.5 text-[#6B7280]" />
+                ) : (
+                  <ChevronRight className="w-3.5 h-3.5 text-[#6B7280]" />
+                )}
+                Recorded Summary Table (Review View)
+              </span>
+              <span className="text-[11px] font-mono text-[#6B7280]">
+                {calcBoundary.engineVersion}
+              </span>
+            </button>
+
+            {showSummaryTable && (
+              <div className="p-3 border-t border-[#E5E7EB]">
+                <div className="overflow-x-auto border border-[#E5E7EB] rounded-[6px]">
+                  <table className="w-full text-left border-collapse text-[12.5px]">
+                    <thead>
+                      <tr className="bg-[#F3F4F6] border-b border-[#E5E7EB] text-[11px] font-semibold tracking-[0.01em] text-[#4B5563]">
+                        <th scope="col" className="py-2 px-3 font-semibold">
+                          Parameter
+                        </th>
+                        <th
+                          scope="col"
+                          className="py-2 px-3 font-semibold text-right"
+                        >
+                          Planned
+                        </th>
+                        <th
+                          scope="col"
+                          className="py-2 px-3 font-semibold text-right"
+                        >
+                          Actual
+                        </th>
+                        <th scope="col" className="py-2 px-3 font-semibold">
+                          Unit
+                        </th>
+                        <th scope="col" className="py-2 px-3 font-semibold">
+                          Provenance
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E5E7EB]">
+                      {[
+                        {
+                          label: 'Support Mass',
+                          planned: experiment.batch.plannedSupportMassG,
+                          actual: experiment.batch.actualSupportMassG,
+                          unit: 'g',
+                          decimals: 3,
+                        },
+                        {
+                          label: 'Solution Volume',
+                          planned: experiment.batch.plannedSolutionVolumeMl,
+                          actual: experiment.batch.actualSolutionVolumeMl,
+                          unit: 'mL',
+                          decimals: 2,
+                        },
+                        {
+                          label: 'Surface Loading (SL)',
+                          planned: experiment.batch.plannedSurfaceLoadingM2L,
+                          actual: experiment.batch.actualSurfaceLoadingM2L,
+                          unit: 'm²/L',
+                          decimals: 1,
+                        },
+                        {
+                          label: 'Metal Loading',
+                          planned: experiment.batch.plannedTargetMetalLoadingWtPct,
+                          actual: experiment.batch.actualMeasuredMetalLoadingWtPct,
+                          unit: 'wt%',
+                          decimals: 2,
+                        },
+                        {
+                          label: 'Initial pH',
+                          planned: experiment.batch.plannedInitialPh,
+                          actual: experiment.batch.actualInitialPh,
+                          unit: 'pH',
+                          decimals: 2,
+                        },
+                        {
+                          label: 'Final Equilibrium pH',
+                          planned: null,
+                          actual: experiment.batch.actualFinalPh,
+                          unit: 'pH',
+                          decimals: 2,
+                        },
+                        {
+                          label: 'Precursor Concentration',
+                          planned: experiment.batch.plannedPrecursorConcPpm,
+                          actual: experiment.batch.actualPrecursorConcPpm,
+                          unit: 'ppm',
+                          decimals: 1,
+                        },
+                      ].map((row) => (
+                        <tr key={row.label}>
+                          <td className="py-1.5 px-3 text-[#111827] font-medium">
+                            {row.label}
+                          </td>
+                          <td className="py-1.5 px-3 text-right font-mono tabular-nums text-[#4B5563]">
+                            {formatScientificNumber(row.planned, row.decimals)}
+                          </td>
+                          <td className="py-1.5 px-3 text-right font-mono tabular-nums text-[#0F52BA] font-medium">
+                            {formatScientificNumber(row.actual, row.decimals)}
+                          </td>
+                          <td className="py-1.5 px-3 font-mono text-[11.5px] text-[#6B7280]">
+                            {row.unit}
+                          </td>
+                          <td className="py-1.5 px-3">
+                            <ProvenanceIndicator
+                              provenance={
+                                row.actual === null && row.planned === null
+                                  ? 'unavailable'
+                                  : experiment.batch.dataProvenance
+                              }
+                            />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </Panel>
+        </div>
+
+        {/* SECONDARY COLUMN (5 cols): Compact Materials, Collapsible Metadata & Snapshots, Plan, Observations */}
+        <div className="lg:col-span-5 space-y-3">
+          {/* Compact Support & Precursor Selection */}
+          <Panel>
+            <PanelHeader
+              title="Support & Precursor"
+              actions={
+                (supportDrift || precursorDrift) && (
+                  <span className="text-[11px] font-medium text-[#92400E]">
+                    DB updated
+                  </span>
+                )
+              }
+            />
+            <div className="p-3 space-y-3">
+              {/* Support */}
+              <div className="space-y-1.5">
+                <FieldLabel htmlFor="batch-support-select">
+                  Support Material
+                </FieldLabel>
+                <select
+                  id="batch-support-select"
+                  value={experiment.batch.supportId ?? ''}
+                  onChange={(e) => onAssignSupport(e.target.value || null)}
+                  className={inputBaseClass}
+                >
+                  <option value="">— Select Support from Database —</option>
+                  {!liveSupport && supportSnap && experiment.batch.supportId && (
+                    <option value={experiment.batch.supportId}>
+                      {supportSnap.name} ({supportSnap.composition}) [Archived Snapshot]
+                    </option>
+                  )}
+                  {supports.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.composition})
+                    </option>
+                  ))}
+                </select>
+                {supportSnap ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] font-mono tabular-nums text-[#4B5563] px-0.5">
+                    <span>
+                      BET {formatScientificNumber(supportSnap.betSurfaceArea.value, 1)}{' '}
+                      {supportSnap.betSurfaceArea.unit} · PZC{' '}
+                      {formatScientificNumber(supportSnap.pzc.value, 2)}{' '}
+                      {supportSnap.pzc.unit}
+                    </span>
+                    {supportDrift && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => setRefreshConfirm('support')}
+                      >
+                        <RefreshCw className="w-3 h-3" strokeWidth={1.75} />
+                        Sync
+                      </Button>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-[11.5px] text-[#6B7280]">
+                    No support snapshot attached.
+                  </p>
+                )}
+              </div>
+
+              {/* Precursor */}
+              <div className="space-y-1.5 pt-2.5 border-t border-[#E5E7EB]">
+                <FieldLabel htmlFor="batch-precursor-select">
+                  Metal Precursor
+                </FieldLabel>
+                <select
+                  id="batch-precursor-select"
+                  value={experiment.batch.precursorId ?? ''}
+                  onChange={(e) => onAssignPrecursor(e.target.value || null)}
+                  className={inputBaseClass}
+                >
+                  <option value="">— Select Precursor from Database —</option>
+                  {!livePrecursor && precursorSnap && experiment.batch.precursorId && (
+                    <option value={experiment.batch.precursorId}>
+                      {precursorSnap.name} ({precursorSnap.formula}) [Archived Snapshot]
+                    </option>
+                  )}
+                  {precursors.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.formula})
+                    </option>
+                  ))}
+                </select>
+                {precursorSnap ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] font-mono tabular-nums text-[#4B5563] px-0.5">
+                    <span>
+                      {precursorSnap.formula} · MW{' '}
+                      {formatScientificNumber(precursorSnap.molarMass.value, 2)}{' '}
+                      {precursorSnap.molarMass.unit} ·{' '}
+                      {formatScientificNumber(
+                        precursorSnap.metalWeightFraction.value,
+                        2
+                      )}{' '}
+                      {precursorSnap.metalWeightFraction.unit}
+                    </span>
+                    {precursorDrift && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => setRefreshConfirm('precursor')}
+                      >
+                        <RefreshCw className="w-3 h-3" strokeWidth={1.75} />
+                        Sync
+                      </Button>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-[11.5px] text-[#6B7280]">
+                    No precursor snapshot attached.
+                  </p>
+                )}
+              </div>
+
+              {/* Expandable Material Snapshot Details & References */}
+              {(supportSnap || precursorSnap) && (
+                <div className="pt-2 border-t border-[#E5E7EB]">
+                  <button
+                    type="button"
+                    onClick={() => setShowSnapshotDetails((v) => !v)}
+                    aria-expanded={showSnapshotDetails}
+                    className="w-full flex items-center justify-between gap-2 text-[11.5px] font-medium text-[#4B5563] hover:text-[#111827] cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      {showSnapshotDetails ? (
+                        <ChevronDown className="w-3.5 h-3.5 text-[#6B7280]" />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5 text-[#6B7280]" />
+                      )}
+                      Snapshot Details &amp; References
+                    </span>
+                    <span className="font-mono text-[10.5px] text-[#6B7280]">
+                      {(supportSnap?.references.length ?? 0) +
+                        (precursorSnap?.references.length ?? 0)}{' '}
+                      refs
+                    </span>
+                  </button>
+
+                  {showSnapshotDetails && (
+                    <div className="mt-2.5 space-y-2.5 text-[11.5px]">
+                      {supportSnap && (
+                        <div className="p-2.5 bg-[#F8F9FA] border border-[#E5E7EB] rounded-[6px] space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-medium text-[#111827]">
+                              Support: {supportSnap.name}
+                            </span>
+                            <VerificationIndicator
+                              status={supportSnap.verificationStatus}
+                            />
+                          </div>
+                          <div className="font-mono text-[11px] text-[#4B5563]">
+                            Composition: {supportSnap.composition} · Captured:{' '}
+                            {experiment.batch.supportSnapshot?.capturedAt.slice(0, 10)}
+                          </div>
+                          {supportSnap.references.length > 0 && (
+                            <div className="pt-1 border-t border-[#E5E7EB] text-[11px] text-[#4B5563]">
+                              <span className="text-[#6B7280]">References:</span>{' '}
+                              {supportSnap.references
+                                .map((r) => r.title || r.citation)
+                                .join('; ')}
+                            </div>
+                          )}
+                          {!liveSupport && experiment.batch.supportId && (
+                            <div className="text-[11px] text-[#6B7280]">
+                              Source record removed from database; snapshot preserved.
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {precursorSnap && (
+                        <div className="p-2.5 bg-[#F8F9FA] border border-[#E5E7EB] rounded-[6px] space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-medium text-[#111827]">
+                              Precursor: {precursorSnap.name}
+                            </span>
+                            <VerificationIndicator
+                              status={precursorSnap.verificationStatus}
+                            />
+                          </div>
+                          <div className="font-mono text-[11px] text-[#4B5563]">
+                            Charge: {precursorSnap.chargeClassification} · Captured:{' '}
+                            {experiment.batch.precursorSnapshot?.capturedAt.slice(0, 10)}
+                          </div>
+                          {precursorSnap.references.length > 0 && (
+                            <div className="pt-1 border-t border-[#E5E7EB] text-[11px] text-[#4B5563]">
+                              <span className="text-[#6B7280]">References:</span>{' '}
+                              {precursorSnap.references
+                                .map((r) => r.title || r.citation)
+                                .join('; ')}
+                            </div>
+                          )}
+                          {!livePrecursor && experiment.batch.precursorId && (
+                            <div className="text-[11px] text-[#6B7280]">
+                              Source record removed from database; snapshot preserved.
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </Panel>
+
+          {/* Collapsible Experiment Metadata (Collapsed by default) */}
+          <Panel>
+            <button
+              type="button"
+              onClick={() => setShowMetadata((v) => !v)}
+              aria-expanded={showMetadata}
+              className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-[#F8F9FA] transition-colors cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[#111827]">
+                {showMetadata ? (
+                  <ChevronDown className="w-3.5 h-3.5 text-[#6B7280]" />
+                ) : (
+                  <ChevronRight className="w-3.5 h-3.5 text-[#6B7280]" />
+                )}
+                Experiment Metadata
+              </span>
+              <span className="text-[11px] font-mono text-[#6B7280] truncate max-w-[200px]">
+                {experiment.experimentDate || 'No date'} · {experiment.scientificReviewStatus}
+              </span>
+            </button>
+
+            {showMetadata && (
+              <div className="p-3 border-t border-[#E5E7EB] space-y-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <FieldLabel htmlFor="batch-researcher">Researcher</FieldLabel>
+                    <input
+                      id="batch-researcher"
+                      type="text"
+                      value={experiment.researcher}
+                      onChange={(e) =>
+                        onUpdateMeta({ researcher: e.target.value })
+                      }
+                      className={inputBaseClass}
+                    />
+                  </div>
+                  <div>
+                    <FieldLabel htmlFor="batch-date">Experiment Date</FieldLabel>
+                    <input
+                      id="batch-date"
+                      type="date"
+                      value={experiment.experimentDate}
+                      onChange={(e) =>
+                        onUpdateMeta({ experimentDate: e.target.value })
+                      }
+                      className={`${inputBaseClass} font-mono`}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                  <div className="min-w-0">
+                    <FieldLabel htmlFor="batch-project">Research Project</FieldLabel>
+                    <select
+                      id="batch-project"
+                      value={experiment.projectId ?? ''}
+                      onChange={(e) =>
+                        onUpdateMeta({ projectId: e.target.value || null })
+                      }
+                      className={inputBaseClass}
+                    >
+                      <option value="">Unassigned</option>
+                      {projects.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.code} — {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="min-w-0">
+                    <FieldLabel htmlFor="batch-review-status">
+                      Scientific Review Status
+                    </FieldLabel>
+                    <select
+                      id="batch-review-status"
+                      value={experiment.scientificReviewStatus}
+                      onChange={(e) =>
+                        onUpdateMeta({
+                          scientificReviewStatus: e.target
+                            .value as ScientificReviewStatus,
+                        })
+                      }
+                      className={inputBaseClass}
+                    >
+                      {REVIEW_STATUSES.map((st) => (
+                        <option key={st} value={st}>
+                          {st}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <FieldLabel htmlFor="batch-objective">Research Objective</FieldLabel>
+                  <textarea
+                    id="batch-objective"
+                    rows={2}
+                    value={experiment.objective}
+                    onChange={(e) => onUpdateMeta({ objective: e.target.value })}
+                    className="w-full p-2.5 text-[13px] text-[#111827] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[6px] focus:bg-white focus:border-[#0F52BA]"
+                  />
+                </div>
+              </div>
+            )}
           </Panel>
 
           {/* Collapsible Research Plan, Deviations & Documentation Templates */}

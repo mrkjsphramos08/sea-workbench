@@ -325,6 +325,7 @@ export function LabReportWorkspace({
       effectiveConc: number | null;
       hasDiscrepancy: boolean;
       sourceUnavailable: boolean;
+      statusLabel: string;
     }> = [];
     for (const entry of allSurvey) {
       const link = linkMap[entry.measurement.id];
@@ -341,6 +342,7 @@ export function LabReportWorkspace({
           effectiveConc: link.initial.linkedEffectiveConcPpm,
           hasDiscrepancy: link.initial.hasDiscrepancy,
           sourceUnavailable: link.initial.sourceUnavailable,
+          statusLabel: link.initial.statusLabel,
         });
       }
       if (entry.measurement.linkedFinalMeasurementId) {
@@ -355,6 +357,7 @@ export function LabReportWorkspace({
           effectiveConc: link.final.linkedEffectiveConcPpm,
           hasDiscrepancy: link.final.hasDiscrepancy,
           sourceUnavailable: link.final.sourceUnavailable,
+          statusLabel: link.final.statusLabel,
         });
       }
     }
@@ -3379,11 +3382,7 @@ export function LabReportWorkspace({
                                       )}
                                     </td>
                                     <td className="py-1 px-2 font-sans">
-                                      {row.sourceUnavailable
-                                        ? 'Source Unavailable'
-                                        : row.hasDiscrepancy
-                                          ? 'Discrepancy Flagged'
-                                          : 'Aligned'}
+                                      {row.statusLabel}
                                     </td>
                                   </tr>
                                 ))}

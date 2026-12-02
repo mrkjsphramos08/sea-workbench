@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpDown,
@@ -69,20 +69,74 @@ type ColumnKey =
   | 'provenance'
   | 'notes';
 
+const SURVEY_COLS_STORAGE_KEY = 'sea-workbench-ui-cols-survey-v1';
+
+const COMPACT_SURVEY_COLS: Record<ColumnKey, boolean> = {
+  group: true,
+  replicate: true,
+  targetPh: false,
+  initialPh: true,
+  finalPh: true,
+  deltaPh: true,
+  initialConc: true,
+  finalConc: true,
+  mass: false,
+  volume: false,
+  uptake: true,
+  analyticalLink: true,
+  quality: true,
+  provenance: false,
+  notes: false,
+};
+
+const FULL_SURVEY_COLS: Record<ColumnKey, boolean> = {
+  group: true,
+  replicate: true,
+  targetPh: true,
+  initialPh: true,
+  finalPh: true,
+  deltaPh: true,
+  initialConc: true,
+  finalConc: true,
+  mass: true,
+  volume: true,
+  uptake: true,
+  analyticalLink: true,
+  quality: true,
+  provenance: true,
+  notes: true,
+};
+
+function loadSurveyVisibleCols(): Record<ColumnKey, boolean> {
+  if (typeof window === 'undefined') return { ...COMPACT_SURVEY_COLS };
+  try {
+    const raw = window.localStorage.getItem(SURVEY_COLS_STORAGE_KEY);
+    if (!raw) return { ...COMPACT_SURVEY_COLS };
+    const parsed = JSON.parse(raw) as Partial<Record<ColumnKey, unknown>>;
+    const merged = { ...COMPACT_SURVEY_COLS };
+    (Object.keys(COMPACT_SURVEY_COLS) as ColumnKey[]).forEach((k) => {
+      if (typeof parsed[k] === 'boolean') merged[k] = parsed[k] as boolean;
+    });
+    return merged;
+  } catch {
+    return { ...COMPACT_SURVEY_COLS };
+  }
+}
+
 const COLUMN_LABELS: Record<ColumnKey, string> = {
   group: 'Group ID',
   replicate: 'Replicate',
-  targetPh: 'Target pHi',
-  initialPh: 'Meas. pHi',
-  finalPh: 'Meas. pHf',
-  deltaPh: 'ΔpH',
+  targetPh: 'Target pHi (pH)',
+  initialPh: 'pHi (pH)',
+  finalPh: 'pHf (pH)',
+  deltaPh: 'ΔpH (calc.)',
   initialConc: 'C₀ (ppm)',
   finalConc: 'Cf (ppm)',
   mass: 'Mass (mg)',
   volume: 'Vol. (mL)',
-  uptake: 'Uptake (µmol/m²)',
+  uptake: 'Uptake',
   analyticalLink: 'Analytical Link',
-  quality: 'Quality / Exclusion',
+  quality: 'Status',
   provenance: 'Provenance',
   notes: 'Notes',
 };
@@ -143,23 +197,44 @@ export function MeasurementDataTab({
   );
   const [exclusionReasonDraft, setExclusionReasonDraft] = useState('');
 
-  const [visibleCols, setVisibleCols] = useState<Record<ColumnKey, boolean>>({
-    group: true,
-    replicate: true,
-    targetPh: true,
-    initialPh: true,
-    finalPh: true,
-    deltaPh: true,
-    initialConc: true,
-    finalConc: true,
-    mass: true,
-    volume: true,
-    uptake: true,
-    analyticalLink: true,
-    quality: true,
-    provenance: true,
-    notes: true,
-  });
+  const [visibleCols, setVisibleCols] = useState<Record<ColumnKey, boolean>>(
+    () => loadSurveyVisibleCols()
+  );
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        SURVEY_COLS_STORAGE_KEY,
+        JSON.stringify(visibleCols)
+      );
+    } catch {
+      // Ignore storage quota errors for UI-only column preferences
+    }
+  }, [visibleCols]);
+
+  const isCompactPreset = (Object.keys(COMPACT_SURVEY_COLS) as ColumnKey[]).every(
+    (k) => visibleCols[k] === COMPACT_SURVEY_COLS[k]
+  );
+  const isFullPreset = (Object.keys(FULL_SURVEY_COLS) as ColumnKey[]).every(
+    (k) => visibleCols[k] === FULL_SURVEY_COLS[k]
+  );
+
+  const uptakeUnitInfo = useMemo(() => {
+    const distinct = Array.from(
+      new Set(
+        rows
+          .map((r) => (r.uptakeUnit ?? '').trim())
+          .filter((u) => u.length > 0)
+      )
+    );
+    if (distinct.length === 0) {
+      return { headerUnit: 'µmol/m²', isMixed: false };
+    }
+    if (distinct.length === 1) {
+      return { headerUnit: distinct[0], isMixed: false };
+    }
+    return { headerUnit: 'per-row unit', isMixed: true };
+  }, [rows]);
 
   const analyticalLinks = useMemo(
     () =>
@@ -178,15 +253,22 @@ export function MeasurementDataTab({
   const linkAlerts = useMemo(() => {
     let discrepancies = 0;
     let unavailable = 0;
+    let reviewOrIncompatible = 0;
     for (const r of rows) {
       const entry = analyticalLinks[r.id];
       if (!entry) continue;
-      if (entry.initial.hasDiscrepancy) discrepancies += 1;
-      if (entry.final.hasDiscrepancy) discrepancies += 1;
-      if (entry.initial.sourceUnavailable) unavailable += 1;
-      if (entry.final.sourceUnavailable) unavailable += 1;
+      for (const slot of [entry.initial, entry.final]) {
+        if (slot.status === 'discrepancy') discrepancies += 1;
+        else if (slot.sourceUnavailable) unavailable += 1;
+        else if (
+          slot.status === 'incompatible_measurements' ||
+          slot.status === 'review_required'
+        ) {
+          reviewOrIncompatible += 1;
+        }
+      }
     }
-    return { discrepancies, unavailable };
+    return { discrepancies, unavailable, reviewOrIncompatible };
   }, [rows, analyticalLinks]);
 
   const distinctGroups = useMemo(() => {
@@ -445,6 +527,35 @@ export function MeasurementDataTab({
               ))}
             </select>
 
+            <div
+              className="inline-flex items-center bg-[#F3F4F6] border border-[#E5E7EB] rounded-[5px] p-0.5"
+              role="group"
+              aria-label="Table column preset"
+            >
+              <button
+                type="button"
+                onClick={() => setVisibleCols({ ...COMPACT_SURVEY_COLS })}
+                className={`h-6 px-2 text-[11px] font-medium rounded-[4px] cursor-pointer ${
+                  isCompactPreset
+                    ? 'bg-white text-[#111827] shadow-[0_1px_1px_rgba(0,0,0,0.06)]'
+                    : 'text-[#4B5563] hover:text-[#111827]'
+                }`}
+              >
+                Compact
+              </button>
+              <button
+                type="button"
+                onClick={() => setVisibleCols({ ...FULL_SURVEY_COLS })}
+                className={`h-6 px-2 text-[11px] font-medium rounded-[4px] cursor-pointer ${
+                  isFullPreset
+                    ? 'bg-white text-[#111827] shadow-[0_1px_1px_rgba(0,0,0,0.06)]'
+                    : 'text-[#4B5563] hover:text-[#111827]'
+                }`}
+              >
+                Full
+              </button>
+            </div>
+
             <div className="relative">
               <Button
                 variant="secondary"
@@ -455,9 +566,18 @@ export function MeasurementDataTab({
                 <span className="hidden sm:inline">Columns</span>
               </Button>
               {showColumnMenu && (
-                <div className="absolute left-0 mt-1 w-52 bg-white border border-[#D1D5DB] rounded-[6px] p-2.5 z-30 shadow-sm space-y-1">
-                  <div className="text-[10.5px] uppercase tracking-[0.05em] text-[#6B7280] font-semibold pb-1 border-b border-[#E5E7EB]">
-                    Visible Columns
+                <div className="absolute left-0 mt-1 w-56 bg-white border border-[#D1D5DB] rounded-[6px] p-2.5 z-30 shadow-sm space-y-1">
+                  <div className="flex items-center justify-between pb-1.5 border-b border-[#E5E7EB]">
+                    <span className="text-[10.5px] uppercase tracking-[0.05em] text-[#6B7280] font-semibold">
+                      Visible Columns
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowColumnMenu(false)}
+                      className="text-[11px] text-[#0F52BA] hover:underline cursor-pointer"
+                    >
+                      Done
+                    </button>
                   </div>
                   {(Object.keys(COLUMN_LABELS) as ColumnKey[]).map((col) => (
                     <label
@@ -475,7 +595,11 @@ export function MeasurementDataTab({
                         }
                         className="accent-[#0F52BA]"
                       />
-                      <span>{COLUMN_LABELS[col]}</span>
+                      <span>
+                        {col === 'uptake'
+                          ? `Uptake (${uptakeUnitInfo.headerUnit})`
+                          : COLUMN_LABELS[col]}
+                      </span>
                     </label>
                   ))}
                 </div>
@@ -483,14 +607,19 @@ export function MeasurementDataTab({
             </div>
 
             {/* Compact Inline Analytical Linkage Alert Chip */}
-            {(linkAlerts.discrepancies > 0 || linkAlerts.unavailable > 0) && (
+            {(linkAlerts.discrepancies > 0 ||
+              linkAlerts.unavailable > 0 ||
+              linkAlerts.reviewOrIncompatible > 0) && (
               <span
-                title={`Analytical linkage review: ${linkAlerts.discrepancies} discrepancy (±${dataset.analysisConfig.discrepancyTolerancePpm} ppm), ${linkAlerts.unavailable} unavailable. Click Review in the Analytical Link column.`}
+                title={`Analytical linkage review: ${linkAlerts.discrepancies} discrepancy (±${dataset.analysisConfig.discrepancyTolerancePpm} ppm), ${linkAlerts.unavailable} unavailable, ${linkAlerts.reviewOrIncompatible} review/incompatible. Click Review in the Analytical Link column.`}
                 className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#FFFBEB] border border-[#FDE68A] rounded-[4px] text-[11px] font-medium text-[#92400E]"
               >
                 <AlertTriangle className="w-3 h-3 shrink-0" strokeWidth={1.75} />
                 <span>
-                  {linkAlerts.discrepancies + linkAlerts.unavailable} link review
+                  {linkAlerts.discrepancies +
+                    linkAlerts.unavailable +
+                    linkAlerts.reviewOrIncompatible}{' '}
+                  link review
                 </span>
               </span>
             )}
@@ -597,53 +726,56 @@ export function MeasurementDataTab({
                   <th scope="col" className="py-2 px-2 min-w-[58px]">Rep</th>
                 )}
                 {visibleCols.targetPh && (
-                  <th scope="col" className="py-2 px-2 text-right min-w-[78px]">
-                    Target pHi
+                  <th scope="col" className="py-2 px-2 text-right min-w-[82px]">
+                    Target pHi (pH)
                   </th>
                 )}
                 {visibleCols.initialPh && (
-                  <th scope="col" className="py-2 px-2 text-right min-w-[82px]">
+                  <th scope="col" className="py-2 px-2 text-right min-w-[74px]">
                     <button
                       type="button"
                       onClick={() => toggleSort('measuredInitialPh')}
                       className="inline-flex items-center gap-1 hover:text-[#111827] cursor-pointer"
+                      title="Recorded initial pH (pH units)"
                     >
-                      <span>pHi</span>
+                      <span>pHi (pH)</span>
                       <ArrowUpDown className="w-3 h-3" strokeWidth={1.75} />
                     </button>
                   </th>
                 )}
                 {visibleCols.finalPh && (
-                  <th scope="col" className="py-2 px-2 text-right min-w-[82px]">
+                  <th scope="col" className="py-2 px-2 text-right min-w-[74px]">
                     <button
                       type="button"
                       onClick={() => toggleSort('measuredFinalPh')}
                       className="inline-flex items-center gap-1 hover:text-[#111827] cursor-pointer"
+                      title="Recorded final pH (pH units)"
                     >
-                      <span>pHf</span>
+                      <span>pHf (pH)</span>
                       <ArrowUpDown className="w-3 h-3" strokeWidth={1.75} />
                     </button>
                   </th>
                 )}
                 {visibleCols.deltaPh && (
-                  <th scope="col" className="py-2 px-2 text-right min-w-[68px]">
+                  <th scope="col" className="py-2 px-2 text-right min-w-[78px]">
                     <button
                       type="button"
                       onClick={() => toggleSort('deltaPh')}
                       className="inline-flex items-center gap-1 hover:text-[#111827] cursor-pointer"
+                      title="Calculated pH shift: pHf − pHi (pH units)"
                     >
-                      <span>ΔpH</span>
+                      <span>ΔpH (calc.)</span>
                       <ArrowUpDown className="w-3 h-3" strokeWidth={1.75} />
                     </button>
                   </th>
                 )}
                 {!isPzc && visibleCols.initialConc && (
-                  <th scope="col" className="py-2 px-2 text-right min-w-[84px]">
+                  <th scope="col" className="py-2 px-2 text-right min-w-[80px]">
                     C₀ (ppm)
                   </th>
                 )}
                 {!isPzc && visibleCols.finalConc && (
-                  <th scope="col" className="py-2 px-2 text-right min-w-[84px]">
+                  <th scope="col" className="py-2 px-2 text-right min-w-[80px]">
                     Cf (ppm)
                   </th>
                 )}
@@ -654,28 +786,29 @@ export function MeasurementDataTab({
                 )}
                 {visibleCols.volume && (
                   <th scope="col" className="py-2 px-2 text-right min-w-[74px]">
-                    Vol (mL)
+                    Vol. (mL)
                   </th>
                 )}
                 {!isPzc && visibleCols.uptake && (
-                  <th scope="col" className="py-2 px-2 text-right min-w-[96px]">
+                  <th scope="col" className="py-2 px-2 text-right min-w-[112px]">
                     <button
                       type="button"
                       onClick={() => toggleSort('recordedUptakeUmolM2')}
-                      className="inline-flex items-center gap-1 hover:text-[#111827] cursor-pointer"
+                      className="inline-flex items-center gap-1 hover:text-[#111827] cursor-pointer whitespace-nowrap"
+                      title={`Recorded metal uptake (${uptakeUnitInfo.headerUnit})`}
                     >
-                      <span>Uptake</span>
+                      <span>Uptake ({uptakeUnitInfo.headerUnit})</span>
                       <ArrowUpDown className="w-3 h-3" strokeWidth={1.75} />
                     </button>
                   </th>
                 )}
                 {!isPzc && visibleCols.analyticalLink && (
-                  <th scope="col" className="py-2 px-2 min-w-[98px]">
+                  <th scope="col" className="py-2 px-2 min-w-[96px]">
                     Analytical Link
                   </th>
                 )}
                 {visibleCols.quality && (
-                  <th scope="col" className="py-2 px-2 min-w-[116px]">
+                  <th scope="col" className="py-2 px-2 min-w-[144px]">
                     <button
                       type="button"
                       onClick={() => toggleSort('qualityStatus')}
@@ -715,16 +848,65 @@ export function MeasurementDataTab({
               ) : (
                 pagedRows.map((row) => {
                   const link = analyticalLinks[row.id];
-                  const hasAnyLink = Boolean(
-                    row.linkedInitialMeasurementId ||
-                      row.linkedFinalMeasurementId
+                  const linkedSlots = [link?.initial, link?.final].filter(
+                    (s): s is NonNullable<typeof s> =>
+                      Boolean(s && s.status !== 'not_linked')
                   );
-                  const hasIssue = Boolean(
-                    link?.initial.hasDiscrepancy ||
-                      link?.final.hasDiscrepancy ||
-                      link?.initial.sourceUnavailable ||
-                      link?.final.sourceUnavailable
-                  );
+                  const hasAnyLink = linkedSlots.length > 0;
+                  const linkRowSummary = (() => {
+                    if (!hasAnyLink) {
+                      return {
+                        label: 'Link',
+                        title: 'Link to analytical measurement',
+                        tone: 'neutral' as const,
+                      };
+                    }
+                    const issue = linkedSlots.find(
+                      (s) =>
+                        s.status === 'discrepancy' ||
+                        s.status === 'incompatible_measurements' ||
+                        s.status === 'review_required'
+                    );
+                    if (issue) {
+                      return {
+                        label:
+                          issue.status === 'discrepancy'
+                            ? 'Discrepancy'
+                            : issue.status === 'incompatible_measurements'
+                              ? 'Incompatible'
+                              : 'Review',
+                        title: `${issue.stage}: ${issue.statusLabel}${issue.statusReason ? ` — ${issue.statusReason}` : ''}`,
+                        tone: 'warning' as const,
+                      };
+                    }
+                    const incomplete = linkedSlots.find(
+                      (s) => s.status === 'incomplete_measurement'
+                    );
+                    if (incomplete) {
+                      return {
+                        label: 'Incomplete',
+                        title: `${incomplete.stage}: ${incomplete.statusLabel}${incomplete.statusReason ? ` — ${incomplete.statusReason}` : ''}`,
+                        tone: 'pending' as const,
+                      };
+                    }
+                    const awaiting = linkedSlots.find(
+                      (s) => s.status === 'awaiting_measurement'
+                    );
+                    if (awaiting) {
+                      return {
+                        label: 'Awaiting',
+                        title: `${awaiting.stage}: ${awaiting.statusLabel}${awaiting.statusReason ? ` — ${awaiting.statusReason}` : ''}`,
+                        tone: 'pending' as const,
+                      };
+                    }
+                    return {
+                      label: 'Aligned',
+                      title: linkedSlots
+                        .map((s) => `${s.stage}: ${s.statusLabel}`)
+                        .join(' · '),
+                      tone: 'aligned' as const,
+                    };
+                  })();
                   const deltaPh =
                     row.measuredInitialPh !== null &&
                     row.measuredFinalPh !== null
@@ -902,37 +1084,41 @@ export function MeasurementDataTab({
                       )}
                       {!isPzc && visibleCols.uptake && (
                         <td className="py-1 px-2">
-                          <NumericInput
-                            compact
-                            ariaLabel={`Recorded uptake for ${row.sampleId}`}
-                            value={row.recordedUptakeUmolM2}
-                            onChange={(v) =>
-                              onUpdateRow(row.id, { recordedUptakeUmolM2: v })
-                            }
-                          />
+                          <div className="flex items-center gap-1">
+                            <NumericInput
+                              compact
+                              ariaLabel={`Recorded uptake for ${row.sampleId}`}
+                              value={row.recordedUptakeUmolM2}
+                              onChange={(v) =>
+                                onUpdateRow(row.id, { recordedUptakeUmolM2: v })
+                              }
+                            />
+                            {uptakeUnitInfo.isMixed && (
+                              <span className="font-mono text-[10px] text-[#6B7280] shrink-0">
+                                {row.uptakeUnit || 'µmol/m²'}
+                              </span>
+                            )}
+                          </div>
                         </td>
                       )}
                       {!isPzc && visibleCols.analyticalLink && (
                         <td className="py-1 px-2">
                           <button
                             type="button"
+                            title={linkRowSummary.title}
                             onClick={() => setLinkModalRowId(row.id)}
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-[4px] border cursor-pointer ${
-                              hasIssue
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-[4px] border cursor-pointer whitespace-nowrap ${
+                              linkRowSummary.tone === 'warning'
                                 ? 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]'
-                                : hasAnyLink
-                                  ? 'bg-[#EFF6FF] border-[#BFDBFE] text-[#0F52BA]'
-                                  : 'bg-[#F8F9FA] border-[#E5E7EB] text-[#6B7280] hover:text-[#111827]'
+                                : linkRowSummary.tone === 'aligned'
+                                  ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#065F46]'
+                                  : linkRowSummary.tone === 'pending'
+                                    ? 'bg-[#F3F4F6] border-[#D1D5DB] text-[#4B5563]'
+                                    : 'bg-[#F8F9FA] border-[#E5E7EB] text-[#6B7280] hover:text-[#111827]'
                             }`}
                           >
-                            <Link2 className="w-3 h-3" strokeWidth={1.75} />
-                            <span>
-                              {hasIssue
-                                ? 'Review'
-                                : hasAnyLink
-                                  ? 'Linked'
-                                  : 'Link'}
-                            </span>
+                            <Link2 className="w-3 h-3 shrink-0" strokeWidth={1.75} />
+                            <span>{linkRowSummary.label}</span>
                           </button>
                         </td>
                       )}
@@ -957,7 +1143,7 @@ export function MeasurementDataTab({
                                   );
                                 }
                               }}
-                              className={`${compactCellInputClass} text-[11.5px]`}
+                              className={`${compactCellInputClass} min-w-[88px] text-[11.5px]`}
                             >
                               {QUALITY_OPTIONS.map((q) => (
                                 <option key={q.value} value={q.value}>
@@ -1193,10 +1379,26 @@ export function MeasurementDataTab({
                 key={stage}
                 className="p-3.5 border border-[#E5E7EB] rounded-[6px] space-y-2.5"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-[#111827]">
-                    {stage} Concentration ({stage === 'Initial' ? 'C₀' : 'Cf'})
-                  </span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-[#111827]">
+                      {stage} Concentration ({stage === 'Initial' ? 'C₀' : 'Cf'})
+                    </span>
+                    <span
+                      className={`inline-flex items-center px-1.5 py-0.5 text-[10.5px] font-medium rounded-[4px] border ${
+                        status.status === 'aligned'
+                          ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#065F46]'
+                          : status.status === 'discrepancy' ||
+                              status.status === 'review_required'
+                            ? 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]'
+                            : status.status === 'incompatible_measurements'
+                              ? 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
+                              : 'bg-[#F3F4F6] border-[#E5E7EB] text-[#4B5563]'
+                      }`}
+                    >
+                      {status.statusLabel}
+                    </span>
+                  </div>
                   <span className="font-mono text-[11.5px] text-[#4B5563]">
                     Survey Recorded:{' '}
                     {formatScientificNumber(status.surveyRecordedConcPpm, 2)} ppm
@@ -1220,7 +1422,7 @@ export function MeasurementDataTab({
                     <option value="">— Unlinked —</option>
                     {options.map((m) => (
                       <option key={m.id} value={m.id}>
-                        {m.sampleId} ({m.stage} · {m.replicateId}) —{' '}
+                        {m.sampleId} ({m.analyte} · {m.stage} · {m.replicateId}) —{' '}
                         {formatScientificNumber(m.reportedConc, 2)} {m.concUnit}{' '}
                         ×{formatScientificNumber(m.dilutionFactor, 1)}
                       </option>
@@ -1235,6 +1437,22 @@ export function MeasurementDataTab({
                     ) is no longer present in the Analytical workspace.
                   </div>
                 )}
+
+                {!status.sourceUnavailable &&
+                  status.statusReason &&
+                  status.status !== 'discrepancy' && (
+                    <div
+                      className={`p-2 rounded-[4px] border text-[11.5px] ${
+                        status.status === 'incompatible_measurements'
+                          ? 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
+                          : status.status === 'review_required'
+                            ? 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]'
+                            : 'bg-[#F8F9FA] border-[#E5E7EB] text-[#4B5563]'
+                      }`}
+                    >
+                      {status.statusReason}
+                    </div>
+                  )}
 
                 {status.linkedRecord && (
                   <div className="text-[11.5px] bg-[#F8F9FA] border border-[#E5E7EB] rounded-[4px] p-2.5 flex flex-wrap items-center justify-between gap-2">

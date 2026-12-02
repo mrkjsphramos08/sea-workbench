@@ -52,6 +52,7 @@ import {
   formatUncertaintyTypeLabel,
   formatWithScientificNotation,
   hasExperimentChangedSinceSnapshot,
+  isCalibrationCompatibleWithSample,
   isExperimentSyntheticDemo,
   parseOptionalNumber,
   propagateLinearCombinationUncertainty,
@@ -4039,11 +4040,206 @@ test('67. RC.1/RC.2 targeted reproducibility: 3-experiment cross-experiment fina
   );
 });
 
+test('68. Phase 8.1: Demo UPT-06 blank linked pair reports Awaiting measurement (never Aligned) in resolver and linkage CSV', () => {
+  const ws = createInitialDemoWorkspace();
+  const exp = ws.experiments[0];
+  const uptakeDs = exp.surveyDatasets.find((d) => d.mode === 'uptake')!;
+  const upt06 = uptakeDs.measurements.find((m) => m.sampleId === 'UPT-06')!;
+  assert.ok(upt06, 'Demo UPT-06 survey row must exist');
+  assert.equal(upt06.finalConcPpm, null);
+  assert.ok(upt06.linkedFinalMeasurementId);
 
+  const links = resolveSurveyAnalyticalLinks(
+    uptakeDs.measurements,
+    exp.instrumentMeasurements,
+    uptakeDs.analysisConfig.discrepancyTolerancePpm
+  );
+  const upt06Final = links[upt06.id].final;
+  assert.equal(upt06Final.status, 'awaiting_measurement');
+  assert.equal(upt06Final.statusLabel, 'Awaiting measurement');
+  assert.equal(upt06Final.hasDiscrepancy, false);
 
+  const linkCsv = exportMeasurementLinkageCsv(exp);
+  const upt06CsvLine = linkCsv
+    .split('\n')
+    .find((line) => line.includes('UPT-06'));
+  assert.ok(upt06CsvLine, 'Linkage CSV must include UPT-06');
+  assert.ok(upt06CsvLine.includes('Awaiting measurement'));
+  assert.ok(!upt06CsvLine.includes(',Aligned'));
+});
 
+test('69. Phase 8.1: resolveSurveyAnalyticalLinks accurately classifies missing values, valid zeros, incompatible units/analytes, qualifiers, exclusions, and discrepancies', () => {
+  const baseSurvey: SurveyMeasurement = {
+    id: 'sm-base',
+    sampleId: 'S-01',
+    sampleGroupId: 'G-01',
+    replicateId: 'R1',
+    targetInitialPh: 10.0,
+    measuredInitialPh: 10.0,
+    measuredFinalPh: 9.8,
+    initialConcPpm: null,
+    finalConcPpm: null,
+    supportMassMg: 100,
+    solutionVolumeMl: 50,
+    recordedUptakeUmolM2: null,
+    uptakeUnit: 'µmol/m²',
+    linkedInitialMeasurementId: null,
+    linkedFinalMeasurementId: null,
+    measurementDate: '2026-12-01',
+    provenance: 'measured_experimental',
+    qualityStatus: 'valid',
+    notes: '',
+  };
 
+  const baseInst: InstrumentMeasurement = {
+    id: 'im-base',
+    sampleId: 'ICP-01',
+    stage: 'Final',
+    analyte: 'Pt',
+    replicateId: 'R1',
+    rawSignal: 1000,
+    signalUnit: 'cps',
+    reportedConc: null,
+    concUnit: 'ppm',
+    dilutionFactor: 1,
+    reportedValueBasis: 'as_measured_diluted',
+    valueQualifier: 'valid_numeric',
+    linkedSurveySampleId: '',
+    measurementDate: '2026-12-01',
+    provenance: 'measured_experimental',
+    qualityStatus: 'valid',
+    notes: '',
+  };
 
+  // 1. Unlinked -> not_linked
+  const resUnlinked = resolveSurveyAnalyticalLinks([baseSurvey], [baseInst]);
+  assert.equal(resUnlinked['sm-base'].final.status, 'not_linked');
+  assert.equal(resUnlinked['sm-base'].final.statusLabel, 'Not linked');
 
+  // 2. Both blank -> awaiting_measurement
+  const resAwaiting = resolveSurveyAnalyticalLinks(
+    [{ ...baseSurvey, linkedFinalMeasurementId: 'im-blank' }],
+    [{ ...baseInst, id: 'im-blank', reportedConc: null, valueQualifier: 'not_measured' }]
+  );
+  assert.equal(resAwaiting['sm-base'].final.status, 'awaiting_measurement');
 
+  // 3. One blank (survey present, analytical blank) -> incomplete_measurement
+  const resIncomplete1 = resolveSurveyAnalyticalLinks(
+    [{ ...baseSurvey, finalConcPpm: 0, linkedFinalMeasurementId: 'im-blank' }],
+    [{ ...baseInst, id: 'im-blank', reportedConc: null, valueQualifier: 'not_measured' }]
+  );
+  assert.equal(resIncomplete1['sm-base'].final.status, 'incomplete_measurement');
 
+  // 4. One blank (survey blank, analytical present) -> incomplete_measurement
+  const resIncomplete2 = resolveSurveyAnalyticalLinks(
+    [{ ...baseSurvey, finalConcPpm: null, linkedFinalMeasurementId: 'im-num' }],
+    [{ ...baseInst, id: 'im-num', reportedConc: 12.5 }]
+  );
+  assert.equal(resIncomplete2['sm-base'].final.status, 'incomplete_measurement');
+
+  // 5. Valid numerical zero vs valid numerical zero -> aligned (0 !== null)
+  const resZeroAligned = resolveSurveyAnalyticalLinks(
+    [{ ...baseSurvey, finalConcPpm: 0, linkedFinalMeasurementId: 'im-zero' }],
+    [{ ...baseInst, id: 'im-zero', reportedConc: 0, valueQualifier: 'valid_zero', dilutionFactor: 5 }]
+  );
+  assert.equal(resZeroAligned['sm-base'].final.status, 'aligned');
+  assert.equal(resZeroAligned['sm-base'].final.linkedEffectiveConcPpm, 0);
+
+  // 6. Valid numerical zero vs non-zero beyond tolerance -> discrepancy
+  const resZeroDiscrepancy = resolveSurveyAnalyticalLinks(
+    [{ ...baseSurvey, finalConcPpm: 0.5, linkedFinalMeasurementId: 'im-zero' }],
+    [{ ...baseInst, id: 'im-zero', reportedConc: 0, valueQualifier: 'valid_zero' }],
+    0.05
+  );
+  assert.equal(resZeroDiscrepancy['sm-base'].final.status, 'discrepancy');
+  assert.equal(resZeroDiscrepancy['sm-base'].final.hasDiscrepancy, true);
+
+  // 7. Incompatible units (e.g. % vs ppm) -> incompatible_measurements
+  const resBadUnit = resolveSurveyAnalyticalLinks(
+    [{ ...baseSurvey, finalConcPpm: 10, linkedFinalMeasurementId: 'im-pct' }],
+    [{ ...baseInst, id: 'im-pct', reportedConc: 10, concUnit: '%' }]
+  );
+  assert.equal(resBadUnit['sm-base'].final.status, 'incompatible_measurements');
+  assert.ok(resBadUnit['sm-base'].final.conversionError);
+
+  // 8. Incompatible analyte (Si linked where Pt expected) -> incompatible_measurements
+  const resBadAnalyte = resolveSurveyAnalyticalLinks(
+    [{ ...baseSurvey, finalConcPpm: 10, linkedFinalMeasurementId: 'im-si' }],
+    [{ ...baseInst, id: 'im-si', analyte: 'Si', reportedConc: 10, concUnit: 'ppm' }],
+    0.05,
+    { expectedAnalyte: 'Pt' }
+  );
+  assert.equal(resBadAnalyte['sm-base'].final.status, 'incompatible_measurements');
+
+  // 9. Qualified (<LOD / <LOQ / not_detected) -> review_required (never aligned)
+  for (const qualifier of ['below_lod', 'below_loq', 'not_detected', 'instrument_invalid'] as const) {
+    const resQual = resolveSurveyAnalyticalLinks(
+      [{ ...baseSurvey, finalConcPpm: 0, linkedFinalMeasurementId: `im-${qualifier}` }],
+      [{ ...baseInst, id: `im-${qualifier}`, reportedConc: null, valueQualifier: qualifier }]
+    );
+    assert.equal(resQual['sm-base'].final.status, 'review_required');
+  }
+
+  // 10. Excluded or flagged records -> review_required (never aligned even if numbers match)
+  const resExcluded = resolveSurveyAnalyticalLinks(
+    [{ ...baseSurvey, finalConcPpm: 50, linkedFinalMeasurementId: 'im-excl' }],
+    [{ ...baseInst, id: 'im-excl', reportedConc: 50, qualityStatus: 'excluded_by_user' }]
+  );
+  assert.equal(resExcluded['sm-base'].final.status, 'review_required');
+
+  // 11. Deleted / unavailable source -> review_required + sourceUnavailable
+  const resMissingSource = resolveSurveyAnalyticalLinks(
+    [{ ...baseSurvey, finalConcPpm: 50, linkedFinalMeasurementId: 'im-deleted' }],
+    []
+  );
+  assert.equal(resMissingSource['sm-base'].final.status, 'review_required');
+  assert.equal(resMissingSource['sm-base'].final.sourceUnavailable, true);
+
+  // 12. Valid comparable numbers with compatible unit conversion (mg/L -> ppm) & dilution -> aligned
+  const resAligned = resolveSurveyAnalyticalLinks(
+    [{ ...baseSurvey, finalConcPpm: 100.0, linkedFinalMeasurementId: 'im-ok' }],
+    [{ ...baseInst, id: 'im-ok', reportedConc: 20.0, concUnit: 'mg/L', dilutionFactor: 5 }],
+    0.05,
+    { expectedAnalyte: 'Pt' }
+  );
+  assert.equal(resAligned['sm-base'].final.status, 'aligned');
+  assert.equal(resAligned['sm-base'].final.hasDiscrepancy, false);
+});
+
+test('70. Phase 8.1: Multi-analyte session calibration compatibility guards against cross-analyte assignment', () => {
+  const analytes = [
+    { id: 'an-pt', symbol: 'Pt', name: 'Platinum' },
+    { id: 'an-si', symbol: 'Si', name: 'Silicon' },
+  ];
+  const calPt = { analyteId: 'an-pt' };
+  const calSi = { analyteId: 'an-si' };
+  const calGeneral = { analyteId: null };
+
+  assert.equal(
+    isCalibrationCompatibleWithSample(calPt, { analyte: 'Pt' }, analytes).compatible,
+    true
+  );
+  assert.equal(
+    isCalibrationCompatibleWithSample(calPt, { analyte: 'Pt (214.423 nm)' }, analytes).compatible,
+    true
+  );
+  const ptOnSi = isCalibrationCompatibleWithSample(calPt, { analyte: 'Si' }, analytes);
+  assert.equal(ptOnSi.compatible, false);
+  assert.ok(ptOnSi.reason?.includes('Pt'));
+
+  const siOnPt = isCalibrationCompatibleWithSample(calSi, { analyte: 'Pt' }, analytes);
+  assert.equal(siOnPt.compatible, false);
+
+  assert.equal(
+    isCalibrationCompatibleWithSample(calSi, { analyte: 'Si' }, analytes).compatible,
+    true
+  );
+  assert.equal(
+    isCalibrationCompatibleWithSample(calGeneral, { analyte: 'Si' }, analytes).compatible,
+    true
+  );
+  assert.equal(
+    isCalibrationCompatibleWithSample(calGeneral, { analyte: 'Pt' }, analytes).compatible,
+    true
+  );
+});

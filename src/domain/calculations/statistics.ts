@@ -288,6 +288,28 @@ export function computeSurveyReplicateGroups(
   return summaries;
 }
 
+export type SurveyAnalyticalLinkStatus =
+  | 'not_linked'
+  | 'awaiting_measurement'
+  | 'incomplete_measurement'
+  | 'incompatible_measurements'
+  | 'aligned'
+  | 'discrepancy'
+  | 'review_required';
+
+export const SURVEY_ANALYTICAL_LINK_STATUS_LABELS: Record<
+  SurveyAnalyticalLinkStatus,
+  string
+> = {
+  not_linked: 'Not linked',
+  awaiting_measurement: 'Awaiting measurement',
+  incomplete_measurement: 'Incomplete measurement',
+  incompatible_measurements: 'Incompatible measurements',
+  aligned: 'Aligned',
+  discrepancy: 'Discrepancy',
+  review_required: 'Review required',
+};
+
 export interface AnalyticalLinkStatus {
   surveyRowId: string;
   stage: 'Initial' | 'Final';
@@ -299,22 +321,106 @@ export interface AnalyticalLinkStatus {
   hasDiscrepancy: boolean;
   discrepancyDeltaPpm: number | null;
   conversionError: string | null;
+  status: SurveyAnalyticalLinkStatus;
+  statusLabel: string;
+  statusReason: string | null;
+}
+
+export interface ResolveSurveyAnalyticalLinksOptions {
+  /** Optional expected analyte symbol/name (e.g. 'Pt') to guard against cross-analyte linking */
+  expectedAnalyte?: string | null;
+  /** Survey concentration unit (defaults to 'ppm') */
+  surveyConcUnit?: string | null;
+}
+
+function hasFiniteNumber(value: number | null | undefined): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+/**
+ * Extracts a normalized primary analyte token (e.g. 'Pt (214.423 nm)' -> 'pt', 'Si' -> 'si')
+ * for cross-analyte compatibility checks without altering stored labels.
+ */
+export function normalizeAnalyteToken(
+  raw: string | null | undefined
+): string {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed) return '';
+  const withoutParens = trimmed.replace(/\(.*?\)/g, ' ').trim();
+  const firstToken = withoutParens.split(/[\s,;/|]+/)[0] ?? '';
+  return firstToken.toLowerCase();
+}
+
+/**
+ * Verifies whether a calibration dataset can be associated with an analytical
+ * sample measurement based on analyte identity. Calibrations without an assigned
+ * analyte (`analyteId === null`) remain selectable as general session calibrations.
+ */
+export function isCalibrationCompatibleWithSample(
+  calibration: { analyteId: string | null },
+  sample: { analyte: string },
+  analytes: Array<{ id: string; symbol: string; name?: string }>
+): { compatible: boolean; calibrationAnalyteLabel: string | null; reason: string | null } {
+  if (!calibration.analyteId) {
+    return { compatible: true, calibrationAnalyteLabel: null, reason: null };
+  }
+  const calAnalyte = analytes.find((a) => a.id === calibration.analyteId);
+  if (!calAnalyte) {
+    return { compatible: true, calibrationAnalyteLabel: null, reason: null };
+  }
+  const calToken = normalizeAnalyteToken(calAnalyte.symbol || calAnalyte.name);
+  const sampleToken = normalizeAnalyteToken(sample.analyte);
+  if (!calToken || !sampleToken) {
+    return {
+      compatible: true,
+      calibrationAnalyteLabel: calAnalyte.symbol || calAnalyte.name || null,
+      reason: null,
+    };
+  }
+  if (calToken === sampleToken) {
+    return {
+      compatible: true,
+      calibrationAnalyteLabel: calAnalyte.symbol || calAnalyte.name || null,
+      reason: null,
+    };
+  }
+  return {
+    compatible: false,
+    calibrationAnalyteLabel: calAnalyte.symbol || calAnalyte.name || null,
+    reason: `Calibration analyte (${calAnalyte.symbol}) does not match sample analyte (${sample.analyte}).`,
+  };
 }
 
 /**
  * Resolves explicit links between SurveyMeasurement rows and InstrumentMeasurement
- * records via stable internal IDs. Detects missing/deleted source records and
- * numerical discrepancies without silently overwriting user-entered survey records.
+ * records via stable internal IDs. Detects missing/deleted source records, blank
+ * awaiting/incomplete measurements, unit/analyte incompatibilities, qualified or
+ * excluded records, and numerical discrepancies without silently overwriting user-entered
+ * survey records.
+ *
+ * `status === 'aligned'` is ONLY assigned when two eligible, comparable finite
+ * numerical measurements exist (preserving valid numerical 0) and satisfy tolerance.
  */
 export function resolveSurveyAnalyticalLinks(
   surveyRows: SurveyMeasurement[],
   instrumentRows: InstrumentMeasurement[],
-  tolerancePpm = 0.05
+  tolerancePpm = 0.05,
+  options?: ResolveSurveyAnalyticalLinksOptions
 ): Record<string, { initial: AnalyticalLinkStatus; final: AnalyticalLinkStatus }> {
   const instrumentById = new Map<string, InstrumentMeasurement>();
   for (const m of instrumentRows) {
     instrumentById.set(m.id, m);
   }
+
+  const targetUnit = (options?.surveyConcUnit ?? 'ppm').trim() || 'ppm';
+  const expectedAnalyteToken = normalizeAnalyteToken(options?.expectedAnalyte);
+
+  const makeStatus = (
+    base: Omit<AnalyticalLinkStatus, 'statusLabel'>
+  ): AnalyticalLinkStatus => ({
+    ...base,
+    statusLabel: SURVEY_ANALYTICAL_LINK_STATUS_LABELS[base.status],
+  });
 
   const buildLink = (
     row: SurveyMeasurement,
@@ -326,9 +432,10 @@ export function resolveSurveyAnalyticalLinks(
         : row.linkedFinalMeasurementId;
     const surveyConc =
       stage === 'Initial' ? row.initialConcPpm : row.finalConcPpm;
+    const hasSurveyValue = hasFiniteNumber(surveyConc);
 
     if (!linkedId) {
-      return {
+      return makeStatus({
         surveyRowId: row.id,
         stage,
         linkedMeasurementId: null,
@@ -339,12 +446,14 @@ export function resolveSurveyAnalyticalLinks(
         hasDiscrepancy: false,
         discrepancyDeltaPpm: null,
         conversionError: null,
-      };
+        status: 'not_linked',
+        statusReason: null,
+      });
     }
 
     const record = instrumentById.get(linkedId) ?? null;
     if (!record) {
-      return {
+      return makeStatus({
         surveyRowId: row.id,
         stage,
         linkedMeasurementId: linkedId,
@@ -355,11 +464,19 @@ export function resolveSurveyAnalyticalLinks(
         hasDiscrepancy: false,
         discrepancyDeltaPpm: null,
         conversionError: null,
-      };
+        status: 'review_required',
+        statusReason: 'Linked analytical record is unavailable or deleted.',
+      });
     }
 
-    if (record.reportedConc === null || !Number.isFinite(record.reportedConc)) {
-      return {
+    // Check analyte compatibility when expected analyte context is supplied
+    const recordAnalyteToken = normalizeAnalyteToken(record.analyte);
+    if (
+      expectedAnalyteToken &&
+      recordAnalyteToken &&
+      expectedAnalyteToken !== recordAnalyteToken
+    ) {
+      return makeStatus({
         surveyRowId: row.id,
         stage,
         linkedMeasurementId: linkedId,
@@ -370,12 +487,16 @@ export function resolveSurveyAnalyticalLinks(
         hasDiscrepancy: false,
         discrepancyDeltaPpm: null,
         conversionError: null,
-      };
+        status: 'incompatible_measurements',
+        statusReason: `Analyte mismatch: linked analytical record is ${record.analyte}, expected ${options?.expectedAnalyte}.`,
+      });
     }
 
-    const conv = convertUnit(record.reportedConc, record.concUnit || 'ppm', 'ppm');
-    if (!conv.ok || conv.value === null) {
-      return {
+    // Verify unit compatibility before numerical comparison (even if numeric values are blank)
+    const sourceUnit = (record.concUnit || 'ppm').trim() || 'ppm';
+    const unitCheck = convertUnit(1, sourceUnit, targetUnit);
+    if (!unitCheck.ok) {
+      return makeStatus({
         surveyRowId: row.id,
         stage,
         linkedMeasurementId: linkedId,
@@ -385,28 +506,204 @@ export function resolveSurveyAnalyticalLinks(
         surveyRecordedConcPpm: surveyConc,
         hasDiscrepancy: false,
         discrepancyDeltaPpm: null,
-        conversionError: conv.error,
-      };
+        conversionError: unitCheck.error,
+        status: 'incompatible_measurements',
+        statusReason:
+          unitCheck.error ??
+          `Incompatible units (${sourceUnit} vs ${targetUnit}).`,
+      });
     }
 
-    const dilution =
-      record.reportedValueBasis === 'already_dilution_corrected'
-        ? 1
-        : record.dilutionFactor !== null &&
-            Number.isFinite(record.dilutionFactor) &&
-            record.dilutionFactor > 0
-          ? record.dilutionFactor
-          : 1;
-    const effectivePpm = conv.value * dilution;
+    const qualifier = record.valueQualifier;
+    const hasReportedNumeric = hasFiniteNumber(record.reportedConc);
+
+    let effectivePpm: number | null = null;
+    if (hasReportedNumeric) {
+      const conv = convertUnit(record.reportedConc as number, sourceUnit, targetUnit);
+      if (!conv.ok || conv.value === null) {
+        return makeStatus({
+          surveyRowId: row.id,
+          stage,
+          linkedMeasurementId: linkedId,
+          linkedRecord: record,
+          sourceUnavailable: false,
+          linkedEffectiveConcPpm: null,
+          surveyRecordedConcPpm: surveyConc,
+          hasDiscrepancy: false,
+          discrepancyDeltaPpm: null,
+          conversionError: conv.error,
+          status: 'incompatible_measurements',
+          statusReason: conv.error ?? 'Unit conversion failed.',
+        });
+      }
+      const dilution =
+        record.reportedValueBasis === 'already_dilution_corrected'
+          ? 1
+          : record.dilutionFactor !== null &&
+              Number.isFinite(record.dilutionFactor) &&
+              record.dilutionFactor > 0
+            ? record.dilutionFactor
+            : 1;
+      effectivePpm = conv.value * dilution;
+    }
 
     let hasDiscrepancy = false;
     let discrepancyDeltaPpm: number | null = null;
-    if (surveyConc !== null && Number.isFinite(surveyConc)) {
-      discrepancyDeltaPpm = surveyConc - effectivePpm;
+    if (hasSurveyValue && effectivePpm !== null) {
+      discrepancyDeltaPpm = (surveyConc as number) - effectivePpm;
       hasDiscrepancy = Math.abs(discrepancyDeltaPpm) > tolerancePpm;
     }
 
-    return {
+    // 1. Excluded or invalid quality states require explicit review
+    if (
+      record.qualityStatus === 'excluded_by_user' ||
+      qualifier === 'excluded_by_user' ||
+      row.qualityStatus === 'excluded_by_user'
+    ) {
+      return makeStatus({
+        surveyRowId: row.id,
+        stage,
+        linkedMeasurementId: linkedId,
+        linkedRecord: record,
+        sourceUnavailable: false,
+        linkedEffectiveConcPpm: effectivePpm,
+        surveyRecordedConcPpm: surveyConc,
+        hasDiscrepancy,
+        discrepancyDeltaPpm,
+        conversionError: null,
+        status: 'review_required',
+        statusReason:
+          'One or both linked measurements are excluded by the researcher.',
+      });
+    }
+
+    // 2. Qualified non-comparable analytical measurements (<LOD, <LOQ, ND, >Range, invalid)
+    if (
+      qualifier === 'below_lod' ||
+      qualifier === 'below_loq' ||
+      qualifier === 'not_detected' ||
+      qualifier === 'instrument_invalid'
+    ) {
+      return makeStatus({
+        surveyRowId: row.id,
+        stage,
+        linkedMeasurementId: linkedId,
+        linkedRecord: record,
+        sourceUnavailable: false,
+        linkedEffectiveConcPpm: effectivePpm,
+        surveyRecordedConcPpm: surveyConc,
+        hasDiscrepancy,
+        discrepancyDeltaPpm,
+        conversionError: null,
+        status: 'review_required',
+        statusReason: `Linked analytical record is qualified (${qualifier.replace(/_/g, ' ')}) and requires review.`,
+      });
+    }
+
+    // 3. Contradictory qualifier (marked not_measured/missing while holding a number)
+    if (
+      (qualifier === 'not_measured' || qualifier === 'missing') &&
+      hasReportedNumeric
+    ) {
+      return makeStatus({
+        surveyRowId: row.id,
+        stage,
+        linkedMeasurementId: linkedId,
+        linkedRecord: record,
+        sourceUnavailable: false,
+        linkedEffectiveConcPpm: effectivePpm,
+        surveyRecordedConcPpm: surveyConc,
+        hasDiscrepancy,
+        discrepancyDeltaPpm,
+        conversionError: null,
+        status: 'review_required',
+        statusReason: `Linked analytical record is marked ${qualifier.replace(/_/g, ' ')} despite containing a numeric value.`,
+      });
+    }
+
+    // 4. Flagged survey or analytical measurements require review
+    if (
+      record.qualityStatus === 'flagged' ||
+      row.qualityStatus === 'flagged'
+    ) {
+      return makeStatus({
+        surveyRowId: row.id,
+        stage,
+        linkedMeasurementId: linkedId,
+        linkedRecord: record,
+        sourceUnavailable: false,
+        linkedEffectiveConcPpm: effectivePpm,
+        surveyRecordedConcPpm: surveyConc,
+        hasDiscrepancy,
+        discrepancyDeltaPpm,
+        conversionError: null,
+        status: 'review_required',
+        statusReason:
+          'One or both linked measurements are flagged for researcher review.',
+      });
+    }
+
+    // 5. Missing values: distinguish both blank ('awaiting_measurement') vs one blank ('incomplete_measurement')
+    if (!hasSurveyValue && effectivePpm === null) {
+      return makeStatus({
+        surveyRowId: row.id,
+        stage,
+        linkedMeasurementId: linkedId,
+        linkedRecord: record,
+        sourceUnavailable: false,
+        linkedEffectiveConcPpm: null,
+        surveyRecordedConcPpm: surveyConc,
+        hasDiscrepancy: false,
+        discrepancyDeltaPpm: null,
+        conversionError: null,
+        status: 'awaiting_measurement',
+        statusReason:
+          'Both survey and linked analytical concentrations are blank.',
+      });
+    }
+
+    if (!hasSurveyValue || effectivePpm === null) {
+      return makeStatus({
+        surveyRowId: row.id,
+        stage,
+        linkedMeasurementId: linkedId,
+        linkedRecord: record,
+        sourceUnavailable: false,
+        linkedEffectiveConcPpm: effectivePpm,
+        surveyRecordedConcPpm: surveyConc,
+        hasDiscrepancy: false,
+        discrepancyDeltaPpm: null,
+        conversionError: null,
+        status: 'incomplete_measurement',
+        statusReason: !hasSurveyValue
+          ? 'Survey concentration is blank while the linked analytical concentration is recorded.'
+          : 'Linked analytical concentration is blank while the survey concentration is recorded.',
+      });
+    }
+
+    // 6. Both values are eligible, comparable finite numbers (including valid 0)
+    if (hasDiscrepancy) {
+      return makeStatus({
+        surveyRowId: row.id,
+        stage,
+        linkedMeasurementId: linkedId,
+        linkedRecord: record,
+        sourceUnavailable: false,
+        linkedEffectiveConcPpm: effectivePpm,
+        surveyRecordedConcPpm: surveyConc,
+        hasDiscrepancy: true,
+        discrepancyDeltaPpm,
+        conversionError: null,
+        status: 'discrepancy',
+        statusReason: `Survey and analytical values differ by ${
+          discrepancyDeltaPpm !== null
+            ? `${discrepancyDeltaPpm >= 0 ? '+' : ''}${discrepancyDeltaPpm.toFixed(2)}`
+            : '—'
+        } ${targetUnit} (tolerance ±${tolerancePpm} ${targetUnit}).`,
+      });
+    }
+
+    return makeStatus({
       surveyRowId: row.id,
       stage,
       linkedMeasurementId: linkedId,
@@ -414,10 +711,12 @@ export function resolveSurveyAnalyticalLinks(
       sourceUnavailable: false,
       linkedEffectiveConcPpm: effectivePpm,
       surveyRecordedConcPpm: surveyConc,
-      hasDiscrepancy,
+      hasDiscrepancy: false,
       discrepancyDeltaPpm,
       conversionError: null,
-    };
+      status: 'aligned',
+      statusReason: null,
+    });
   };
 
   const result: Record<

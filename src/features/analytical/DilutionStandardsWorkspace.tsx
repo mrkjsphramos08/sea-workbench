@@ -425,19 +425,30 @@ export function DilutionStandardsWorkspace({
           </select>
 
           {activeSession && activeSession.analytes.length > 0 && (
-            <select
-              aria-label="Select active analyte"
-              value={activeAnalyte?.id ?? ''}
-              onChange={(e) => onSelectAnalyte(e.target.value)}
-              className="h-7 px-2 text-[12px] font-mono text-[#0F52BA] bg-[#EFF6FF] border border-[#BFDBFE] rounded-[5px] cursor-pointer"
-            >
-              {activeSession.analytes.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.symbol}
-                  {a.wavelengthNm !== null ? ` (${a.wavelengthNm} nm)` : ''}
-                </option>
-              ))}
-            </select>
+            <div className="inline-flex items-center gap-1 h-7 pl-2 pr-1 bg-[#EFF6FF] border border-[#BFDBFE] rounded-[5px]">
+              <label
+                htmlFor="analytical-active-analyte-selector"
+                className="text-[10.5px] font-medium text-[#1E40AF] whitespace-nowrap"
+                title="Active analyte for calibration curves, regression diagnostics, and analytical figures (independent of the sample table analyte filter)"
+              >
+                Cal. Analyte:
+              </label>
+              <select
+                id="analytical-active-analyte-selector"
+                aria-label="Calibration active analyte"
+                title="Active analyte for calibration curves, regression diagnostics, and analytical figures (independent of the sample table analyte filter)"
+                value={activeAnalyte?.id ?? ''}
+                onChange={(e) => onSelectAnalyte(e.target.value)}
+                className="h-6 pr-1 text-[12px] font-mono text-[#0F52BA] bg-transparent border-0 focus:outline-none cursor-pointer"
+              >
+                {activeSession.analytes.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.symbol}
+                    {a.wavelengthNm !== null ? ` (${a.wavelengthNm} nm)` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
           )}
 
           <Button
