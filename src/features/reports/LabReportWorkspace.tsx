@@ -19,9 +19,12 @@ import {
   AnalyticalSession,
   CALC_ENGINE_VERSION,
   Experiment,
+  ExperimentLiteratureCitation,
   ExperimentSnapshot,
   FigureConfiguration,
+  FinalizedLiteratureCitationSnapshot,
   FinalizedReport,
+  LiteratureDatabaseState,
   ReportConfiguration,
   ReportMode,
   ReportSectionId,
@@ -30,6 +33,15 @@ import {
   SurveyDataset,
   WORKSPACE_SCHEMA_VERSION,
 } from '../../domain/models/types';
+import {
+  LITERATURE_VERIFICATION_LABELS,
+  buildFinalizedLiteratureCitationSnapshots,
+  exportPublicationsBibTeX,
+  exportPublicationsRis,
+  formatAuthorYearCitation,
+} from '../../domain/literature/literatureEngine';
+import { createInitialCuratedLiteratureDatabase } from '../../data/literature/curatedSeaLiterature';
+import { triggerTextDownload } from '../../services/import-export/backup';
 import {
   getAllExperimentInstrumentMeasurements,
   getAllExperimentSurveyMeasurements,
@@ -67,6 +79,12 @@ import { ScientificFigureCanvas } from '../../components/charts/ScientificFigure
 import { AnalyticalFigureCanvas } from '../../components/charts/AnalyticalFigureCanvas';
 import { ANNOTATION_CATEGORY_LABELS } from '../uptake-survey/ResearchInterpretationTab';
 import {
+  buildIntegratedTrialMeasurementRows,
+  buildTrialComponentResultMatrix,
+  ensureNormalizedSynthesisRecords,
+  formatCatalystShorthandIdentity,
+} from '../../domain/synthesis/synthesisWorksheetEngine';
+import {
   Button,
   PROVENANCE_LABELS,
   VERIFICATION_LABELS,
@@ -93,6 +111,7 @@ export function LabReportWorkspace({
   experiment,
   allExperiments = [],
   projects,
+  literatureDatabase,
   onUpdateReportConfig,
   onCreateFinalizedReport,
   onDeleteFinalizedReport,
@@ -100,6 +119,7 @@ export function LabReportWorkspace({
   experiment: Experiment;
   allExperiments?: Experiment[];
   projects: ResearchProject[];
+  literatureDatabase?: LiteratureDatabaseState;
   onUpdateReportConfig: (patch: Partial<ReportConfiguration>) => void;
   onCreateFinalizedReport?: (input: {
     title: string;
@@ -109,6 +129,10 @@ export function LabReportWorkspace({
   }) => FinalizedReport | null | void;
   onDeleteFinalizedReport?: (reportId: string) => void;
 }) {
+  const litDb = useMemo(
+    () => literatureDatabase ?? createInitialCuratedLiteratureDatabase(),
+    [literatureDatabase]
+  );
   const [selectedFinalizedId, setSelectedFinalizedId] = useState<string | null>(
     null
   );
@@ -119,6 +143,10 @@ export function LabReportWorkspace({
   const [showCustomization, setShowCustomization] = useState(false);
   const [showSectionOrder, setShowSectionOrder] = useState(false);
   const [exportStatusMsg, setExportStatusMsg] = useState<string | null>(null);
+  const [citationPickerPubId, setCitationPickerPubId] = useState<string>(
+    () => litDb.publications[0]?.id ?? ''
+  );
+  const [citationUsageNote, setCitationUsageNote] = useState('');
 
   const finalizedReports = useMemo(
     () => experiment.finalizedReports ?? [],
@@ -413,6 +441,90 @@ export function LabReportWorkspace({
     );
     return list;
   }, [supportSnap, precursorSnap]);
+
+  // Phase 9.2 Literature Citations: strictly frozen when viewing a finalized report
+  const resolvedLiteratureCitations: FinalizedLiteratureCitationSnapshot[] =
+    useMemo(() => {
+      if (activeFinalizedReport) {
+        return activeFinalizedReport.literatureCitationsSnapshot ?? [];
+      }
+      return buildFinalizedLiteratureCitationSnapshots(
+        reportConfig.selectedLiteratureCitations,
+        litDb
+      );
+    }, [activeFinalizedReport, reportConfig.selectedLiteratureCitations, litDb]);
+
+  const handleAddLiteratureCitation = () => {
+    if (isViewingFinalized || !citationPickerPubId) return;
+    const current = reportConfig.selectedLiteratureCitations ?? [];
+    if (current.some((c) => c.publicationId === citationPickerPubId)) return;
+    const pubObsIds = litDb.observations
+      .filter(
+        (o) =>
+          o.publicationId === citationPickerPubId &&
+          (o.reportedValue !== null || Boolean(o.reportedValueRange))
+      )
+      .map((o) => o.id);
+    const next: ExperimentLiteratureCitation[] = [
+      ...current,
+      {
+        publicationId: citationPickerPubId,
+        observationIds: pubObsIds,
+        usageNote: citationUsageNote.trim(),
+        addedAt: new Date().toISOString(),
+      },
+    ];
+    onUpdateReportConfig({
+      selectedLiteratureCitations: next,
+      includeScientificReferences: true,
+    });
+    setCitationUsageNote('');
+  };
+
+  const handleRemoveLiteratureCitation = (pubId: string) => {
+    if (isViewingFinalized) return;
+    const next = (reportConfig.selectedLiteratureCitations ?? []).filter(
+      (c) => c.publicationId !== pubId
+    );
+    onUpdateReportConfig({ selectedLiteratureCitations: next });
+  };
+
+  const handleExportReportCitations = (format: 'bibtex' | 'ris') => {
+    if (resolvedLiteratureCitations.length === 0) return;
+    const pseudoPubs = resolvedLiteratureCitations.map((c) => ({
+      id: c.publicationId,
+      citationKey: c.citationKey,
+      title: c.title,
+      authors: c.authors,
+      year: c.year,
+      journal: c.journal,
+      doi: c.doi,
+      authoritativeUrl: c.authoritativeUrl,
+      publicationType: c.publicationType,
+      topicTags: [],
+      fullTextAccess: 'abstract_and_secondary_metadata' as const,
+      bibliographicStatus: c.bibliographicStatus,
+      verificationStatus: c.verificationStatus,
+      researchRelevance: '',
+      sourceAccessDate: '',
+      accessLimitations: '',
+      isCuratedSeed: true,
+      revisionHistory: [],
+    }));
+    if (format === 'bibtex') {
+      triggerTextDownload(
+        exportPublicationsBibTeX(pseudoPubs),
+        `${effectiveExperiment.experimentId}-references.bib`,
+        'application/x-bibtex;charset=utf-8'
+      );
+    } else {
+      triggerTextDownload(
+        exportPublicationsRis(pseudoPubs),
+        `${effectiveExperiment.experimentId}-references.ris`,
+        'application/x-research-info-systems;charset=utf-8'
+      );
+    }
+  };
 
   const generatedAt = useMemo(
     () => new Date().toISOString().slice(0, 16).replace('T', ' '),
@@ -1262,6 +1374,127 @@ export function LabReportWorkspace({
                       className={inputBaseClass}
                     />
                   </div>
+
+                  {/* Cited SEA Literature Picker */}
+                  <div className="pt-3 border-t border-[#E5E7EB] space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[10.5px] uppercase tracking-[0.04em] font-semibold text-[#4B5563]">
+                        Cited SEA Literature ({resolvedLiteratureCitations.length})
+                      </span>
+                      {resolvedLiteratureCitations.length > 0 && (
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleExportReportCitations('bibtex')}
+                            className="px-2 py-0.5 text-[11px] font-medium bg-white border border-[#D1D5DB] rounded-[4px] text-[#374151] hover:bg-[#F3F4F6] cursor-pointer"
+                          >
+                            Export BibTeX
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleExportReportCitations('ris')}
+                            className="px-2 py-0.5 text-[11px] font-medium bg-white border border-[#D1D5DB] rounded-[4px] text-[#374151] hover:bg-[#F3F4F6] cursor-pointer"
+                          >
+                            Export RIS
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] gap-2 items-end">
+                      <div>
+                        <label
+                          htmlFor="report-lit-citation-select"
+                          className="block text-[10.5px] text-[#6B7280] mb-0.5"
+                        >
+                          Publication
+                        </label>
+                        <select
+                          id="report-lit-citation-select"
+                          value={citationPickerPubId}
+                          onChange={(e) => setCitationPickerPubId(e.target.value)}
+                          className={inputBaseClass}
+                        >
+                          <option value="">Select curated SEA publication...</option>
+                          {litDb.publications.map((pub) => (
+                            <option key={pub.id} value={pub.id}>
+                              {formatAuthorYearCitation(pub)} — {pub.title.slice(0, 68)}
+                              {pub.title.length > 68 ? '…' : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="report-lit-usage-note"
+                          className="block text-[10.5px] text-[#6B7280] mb-0.5"
+                        >
+                          Usage Context (Optional)
+                        </label>
+                        <input
+                          id="report-lit-usage-note"
+                          type="text"
+                          value={citationUsageNote}
+                          onChange={(e) => setCitationUsageNote(e.target.value)}
+                          placeholder="e.g., Baseline PZC reference for γ-Al₂O₃"
+                          className={inputBaseClass}
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        disabled={
+                          !citationPickerPubId ||
+                          (reportConfig.selectedLiteratureCitations ?? []).some(
+                            (c) => c.publicationId === citationPickerPubId
+                          )
+                        }
+                        onClick={handleAddLiteratureCitation}
+                        className="px-3 py-1.5 text-[12px] font-medium bg-[#111827] text-white rounded-[5px] hover:bg-[#1F2937] disabled:opacity-40 cursor-pointer whitespace-nowrap"
+                      >
+                        Cite Paper
+                      </button>
+                    </div>
+
+                    {resolvedLiteratureCitations.length > 0 && (
+                      <div className="space-y-1 pt-1">
+                        {resolvedLiteratureCitations.map((cit) => (
+                          <div
+                            key={cit.publicationId}
+                            className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-[#F8F9FA] border border-[#E5E7EB] rounded-[5px] text-[11.5px]"
+                          >
+                            <div className="min-w-0">
+                              <span className="font-semibold text-[#111827]">
+                                {cit.authorYear}
+                              </span>
+                              {cit.doi && (
+                                <span className="ml-2 font-mono text-[10.5px] text-[#0F52BA]">
+                                  {cit.doi}
+                                </span>
+                              )}
+                              <span className="ml-2 text-[10.5px] text-[#6B7280]">
+                                ({LITERATURE_VERIFICATION_LABELS[cit.verificationStatus]})
+                              </span>
+                              {cit.usageNote && (
+                                <span className="ml-2 text-[#4B5563]">
+                                  — {cit.usageNote}
+                                </span>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleRemoveLiteratureCitation(cit.publicationId)
+                              }
+                              aria-label={`Remove citation ${cit.authorYear}`}
+                              className="p-1 text-[#6B7280] hover:text-[#B91C1C] cursor-pointer shrink-0"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {/* Dataset & Saved Figure Selectors */}
@@ -1677,19 +1910,46 @@ export function LabReportWorkspace({
               case 'materials': {
                 if (!reportConfig.includeMaterialSnapshots) return null;
                 const n = nextNum();
+                const normBatch = ensureNormalizedSynthesisRecords(
+                  effectiveExperiment.batch
+                );
+                const suppLot = normBatch.supportBatchInstance;
+                const metalComps = normBatch.metalComponents ?? [];
+                const shorthand = formatCatalystShorthandIdentity(
+                  normBatch,
+                  [],
+                  []
+                );
                 return (
                   <section
                     key="materials"
                     data-report-section="materials"
-                    className="print-avoid-break space-y-2"
+                    className="print-avoid-break space-y-2.5"
                   >
-                    <h3 className="text-[11px] uppercase tracking-[0.07em] font-semibold text-[#4B5563]">
-                      {n}. Associated Material Snapshots (Experiment-Specific)
-                    </h3>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-[11px] uppercase tracking-[0.07em] font-semibold text-[#4B5563]">
+                        {n}. Associated Material Snapshots &amp; Catalyst Identity (
+                        {shorthand})
+                      </h3>
+                      {(normBatch.batchNumber || normBatch.setNumber) && (
+                        <span className="font-mono text-[11px] text-[#4B5563]">
+                          {[
+                            normBatch.batchNumber
+                              ? `Batch: ${normBatch.batchNumber}`
+                              : '',
+                            normBatch.setNumber
+                              ? `Set: ${normBatch.setNumber}`
+                              : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </span>
+                      )}
+                    </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[12px]">
                       <div className="border border-[#E5E7EB] p-3">
                         <div className="text-[10.5px] uppercase tracking-[0.05em] text-[#6B7280]">
-                          Support Material
+                          Support Material (Catalog Snapshot &amp; Lot Record)
                         </div>
                         {supportSnap ? (
                           <div className="mt-1 space-y-0.5">
@@ -1701,15 +1961,40 @@ export function LabReportWorkspace({
                               {supportSnap.supplierOrGrade || '—'}
                             </div>
                             <div className="font-mono tabular-nums text-[11px] text-[#4B5563]">
-                              BET:{' '}
+                              Catalog BET:{' '}
                               {formatScientificNumber(
                                 supportSnap.betSurfaceArea.value,
                                 1
                               )}{' '}
-                              {supportSnap.betSurfaceArea.unit} · PZC:{' '}
+                              {supportSnap.betSurfaceArea.unit} · Catalog PZC:{' '}
                               {formatScientificNumber(supportSnap.pzc.value, 2)}{' '}
                               {supportSnap.pzc.unit}
                             </div>
+                            {suppLot &&
+                              (suppLot.batchNo ||
+                                suppLot.measuredBetSurfaceAreaM2G !== null ||
+                                suppLot.measuredPzcPh !== null ||
+                                suppLot.lotHistoryOrPretreatment) && (
+                                <div className="pt-1 mt-1 border-t border-[#E5E7EB] font-mono text-[11px] text-[#111827]">
+                                  Physical Lot:{' '}
+                                  <strong>{suppLot.batchNo || 'Unspecified'}</strong>
+                                  {suppLot.measuredBetSurfaceAreaM2G !== null
+                                    ? ` · Lot BET: ${formatScientificNumber(
+                                        suppLot.measuredBetSurfaceAreaM2G,
+                                        1
+                                      )} m²/g`
+                                    : ''}
+                                  {suppLot.measuredPzcPh !== null
+                                    ? ` · Lot PZC: ${formatScientificNumber(
+                                        suppLot.measuredPzcPh,
+                                        2
+                                      )}`
+                                    : ''}
+                                  {suppLot.lotHistoryOrPretreatment
+                                    ? ` · History: ${suppLot.lotHistoryOrPretreatment}`
+                                    : ''}
+                                </div>
+                              )}
                             <div className="text-[11px] text-[#6B7280]">
                               Verification:{' '}
                               {VERIFICATION_LABELS[supportSnap.verificationStatus]}{' '}
@@ -1729,7 +2014,7 @@ export function LabReportWorkspace({
 
                       <div className="border border-[#E5E7EB] p-3">
                         <div className="text-[10.5px] uppercase tracking-[0.05em] text-[#6B7280]">
-                          Metal Precursor
+                          Primary Metal Precursor Snapshot
                         </div>
                         {precursorSnap ? (
                           <div className="mt-1 space-y-0.5">
@@ -1774,6 +2059,90 @@ export function LabReportWorkspace({
                         )}
                       </div>
                     </div>
+
+                    {/* Active Metal Components Table (1..N components) */}
+                    {metalComps.length > 0 && (
+                      <div className="overflow-x-auto print:overflow-visible">
+                        <table className="w-full text-left border-collapse text-[11px] border border-[#D1D5DB]">
+                          <thead>
+                            <tr className="bg-[#F3F4F6] border-b border-[#D1D5DB] font-semibold text-[#4B5563]">
+                              <th scope="col" className="py-1.5 px-2">
+                                Component
+                              </th>
+                              <th scope="col" className="py-1.5 px-2">
+                                Element (IUPAC AW)
+                              </th>
+                              <th scope="col" className="py-1.5 px-2">
+                                Assigned Precursor Snapshot
+                              </th>
+                              <th scope="col" className="py-1.5 px-2">
+                                Physical Form
+                              </th>
+                              <th scope="col" className="py-1.5 px-2 text-right">
+                                Target Ratio (wrt M1)
+                              </th>
+                              <th scope="col" className="py-1.5 px-2 text-right">
+                                Target Γ (µmol/m²)
+                              </th>
+                              <th scope="col" className="py-1.5 px-2 text-right">
+                                Target Loading (wt%)
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#E5E7EB]">
+                            {metalComps.map((mc) => {
+                              const mcSnap = mc.precursorSnapshot?.precursorData;
+                              return (
+                                <tr key={mc.id}>
+                                  <td className="py-1 px-2 font-mono font-semibold">
+                                    M{mc.componentOrder} ({mc.role})
+                                  </td>
+                                  <td className="py-1 px-2 font-mono">
+                                    {mc.elementSymbol} — {mc.elementName} (
+                                    {formatScientificNumber(
+                                      mc.atomicWeightGPerMol,
+                                      3
+                                    )}{' '}
+                                    g/mol)
+                                  </td>
+                                  <td className="py-1 px-2">
+                                    {mcSnap
+                                      ? `${mcSnap.name} (${mcSnap.formula})`
+                                      : 'Unspecified'}
+                                  </td>
+                                  <td className="py-1 px-2 font-mono">
+                                    {mc.precursorForm === 'stock_solution'
+                                      ? `Stock Soln (${formatScientificNumber(
+                                          mc.stockSolutionConcPpm,
+                                          1
+                                        )} ppm)`
+                                      : 'Solid Salt'}
+                                  </td>
+                                  <td className="py-1 px-2 text-right font-mono">
+                                    {formatScientificNumber(
+                                      mc.targetRatioWrtM1,
+                                      2
+                                    )}
+                                  </td>
+                                  <td className="py-1 px-2 text-right font-mono">
+                                    {formatScientificNumber(
+                                      mc.plannedSurfaceDensityUmolM2,
+                                      2
+                                    )}
+                                  </td>
+                                  <td className="py-1 px-2 text-right font-mono">
+                                    {formatScientificNumber(
+                                      mc.plannedMetalLoadingWtPct,
+                                      2
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
                   </section>
                 );
               }
@@ -1782,6 +2151,23 @@ export function LabReportWorkspace({
                 if (!reportConfig.includeBatchRecords && !hasResearchPlanContent)
                   return null;
                 const n = nextNum();
+                const normBatch = ensureNormalizedSynthesisRecords(
+                  effectiveExperiment.batch
+                );
+                const trialResultRows = buildTrialComponentResultMatrix(
+                  effectiveExperiment
+                );
+                const integratedMeasRows = buildIntegratedTrialMeasurementRows(
+                  effectiveExperiment
+                );
+                const postProc = normBatch.postProcessing;
+                const hasPostProc = Boolean(
+                  postProc &&
+                    (postProc.ambientDryingDescription ||
+                      postProc.ovenDryingTempC !== null ||
+                      postProc.reductionGasComposition ||
+                      postProc.reductionTempC !== null)
+                );
                 return (
                   <div
                     key="planned_vs_actual"
@@ -1789,9 +2175,9 @@ export function LabReportWorkspace({
                     className="space-y-4"
                   >
                     {reportConfig.includeBatchRecords && (
-                      <section className="print-avoid-break space-y-2">
+                      <section className="print-avoid-break space-y-2.5">
                         <h3 className="text-[11px] uppercase tracking-[0.07em] font-semibold text-[#4B5563]">
-                          {n}. Experimental Parameters (
+                          {n}. Experimental Parameters &amp; Synthesis Trials (
                           {reportConfig.mode === 'pre-experiment'
                             ? 'Planned Target Sheet'
                             : 'Planned vs. Actual Record'}
@@ -1937,6 +2323,149 @@ export function LabReportWorkspace({
                             </tbody>
                           </table>
                         </div>
+
+                        {/* Trial & Component Results Summary in Report (§19) */}
+                        {reportConfig.mode === 'post-experiment' &&
+                          trialResultRows.length > 0 && (
+                            <div className="overflow-x-auto print:overflow-visible pt-1">
+                              <div className="text-[11px] font-semibold text-[#374151] mb-1">
+                                Synthesis Trial &amp; Component Execution Results (
+                                {integratedMeasRows.length} Linked Measurements)
+                              </div>
+                              <table className="w-full text-left border-collapse text-[11px] border border-[#D1D5DB]">
+                                <thead>
+                                  <tr className="bg-[#F3F4F6] border-b border-[#D1D5DB] font-semibold text-[#4B5563]">
+                                    <th scope="col" className="py-1 px-2">
+                                      Trial
+                                    </th>
+                                    <th scope="col" className="py-1 px-2">
+                                      Component
+                                    </th>
+                                    <th
+                                      scope="col"
+                                      className="py-1 px-2 text-right"
+                                    >
+                                      Initial Conc.
+                                    </th>
+                                    <th
+                                      scope="col"
+                                      className="py-1 px-2 text-right"
+                                    >
+                                      Final Conc.
+                                    </th>
+                                    <th
+                                      scope="col"
+                                      className="py-1 px-2 text-right"
+                                    >
+                                      Verified ΔConc
+                                    </th>
+                                    <th
+                                      scope="col"
+                                      className="py-1 px-2 text-right"
+                                    >
+                                      Recorded Γ (µmol/m²)
+                                    </th>
+                                    <th
+                                      scope="col"
+                                      className="py-1 px-2 text-right"
+                                    >
+                                      Recorded Wt%
+                                    </th>
+                                    <th
+                                      scope="col"
+                                      className="py-1 px-2 text-right"
+                                    >
+                                      Ratio (wrt M1)
+                                    </th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-[#E5E7EB]">
+                                  {trialResultRows.map((tr) => (
+                                    <tr key={tr.id}>
+                                      <td className="py-1 px-2 font-mono">
+                                        {tr.trialLabel}
+                                      </td>
+                                      <td className="py-1 px-2 font-mono font-semibold">
+                                        M{tr.componentOrder}: {tr.elementSymbol}
+                                      </td>
+                                      <td className="py-1 px-2 text-right font-mono">
+                                        {tr.initialSummary.mean !== null
+                                          ? `${formatScientificNumber(
+                                              tr.initialSummary.mean,
+                                              2
+                                            )} ${tr.initialSummary.unit}`
+                                          : '—'}
+                                      </td>
+                                      <td className="py-1 px-2 text-right font-mono">
+                                        {tr.finalSummary.mean !== null
+                                          ? `${formatScientificNumber(
+                                              tr.finalSummary.mean,
+                                              2
+                                            )} ${tr.finalSummary.unit}`
+                                          : '—'}
+                                      </td>
+                                      <td className="py-1 px-2 text-right font-mono">
+                                        {tr.verifiedDeltaConc !== null
+                                          ? `${formatScientificNumber(
+                                              tr.verifiedDeltaConc,
+                                              2
+                                            )} ${tr.verifiedDeltaConcUnit}`
+                                          : '—'}
+                                      </td>
+                                      <td className="py-1 px-2 text-right font-mono">
+                                        {formatScientificNumber(
+                                          tr.recordedSurfaceDensityUmolM2,
+                                          2
+                                        )}
+                                      </td>
+                                      <td className="py-1 px-2 text-right font-mono">
+                                        {formatScientificNumber(
+                                          tr.recordedWeightLoadingWtPct,
+                                          2
+                                        )}
+                                      </td>
+                                      <td className="py-1 px-2 text-right font-mono">
+                                        {formatScientificNumber(
+                                          tr.recordedCompositionRatio,
+                                          2
+                                        )}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+
+                        {/* Post-Synthesis Drying & Reduction Summary */}
+                        {hasPostProc && postProc && (
+                          <div className="p-2 border border-[#E5E7EB] bg-[#F8F9FA] text-[11px] font-mono text-[#374151]">
+                            <strong>Post-Synthesis Treatment:</strong>{' '}
+                            {[
+                              postProc.ambientDryingDescription
+                                ? `Ambient: ${postProc.ambientDryingDescription}`
+                                : '',
+                              postProc.ovenDryingTempC !== null
+                                ? `Oven: ${postProc.ovenDryingTempC} °C (${
+                                    postProc.ovenDryingDurationHours ?? '—'
+                                  } h)`
+                                : '',
+                              postProc.reductionGasComposition ||
+                              postProc.reductionTempC !== null
+                                ? `Reduction: ${
+                                    postProc.reductionGasComposition || 'Gas'
+                                  } at ${postProc.reductionTempC ?? '—'} °C (${
+                                    postProc.reductionHeatingRateCPerMin ?? '—'
+                                  } °C/min, ${
+                                    postProc.reductionDurationHours ?? '—'
+                                  } h)`
+                                : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </div>
+                        )}
+
                         <div className="text-[11px] text-[#6B7280]">
                           Derived SEA domain outputs (
                           {calcBoundary.fields.map((f) => f.label).join(', ')}):{' '}
@@ -3487,7 +4016,8 @@ export function LabReportWorkspace({
               case 'references': {
                 if (
                   !reportConfig.includeScientificReferences ||
-                  allScientificReferences.length === 0
+                  (allScientificReferences.length === 0 &&
+                    resolvedLiteratureCitations.length === 0)
                 ) {
                   return null;
                 }
@@ -3496,28 +4026,118 @@ export function LabReportWorkspace({
                   <section
                     key="references"
                     data-report-section="references"
-                    className="print-avoid-break space-y-2 pt-2 border-t border-[#D1D5DB]"
+                    className="print-avoid-break space-y-2.5 pt-2 border-t border-[#D1D5DB]"
                   >
-                    <h3 className="text-[11px] uppercase tracking-[0.07em] font-semibold text-[#4B5563]">
-                      {n}. Associated Scientific References
-                    </h3>
-                    <ul className="divide-y divide-[#E5E7EB] border border-[#D1D5DB] text-[11px]">
-                      {allScientificReferences.map((ref) => (
-                        <li key={ref.id} className="p-2.5 space-y-0.5">
-                          <div className="font-medium text-[#111827]">
-                            {ref.title}{' '}
-                            <span className="font-normal text-[#4B5563]">
-                              — {ref.author}
-                              {ref.year ? ` (${ref.year})` : ''}
-                            </span>
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-[11px] uppercase tracking-[0.07em] font-semibold text-[#4B5563]">
+                        {n}. Associated Scientific References &amp; Literature Bibliography
+                      </h3>
+                      {resolvedLiteratureCitations.length > 0 && (
+                        <div className="flex items-center gap-1.5 no-print">
+                          <button
+                            type="button"
+                            onClick={() => handleExportReportCitations('bibtex')}
+                            className="px-2 py-0.5 text-[10px] font-mono border border-[#D1D5DB] rounded-[4px] bg-white text-[#111827] hover:border-[#0F52BA] cursor-pointer"
+                          >
+                            BibTeX
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleExportReportCitations('ris')}
+                            className="px-2 py-0.5 text-[10px] font-mono border border-[#D1D5DB] rounded-[4px] bg-white text-[#111827] hover:border-[#0F52BA] cursor-pointer"
+                          >
+                            RIS
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {resolvedLiteratureCitations.length > 0 && (
+                      <div className="space-y-1.5">
+                        <div className="text-[10px] uppercase tracking-[0.05em] font-semibold text-[#4B5563]">
+                          Cited SEA Literature ({resolvedLiteratureCitations.length})
+                          {isViewingFinalized
+                            ? ' — Immutable Finalized Citation Snapshot'
+                            : ''}
+                        </div>
+                        <ol className="divide-y divide-[#E5E7EB] border border-[#D1D5DB] text-[10.5px]">
+                          {resolvedLiteratureCitations.map((cite, idx) => (
+                            <li key={cite.publicationId} className="p-2.5 space-y-1">
+                              <div className="text-[#111827] leading-snug">
+                                <span className="font-mono font-semibold text-[#0F52BA] mr-1.5">
+                                  [{idx + 1}] {cite.authorYear}
+                                </span>
+                                {cite.formattedReference}
+                              </div>
+                              <div className="font-mono text-[9.5px] text-[#6B7280] flex flex-wrap items-center gap-x-2">
+                                <span>
+                                  Status:{' '}
+                                  {LITERATURE_VERIFICATION_LABELS[cite.verificationStatus]}
+                                </span>
+                                {cite.doi && (
+                                  <a
+                                    href={`https://doi.org/${cite.doi}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="text-[#0F52BA] underline"
+                                  >
+                                    https://doi.org/{cite.doi}
+                                  </a>
+                                )}
+                                {cite.usageNote && (
+                                  <span className="text-[#374151]">
+                                    · Context: {cite.usageNote}
+                                  </span>
+                                )}
+                              </div>
+                              {cite.citedObservations.length > 0 && (
+                                <div className="text-[9.5px] font-mono text-[#4B5563] pl-3 border-l-2 border-[#E5E7EB] space-y-0.5">
+                                  {cite.citedObservations.map((co) => (
+                                    <div key={co.observationId}>
+                                      {co.materialLabel} · {co.quantityLabel}:{' '}
+                                      {co.reportedValue !== null
+                                        ? `${co.isApproximate ? '~' : ''}${co.reportedValue} ${co.originalUnit}`
+                                        : co.reportedValueRange
+                                          ? `${co.isApproximate ? '~' : ''}${co.reportedValueRange} ${co.originalUnit}`
+                                          : 'not extracted'}{' '}
+                                      ({co.sourceLocation};{' '}
+                                      {LITERATURE_VERIFICATION_LABELS[co.verificationStatus]})
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </li>
+                          ))}
+                        </ol>
+                      </div>
+                    )}
+
+                    {allScientificReferences.length > 0 && (
+                      <div className="space-y-1">
+                        {resolvedLiteratureCitations.length > 0 && (
+                          <div className="text-[10px] uppercase tracking-[0.05em] font-semibold text-[#4B5563]">
+                            Material Snapshot References ({allScientificReferences.length})
                           </div>
-                          <div className="font-mono text-[10px] text-[#6B7280]">
-                            {ref.sourceLabel} · {ref.verification} · DOI/URL:{' '}
-                            {ref.doiOrUrl}
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
+                        )}
+                        <ul className="divide-y divide-[#E5E7EB] border border-[#D1D5DB] text-[11px]">
+                          {allScientificReferences.map((ref) => (
+                            <li key={ref.id} className="p-2.5 space-y-0.5">
+                              <div className="font-medium text-[#111827]">
+                                {ref.title}{' '}
+                                <span className="font-normal text-[#4B5563]">
+                                  — {ref.author}
+                                  {ref.year ? ` (${ref.year})` : ''}
+                                </span>
+                              </div>
+                              <div className="font-mono text-[10px] text-[#6B7280]">
+                                {ref.sourceLabel} · {ref.verification} · DOI/URL:{' '}
+                                {ref.doiOrUrl}
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
                   </section>
                 );
               }

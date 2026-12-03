@@ -17,6 +17,7 @@ import {
   AnalyticalFigureConfiguration,
   AnalyticalQualityIssueCategory,
   AnalyticalReviewStatus,
+  ActiveModule,
   AnalyticalSession,
   AnalyticalWorkspaceTab,
   CalibrationDataset,
@@ -28,7 +29,9 @@ import {
   InstrumentImportRecord,
   InstrumentMeasurement,
   InstrumentType,
+  ResearchAnalyticsTab,
   SampleStage,
+  SurveyWorkspaceTab,
 } from '../../domain/models/types';
 import {
   getActiveAnalyte,
@@ -81,6 +84,16 @@ export interface DilutionStandardsWorkspaceProps {
   templates: ImportMappingTemplate[];
   requestedTab?: AnalyticalWorkspaceTab | null;
   navigationNonce?: number;
+  highlightRecordId?: string | null;
+  onNavigateToContext?: (target: {
+    module: ActiveModule;
+    surveyDatasetId?: string;
+    analyticalSessionId?: string;
+    surveyTab?: SurveyWorkspaceTab;
+    analyticalTab?: AnalyticalWorkspaceTab;
+    analyticsTab?: ResearchAnalyticsTab;
+    highlightRecordId?: string | null;
+  }) => void;
 
   // Session Management
   onSelectSession: (sessionId: string) => void;
@@ -178,6 +191,9 @@ export interface DilutionStandardsWorkspaceProps {
     patch: Partial<InstrumentMeasurement>
   ) => void;
   onUpdateSample: (rowId: string, patch: Partial<InstrumentMeasurement>) => void;
+  onApplySamplePatches: (
+    patches: Array<{ rowId: string; patch: Partial<InstrumentMeasurement> }>
+  ) => void;
   onDeleteSample: (rowId: string) => void;
   onDeleteSamplesBulk: (rowIds: string[]) => void;
 
@@ -240,6 +256,8 @@ export function DilutionStandardsWorkspace({
   templates,
   requestedTab,
   navigationNonce,
+  highlightRecordId,
+  onNavigateToContext,
   onSelectSession,
   onCreateSession,
   onLoadSyntheticSession,
@@ -265,6 +283,7 @@ export function DilutionStandardsWorkspace({
   onDuplicateSamples,
   onBulkUpdateSamples,
   onUpdateSample,
+  onApplySamplePatches,
   onDeleteSample,
   onDeleteSamplesBulk,
   onSaveTemplate,
@@ -682,12 +701,19 @@ export function DilutionStandardsWorkspace({
               experiment={experiment}
               session={activeSession}
               activeAnalyte={activeAnalyte}
+              activeCalDataset={activeCalDataset}
+              calibrationAnalysis={calibrationAnalysis}
+              highlightRecordId={highlightRecordId}
+              navigationNonce={navigationNonce}
+              onNavigateToContext={onNavigateToContext}
+              onSwitchAnalyticalTab={setActiveTab}
               templates={templates}
               onAddSample={onAddSample}
               onAddSamplesBulk={onAddSamplesBulk}
               onDuplicateSamples={onDuplicateSamples}
               onBulkUpdateSamples={onBulkUpdateSamples}
               onUpdateSample={onUpdateSample}
+              onApplySamplePatches={onApplySamplePatches}
               onDeleteSample={onDeleteSample}
               onDeleteSamplesBulk={onDeleteSamplesBulk}
               onSaveTemplate={onSaveTemplate}

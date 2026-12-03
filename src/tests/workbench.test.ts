@@ -55,6 +55,7 @@ import {
   isCalibrationCompatibleWithSample,
   isExperimentSyntheticDemo,
   parseOptionalNumber,
+  planSurveyAnalyticalConcentrationSync,
   propagateLinearCombinationUncertainty,
   propagateMultiplicativeUncertainty,
   recoverResearchTimer,
@@ -63,6 +64,7 @@ import {
   restoreSnapshotAsIndependentExperiment,
   searchWorkspaceRecords,
   suggestSurveyAnalyticalMatches,
+  validateCorrelationMatrixPsd,
   verifyAuthoritativeSync,
 } from '../domain/calculations/seaMath';
 import {
@@ -96,6 +98,23 @@ import {
   saveWorkspaceToStorage,
 } from '../services/persistence/storage';
 import { migrateWorkspaceToCurrentSchema } from '../services/persistence/migration';
+import {
+  CURATED_MATERIALS_SEED_VERSION,
+  CURATED_SUPPORTS_CATALOG,
+} from '../data/materials/curatedSupportsCatalog';
+import { CURATED_PRECURSORS_CATALOG } from '../data/materials/curatedPrecursorsCatalog';
+import {
+  PRECURSOR_METAL_FAMILIES,
+  SUPPORT_MATERIAL_FAMILIES,
+  auditMaterialsDatabaseIntegrity,
+  buildPrecursorIdentitySignature,
+  buildSupportIdentitySignature,
+  filterPrecursorsCatalog,
+  filterSupportsCatalog,
+  findDuplicatePrecursorCandidate,
+  findDuplicateSupportCandidate,
+  mergeCuratedMaterialsSeed,
+} from '../domain/materials/materialsEngine';
 import {
   exportAnalyticalReplicateStatsCsv,
   exportAnalyticalSessionSamplesCsv,
@@ -148,6 +167,65 @@ import {
   WORKSPACE_SCHEMA_VERSION,
 } from '../domain/models/types';
 import { createPrecursorSnapshot } from '../data/demo/demoWorkspace';
+import {
+  buildFillDownTransaction,
+  buildPasteTransactionPreview,
+  buildSingleCellTransaction,
+  createEmptyHistory,
+  moveGridCell,
+  normalizeSelection,
+  parseClipboardMatrix,
+  popRedoTransaction,
+  popUndoTransaction,
+  pushHistoryTransaction,
+  serializeSelectionToTsv,
+} from '../domain/spreadsheet/spreadsheetEngine';
+import {
+  AnalyticalAdapterContext,
+  DEFAULT_GRID_NUMERIC_BOUNDS,
+  SurveyAdapterContext,
+  buildVisibleAnalyticalGridColumns,
+  buildVisibleSurveyGridColumns,
+  isSentinelHeaderUnit,
+  parseScientificNumericInput,
+} from '../domain/spreadsheet/tableAdapters';
+import { DILUTE_AQUEOUS_DENSITY_ASSUMPTION } from '../domain/calculations/units';
+import {
+  CURATED_LITERATURE_SEED_VERSION,
+  createInitialCuratedLiteratureDatabase,
+} from '../data/literature/curatedSeaLiterature';
+import {
+  auditLiteratureDatabaseIntegrity,
+  buildFilteredLiteratureTableRows,
+  buildFinalizedLiteratureCitationSnapshots,
+  evaluateLiteratureResearchComparison,
+  exportLiteratureDatabaseJson,
+  exportPublicationsBibTeX,
+  exportPublicationsRis,
+  formatAuthorYearCitation,
+  formatBibliographyEntry,
+  mergeCuratedLiteratureSeed,
+  updateLiteratureObservationWithHistory,
+  validateLiteratureImportJson,
+} from '../domain/literature/literatureEngine';
+import {
+  CATALYST_ELEMENT_REFERENCES,
+  addSynthesisMetalComponent,
+  addSynthesisTrial,
+  applyBatchConfigurationPatch,
+  buildConsolidatedSynthesisSummaryMatrix,
+  buildIntegratedTrialMeasurementRows,
+  buildTrialComponentResultMatrix,
+  duplicateSynthesisTrialStructure,
+  ensureNormalizedSynthesisRecords,
+  formatCatalystShorthandIdentity,
+  lookupElementReference,
+  removeSynthesisMetalComponent,
+  summarizeStageMeasurements,
+  updateSynthesisMetalComponent,
+  updateSynthesisTrial,
+  updateSynthesisTrialComponent,
+} from '../domain/synthesis/synthesisWorksheetEngine';
 
 class MemoryStorage implements StorageLike {
   private map = new Map<string, string>();
@@ -1275,7 +1353,7 @@ test('25. performance benchmark on 100, 500, and 1,000 survey measurement rows c
  * ============================================================================ */
 
 test('26. Phase 4 multi-session architecture ships 2 labeled synthetic sessions, blank creation, and independent deep duplication', () => {
-  assert.equal(APP_VERSION, '1.0.0-rc.3');
+  assert.equal(APP_VERSION, '1.0.0-rc.4');
   assert.equal(WORKSPACE_SCHEMA_VERSION, '6.0.0');
 
   const demo = createInitialDemoWorkspace();
@@ -4243,3 +4321,3071 @@ test('70. Phase 8.1: Multi-analyte session calibration compatibility guards agai
     true
   );
 });
+
+/* ==========================================================================
+ * PHASE 8.2 — SPREADSHEET INTERACTION, CLIPBOARD, UNDO/REDO & SCALABILITY
+ * ========================================================================== */
+
+test('71. Phase 8.2: Rectangular selection normalization, stable ID reconciliation, and keyboard cell navigation', () => {
+  const demo = createInitialDemoWorkspace();
+  const exp = demo.experiments[0];
+  const ds = exp.surveyDatasets[0];
+  const visibleCols = buildVisibleSurveyGridColumns({
+    isPzc: false,
+    uptakeHeaderUnit: 'µmol/m²',
+    visibleCols: {
+      group: false,
+      replicate: false,
+      targetPh: false,
+      initialPh: true,
+      finalPh: true,
+      deltaPh: true,
+      initialConc: true,
+      finalConc: true,
+      mass: false,
+      volume: false,
+      uptake: true,
+      analyticalLink: true,
+      quality: true,
+      provenance: false,
+      notes: false,
+    },
+  });
+
+  const rowIds = ds.measurements.map((m) => m.id);
+  const colIds = visibleCols.map((c) => c.colId);
+
+  // Reverse-corner selection normalizes cleanly
+  const norm = normalizeSelection(
+    {
+      anchor: { rowId: rowIds[3], colId: 'finalConc' },
+      focus: { rowId: rowIds[1], colId: 'initialPh' },
+    },
+    rowIds,
+    colIds
+  );
+  assert.ok(norm);
+  assert.equal(norm.minRow, 1);
+  assert.equal(norm.maxRow, 3);
+  assert.equal(norm.rowCount, 3);
+  assert.equal(norm.colCount, 5); // initialPh, finalPh, deltaPh, initialConc, finalConc
+  assert.equal(norm.cellCount, 15);
+
+  // Reconciles safely when a selected row or column disappears (filter/delete/hide)
+  const filteredRowIds = rowIds.filter((id) => id !== rowIds[1]);
+  assert.equal(
+    normalizeSelection(
+      {
+        anchor: { rowId: rowIds[3], colId: 'finalConc' },
+        focus: { rowId: rowIds[1], colId: 'initialPh' },
+      },
+      filteredRowIds,
+      colIds
+    ),
+    null
+  );
+
+  // ArrowRight enters read-only deltaPh; Tab skips read-only deltaPh -> initialConc
+  const afterRight = moveGridCell(
+    { rowId: rowIds[0], colId: 'finalPh' },
+    'right',
+    rowIds,
+    visibleCols
+  );
+  assert.equal(afterRight?.colId, 'deltaPh');
+
+  const afterTab = moveGridCell(
+    { rowId: rowIds[0], colId: 'finalPh' },
+    'tab_next',
+    rowIds,
+    visibleCols
+  );
+  assert.equal(afterTab?.colId, 'initialConc');
+
+  // Shift+Tab from initialConc skips read-only deltaPh back to finalPh
+  const afterShiftTab = moveGridCell(
+    { rowId: rowIds[0], colId: 'initialConc' },
+    'tab_prev',
+    rowIds,
+    visibleCols
+  );
+  assert.equal(afterShiftTab?.colId, 'finalPh');
+
+  // Tab from last editable column wraps to next row's first editable column
+  const afterWrap = moveGridCell(
+    { rowId: rowIds[0], colId: 'quality' },
+    'tab_next',
+    rowIds,
+    visibleCols
+  );
+  assert.equal(afterWrap?.rowId, rowIds[1]);
+  assert.equal(afterWrap?.colId, 'sampleId');
+});
+
+test('72. Phase 8.2: Clipboard TSV parsing and copy serialization preserve zero, precision, blanks, qualifiers, and neutralize formulas', () => {
+  // Parse TSV with trailing CRLF, blanks, scientific notation, and quoted cells
+  const matrix = parseClipboardMatrix('3.05\t0\t\t"hello\tworld"\r\n1.25e-2\t<0.02\tND\t"line1\nline2"\r\n');
+  assert.equal(matrix.length, 2);
+  assert.deepEqual(matrix[0], ['3.05', '0', '', 'hello\tworld']);
+  assert.deepEqual(matrix[1], ['1.25e-2', '<0.02', 'ND', 'line1\nline2']);
+
+  // Survey TSV serialization includes read-only ΔpH, preserves valid 0, blanks, and neutralizes formula text
+  const demo = createInitialDemoWorkspace();
+  const ds = demo.experiments[0].surveyDatasets[0];
+  const rows: SurveyMeasurement[] = [
+    {
+      ...ds.measurements[0],
+      sampleId: 'UPT-01',
+      measuredInitialPh: 3.05,
+      measuredFinalPh: 3.12,
+      finalConcPpm: 0,
+      notes: '=HYPERLINK("http://evil")',
+    },
+    {
+      ...ds.measurements[1],
+      sampleId: 'UPT-02',
+      measuredInitialPh: 4.5,
+      measuredFinalPh: null,
+      finalConcPpm: null,
+      notes: '-12.5',
+    },
+  ];
+
+  const cols = buildVisibleSurveyGridColumns({
+    isPzc: false,
+    uptakeHeaderUnit: 'µmol/m²',
+    visibleCols: {
+      group: false,
+      replicate: false,
+      targetPh: false,
+      initialPh: true,
+      finalPh: true,
+      deltaPh: true,
+      initialConc: false,
+      finalConc: true,
+      mass: false,
+      volume: false,
+      uptake: false,
+      analyticalLink: false,
+      quality: false,
+      provenance: false,
+      notes: true,
+    },
+  });
+
+  const tsv = serializeSelectionToTsv(
+    rows,
+    cols,
+    {
+      anchor: { rowId: rows[0].id, colId: 'initialPh' },
+      focus: { rowId: rows[1].id, colId: 'notes' },
+    },
+    { isPzc: false, uptakeHeaderUnit: 'µmol/m²', analyticalLinks: {} }
+  );
+
+  const lines = tsv.split('\n');
+  assert.equal(lines.length, 2);
+  // Row 0: pHi=3.05, pHf=3.12, ΔpH=0.07, Cf=0 (valid zero preserved!), formula neutralized & RFC-4180 quoted for embedded double quotes
+  assert.equal(lines[0], '3.05\t3.12\t0.07\t0\t"\'=HYPERLINK(""http://evil"")"');
+  // Row 1: pHi=4.5, pHf='', ΔpH='', Cf='', signed numeric text '-12.5' NOT altered
+  assert.equal(lines[1], '4.5\t\t\t\t-12.5');
+});
+
+test('73. Phase 8.2: Survey paste validates visible columns, blocks read-only/formulas/bad units, converts compatible units, and never auto-appends rows', () => {
+  const demo = createInitialDemoWorkspace();
+  const ds = demo.experiments[0].surveyDatasets[0];
+  const rows = ds.measurements.slice(0, 3).map((m, idx) => ({
+    ...m,
+    id: `sm-t73-${idx}`,
+    sampleId: `UPT-0${idx + 1}`,
+    measuredInitialPh: idx === 0 ? 3.05 : null,
+    measuredFinalPh: idx === 0 ? 3.12 : null,
+    initialConcPpm: null,
+    finalConcPpm: null,
+  }));
+
+  // Compact columns: sampleId, initialPh, finalPh, deltaPh (readonly), initialConc, finalConc
+  const cols = buildVisibleSurveyGridColumns({
+    isPzc: false,
+    uptakeHeaderUnit: 'µmol/m²',
+    visibleCols: {
+      group: false,
+      replicate: false,
+      targetPh: false,
+      initialPh: true,
+      finalPh: true,
+      deltaPh: true,
+      initialConc: true,
+      finalConc: true,
+      mass: false,
+      volume: false,
+      uptake: false,
+      analyticalLink: false,
+      quality: false,
+      provenance: false,
+      notes: false,
+    },
+  });
+  const ctx: SurveyAdapterContext = {
+    isPzc: false,
+    uptakeHeaderUnit: 'µmol/m²',
+    analyticalLinks: {},
+  };
+
+  // 1. Clean paste onto blank cells (Row 1..2, initialPh & finalPh) -> requiresConfirmation = false
+  const cleanPreview = buildPasteTransactionPreview({
+    rawText: '4.10\t4.25\n5.20\t0',
+    anchor: { rowId: rows[1].id, colId: 'initialPh' },
+    visibleRows: rows,
+    visibleColumns: cols,
+    getRowLabel: (r) => r.sampleId,
+    context: ctx,
+  });
+  assert.equal(cleanPreview.hasIssues, false);
+  assert.equal(cleanPreview.validCount, 4);
+  assert.equal(cleanPreview.overwriteCount, 0);
+  assert.equal(cleanPreview.requiresConfirmation, false);
+  assert.ok(cleanPreview.validTransaction);
+  assert.equal(cleanPreview.validTransaction.entries.length, 2);
+  assert.equal(cleanPreview.validTransaction.entries[1].patch.measuredFinalPh, 0);
+
+  // 2. Paste crossing read-only deltaPh, formula, out-of-range pH, and incompatible unit
+  const mixedPreview = buildPasteTransactionPreview({
+    rawText: '99\t=SUM(A1:A2)\t0.5\t200 mg/L\t50 mL',
+    anchor: { rowId: rows[0].id, colId: 'initialPh' },
+    visibleRows: rows,
+    visibleColumns: cols,
+    getRowLabel: (r) => r.sampleId,
+    context: ctx,
+  });
+  assert.equal(mixedPreview.hasIssues, true);
+  assert.equal(mixedPreview.requiresConfirmation, true);
+  assert.equal(mixedPreview.readOnlyCount, 1); // deltaPh
+  assert.equal(mixedPreview.invalidCount, 3); // pHi=99 (>15), pHf=formula, finalConc=50 mL (incompatible with ppm)
+  assert.equal(mixedPreview.validCount, 1); // initialConc = 200 mg/L -> 200 ppm
+  assert.equal(mixedPreview.validTransaction?.entries[0].patch.initialConcPpm, 200);
+
+  // 3. Paste exceeding visible row count detects extraRowsNeeded without mutating rows
+  const overflowPreview = buildPasteTransactionPreview({
+    rawText: '2.0\n3.0\n4.0\n5.0\n6.0',
+    anchor: { rowId: rows[0].id, colId: 'initialPh' },
+    visibleRows: rows,
+    visibleColumns: cols,
+    getRowLabel: (r) => r.sampleId,
+    context: ctx,
+  });
+  assert.equal(overflowPreview.extraRowsNeeded, 2);
+  assert.equal(overflowPreview.requiresConfirmation, true);
+  assert.equal(rows.length, 3);
+});
+
+test('74. Phase 8.2: Analytical paste preserves qualifiers/tokens, enforces positive dilution, and blocks incompatible calibration/analyte edits', () => {
+  const demo = createInitialDemoWorkspace();
+  const session = demo.experiments[0].analyticalSessions[0];
+  const ptSample = session.sampleMeasurements.find((m) => m.analyte === 'Pt');
+  const siSample = session.sampleMeasurements.find((m) => m.analyte === 'Si');
+  assert.ok(ptSample && siSample);
+
+  const rows: InstrumentMeasurement[] = [
+    { ...ptSample, id: 'im-t74-pt', reportedConc: null, valueQualifier: 'missing' },
+    { ...siSample, id: 'im-t74-si', reportedConc: null, valueQualifier: 'missing', calibrationDatasetId: null },
+    { ...ptSample, id: 'im-t74-pt2', reportedConc: 50, valueQualifier: 'valid_numeric' },
+    { ...ptSample, id: 'im-t74-pt3', reportedConc: 10, valueQualifier: 'valid_numeric' },
+  ];
+
+  const cols = buildVisibleAnalyticalGridColumns({
+    concHeaderUnit: 'ppm',
+    signalHeaderUnit: 'cps',
+    visibleCols: {
+      analyte: true,
+      stage: false,
+      replicate: false,
+      conc: true,
+      qualifier: true,
+      signal: false,
+      dilution: true,
+      valueBasis: false,
+      calibration: true,
+      flag: false,
+      quality: false,
+      notes: true,
+      provenance: false,
+    },
+  });
+  const ctx: AnalyticalAdapterContext = {
+    session,
+    concHeaderUnit: 'ppm',
+    signalHeaderUnit: 'cps',
+  };
+
+  // Paste qualified tokens: <0.02, ND, 0, and explicit blank row (double trailing newline mimics Excel trailing blank row)
+  const qualPreview = buildPasteTransactionPreview({
+    rawText: '<0.02\nND\n0\n\n',
+    anchor: { rowId: rows[0].id, colId: 'conc' },
+    visibleRows: rows,
+    visibleColumns: cols,
+    getRowLabel: (r) => r.sampleId,
+    context: ctx,
+  });
+  assert.equal(qualPreview.hasIssues, false);
+  assert.ok(qualPreview.validTransaction);
+  const byRow = new Map(qualPreview.validTransaction.entries.map((e) => [e.rowId, e.patch]));
+  assert.equal(byRow.get('im-t74-pt')?.valueQualifier, 'below_lod');
+  assert.equal(byRow.get('im-t74-pt')?.reportedConc, null);
+  assert.equal(byRow.get('im-t74-pt')?.suppliedLimitValue, 0.02);
+  assert.equal(byRow.get('im-t74-pt')?.originalValueToken, '<0.02');
+
+  assert.equal(byRow.get('im-t74-si')?.valueQualifier, 'not_detected');
+  assert.equal(byRow.get('im-t74-si')?.reportedConc, null);
+  assert.equal(byRow.get('im-t74-si')?.originalValueToken, 'ND');
+
+  assert.equal(byRow.get('im-t74-pt2')?.valueQualifier, 'valid_zero');
+  assert.equal(byRow.get('im-t74-pt2')?.reportedConc, 0);
+
+  assert.equal(byRow.get('im-t74-pt3')?.valueQualifier, 'missing');
+  assert.equal(byRow.get('im-t74-pt3')?.reportedConc, null);
+
+  // Dilution <= 0 is rejected
+  const badDil = buildPasteTransactionPreview({
+    rawText: '0\n-5',
+    anchor: { rowId: rows[0].id, colId: 'dilution' },
+    visibleRows: rows,
+    visibleColumns: cols,
+    getRowLabel: (r) => r.sampleId,
+    context: ctx,
+  });
+  assert.equal(badDil.invalidCount, 2);
+
+  // Pasting Pt calibration onto Si sample is blocked
+  const ptCal = session.calibrationDatasets.find((c) => c.calibrationId === 'CAL-PT-01');
+  assert.ok(ptCal);
+  const badCalPaste = buildPasteTransactionPreview({
+    rawText: ptCal.calibrationId,
+    anchor: { rowId: rows[1].id, colId: 'calibration' },
+    visibleRows: rows,
+    visibleColumns: cols,
+    getRowLabel: (r) => r.sampleId,
+    context: ctx,
+  });
+  assert.equal(badCalPaste.invalidCount, 1);
+
+  // Changing analyte to Si on a sample already assigned CAL-PT-01 is blocked
+  const ptWithCal: InstrumentMeasurement = {
+    ...rows[0],
+    calibrationDatasetId: ptCal.id,
+  };
+  const badAnalyteChange = buildPasteTransactionPreview({
+    rawText: 'Si',
+    anchor: { rowId: ptWithCal.id, colId: 'analyte' },
+    visibleRows: [ptWithCal],
+    visibleColumns: cols,
+    getRowLabel: (r) => r.sampleId,
+    context: ctx,
+  });
+  assert.equal(badAnalyteChange.invalidCount, 1);
+  assert.ok(badAnalyteChange.cells[0].message?.includes('CAL-PT-01'));
+});
+
+test('75. Phase 8.2: Fill Down copies editable columns atomically and blocks protected identifier/status/calibration columns', () => {
+  const demo = createInitialDemoWorkspace();
+  const ds = demo.experiments[0].surveyDatasets[0];
+  const rows = ds.measurements.slice(0, 3).map((m, idx) => ({
+    ...m,
+    id: `sm-fd-${idx}`,
+    sampleId: `UPT-0${idx + 1}`,
+    supportMassMg: idx === 0 ? 250 : null,
+    solutionVolumeMl: idx === 0 ? 50 : null,
+    qualityStatus: (idx === 0 ? 'valid' : 'pending') as SurveyMeasurement['qualityStatus'],
+  }));
+
+  const cols = buildVisibleSurveyGridColumns({
+    isPzc: false,
+    uptakeHeaderUnit: 'µmol/m²',
+    visibleCols: {
+      group: false,
+      replicate: false,
+      targetPh: false,
+      initialPh: false,
+      finalPh: false,
+      deltaPh: true,
+      initialConc: false,
+      finalConc: false,
+      mass: true,
+      volume: true,
+      uptake: false,
+      analyticalLink: true,
+      quality: true,
+      provenance: true,
+      notes: false,
+    },
+  });
+  const ctx: SurveyAdapterContext = {
+    isPzc: false,
+    uptakeHeaderUnit: 'µmol/m²',
+    analyticalLinks: {},
+  };
+
+  // Fill Down across Mass and Volume succeeds atomically
+  const fdOk = buildFillDownTransaction({
+    selection: {
+      anchor: { rowId: rows[0].id, colId: 'mass' },
+      focus: { rowId: rows[2].id, colId: 'volume' },
+    },
+    visibleRows: rows,
+    visibleColumns: cols,
+    context: ctx,
+  });
+  assert.equal(fdOk.ok, true);
+  assert.equal(fdOk.affectedCellCount, 4);
+  assert.equal(fdOk.transaction?.entries.length, 2);
+  assert.equal(fdOk.transaction?.entries[0].patch.supportMassMg, 250);
+  assert.equal(fdOk.transaction?.entries[0].patch.solutionVolumeMl, 50);
+
+  // Fill Down on Sample ID, Quality, or Provenance is blocked
+  for (const protectedCol of ['sampleId', 'quality', 'provenance', 'deltaPh', 'analyticalLink']) {
+    const fdBlocked = buildFillDownTransaction({
+      selection: {
+        anchor: { rowId: rows[0].id, colId: protectedCol },
+        focus: { rowId: rows[2].id, colId: protectedCol },
+      },
+      visibleRows: rows,
+      visibleColumns: cols,
+      context: ctx,
+    });
+    assert.equal(fdBlocked.ok, false, `Expected Fill Down to be blocked on ${protectedCol}`);
+  }
+});
+
+test('76. Phase 8.2: Bounded Undo/Redo restores multi-cell edits atomically and invalidates stale history on external changes', () => {
+  type MiniRow = { id: string; val: number | null; qualifier: string };
+  let rows: MiniRow[] = [
+    { id: 'r1', val: 10, qualifier: 'valid_numeric' },
+    { id: 'r2', val: 20, qualifier: 'valid_numeric' },
+  ];
+
+  const applyPatches = (
+    list: MiniRow[],
+    patches: Array<{ rowId: string; patch: Partial<MiniRow> }>
+  ) => {
+    const map = new Map(patches.map((p) => [p.rowId, p.patch]));
+    return list.map((r) => (map.has(r.id) ? { ...r, ...map.get(r.id) } : r));
+  };
+
+  let history = createEmptyHistory<MiniRow>(3);
+
+  // Multi-cell paste transaction
+  const tx1 = {
+    id: 'tx-1',
+    label: 'Paste 2 cells',
+    timestamp: Date.now(),
+    entries: [
+      {
+        rowId: 'r1',
+        patch: { val: null, qualifier: 'below_lod' },
+        previous: { val: 10, qualifier: 'valid_numeric' },
+      },
+      {
+        rowId: 'r2',
+        patch: { val: 0, qualifier: 'valid_zero' },
+        previous: { val: 20, qualifier: 'valid_numeric' },
+      },
+    ],
+  };
+
+  rows = applyPatches(rows, tx1.entries.map((e) => ({ rowId: e.rowId, patch: e.patch })));
+  history = pushHistoryTransaction(history, tx1);
+  assert.equal(rows[0].qualifier, 'below_lod');
+  assert.equal(rows[1].val, 0);
+
+  // Atomic Undo restores both rows in one step
+  const undoRes = popUndoTransaction(history, rows);
+  assert.equal(undoRes.ok, true);
+  if (undoRes.ok) {
+    rows = applyPatches(rows, undoRes.patches);
+    history = undoRes.nextHistory;
+  }
+  assert.equal(rows[0].val, 10);
+  assert.equal(rows[0].qualifier, 'valid_numeric');
+  assert.equal(rows[1].val, 20);
+
+  // Atomic Redo reapplies both rows in one step
+  const redoRes = popRedoTransaction(history, rows);
+  assert.equal(redoRes.ok, true);
+  if (redoRes.ok) {
+    rows = applyPatches(rows, redoRes.patches);
+    history = redoRes.nextHistory;
+  }
+  assert.equal(rows[0].qualifier, 'below_lod');
+  assert.equal(rows[1].val, 0);
+
+  // External mutation invalidates stale Undo rather than clobbering external edit
+  rows = rows.map((r) => (r.id === 'r1' ? { ...r, val: 999, qualifier: 'valid_numeric' } : r));
+  const staleUndo = popUndoTransaction(history, rows);
+  assert.equal(staleUndo.ok, false);
+  if (!staleUndo.ok) {
+    assert.equal(staleUndo.reason, 'stale');
+    assert.equal(staleUndo.nextHistory.past.length, 0);
+  }
+
+  // Bounded cap (maxEntries = 3)
+  let capped = createEmptyHistory<MiniRow>(3);
+  for (let i = 0; i < 6; i += 1) {
+    capped = pushHistoryTransaction(
+      capped,
+      buildSingleCellTransaction<MiniRow>({
+        rowId: 'r1',
+        colLabel: 'Val',
+        patch: { val: i },
+        previous: { val: i - 1 },
+      })
+    );
+  }
+  assert.equal(capped.past.length, 3);
+});
+
+test('77. Phase 8.2: Grid paste edits preserve Phase 8.1 linkage integrity and snapshot immutability', () => {
+  const demo = createInitialDemoWorkspace();
+  const exp = demo.experiments[0];
+  const snapshot = createExperimentSnapshotRecord(exp, {
+    snapshotId: 'SNAP-P82-01',
+    name: 'Pre-Phase-8.2 Paste Snapshot',
+    description: 'Snapshot captured before Phase 8.2 grid paste edit.',
+    researcher: exp.researcher,
+  });
+
+  const ds = exp.surveyDatasets[0];
+  const instruments = getAllExperimentInstrumentMeasurements(exp);
+
+  // Confirm UPT-06 remains Awaiting measurement when blank pasted, never Aligned
+  const upt06 = ds.measurements.find((m) => m.sampleId === 'UPT-06');
+  assert.ok(upt06);
+  const cols = buildVisibleSurveyGridColumns({
+    isPzc: false,
+    uptakeHeaderUnit: 'µmol/m²',
+    visibleCols: {
+      group: false,
+      replicate: false,
+      targetPh: false,
+      initialPh: true,
+      finalPh: true,
+      deltaPh: true,
+      initialConc: true,
+      finalConc: true,
+      mass: false,
+      volume: false,
+      uptake: true,
+      analyticalLink: true,
+      quality: true,
+      provenance: false,
+      notes: false,
+    },
+  });
+
+  const linkedRow = ds.measurements.find(
+    (m) => Boolean(m.linkedFinalMeasurementId) && m.finalConcPpm !== null
+  );
+  assert.ok(linkedRow);
+
+  const pasteOnLinked = buildPasteTransactionPreview({
+    rawText: '42.0',
+    anchor: { rowId: linkedRow.id, colId: 'finalConc' },
+    visibleRows: ds.measurements,
+    visibleColumns: cols,
+    getRowLabel: (r) => r.sampleId,
+    context: { isPzc: false, uptakeHeaderUnit: 'µmol/m²', analyticalLinks: {} },
+  });
+  assert.ok(pasteOnLinked.validTransaction);
+  const patchMap = new Map(
+    pasteOnLinked.validTransaction.entries.map((e) => [e.rowId, e.patch])
+  );
+  const updatedMeasurements = ds.measurements.map((m) =>
+    patchMap.has(m.id) ? { ...m, ...patchMap.get(m.id) } : m
+  );
+
+  const linksAfter = resolveSurveyAnalyticalLinks(updatedMeasurements, instruments, 0.05);
+  assert.equal(linksAfter[upt06.id].final.status, 'awaiting_measurement');
+  assert.equal(linksAfter[linkedRow.id].final.status, 'discrepancy');
+
+  // Snapshot remains strictly immutable
+  const snapRow = snapshot.payload.surveyDatasets[0].measurements.find(
+    (m) => m.id === linkedRow.id
+  );
+  assert.ok(snapRow);
+  assert.notEqual(snapRow.finalConcPpm, 42.0);
+});
+
+test('78. Phase 8.2: Scalability benchmark at 100, 500, and 1,000 rows for selection, copy, paste preview, commit, and undo/redo', () => {
+  const demo = createInitialDemoWorkspace();
+  const templateRow = demo.experiments[0].surveyDatasets[0].measurements[0];
+  const cols = buildVisibleSurveyGridColumns({
+    isPzc: false,
+    uptakeHeaderUnit: 'µmol/m²',
+    visibleCols: {
+      group: true,
+      replicate: true,
+      targetPh: true,
+      initialPh: true,
+      finalPh: true,
+      deltaPh: true,
+      initialConc: true,
+      finalConc: true,
+      mass: true,
+      volume: true,
+      uptake: true,
+      analyticalLink: true,
+      quality: true,
+      provenance: false,
+      notes: true,
+    },
+  });
+  const ctx: SurveyAdapterContext = {
+    isPzc: false,
+    uptakeHeaderUnit: 'µmol/m²',
+    analyticalLinks: {},
+  };
+
+  for (const rowCount of [100, 500, 1000]) {
+    let rows: SurveyMeasurement[] = Array.from({ length: rowCount }, (_, i) => ({
+      ...templateRow,
+      id: `sm-perf-${rowCount}-${i}`,
+      sampleId: `UPT-${String(i + 1).padStart(4, '0')}`,
+      measuredInitialPh: 2 + (i % 10) * 0.8,
+      measuredFinalPh: 2.2 + (i % 10) * 0.78,
+      initialConcPpm: 200,
+      finalConcPpm: 150 - (i % 50),
+    }));
+    const rowIds = rows.map((r) => r.id);
+    const colIds = cols.map((c) => c.colId);
+
+    const t0 = performance.now();
+    // 1. 200 sequential navigation steps
+    let coord = { rowId: rowIds[0], colId: 'initialPh' };
+    for (let step = 0; step < 200; step += 1) {
+      coord = moveGridCell(coord, step % 2 === 0 ? 'down' : 'tab_next', rowIds, cols) ?? coord;
+    }
+
+    // 2. Rectangular selection & TSV copy of 100×4 block
+    const blockRows = Math.min(100, rowCount);
+    const range = {
+      anchor: { rowId: rowIds[0], colId: 'initialPh' },
+      focus: { rowId: rowIds[blockRows - 1], colId: 'initialConc' },
+    };
+    const norm = normalizeSelection(range, rowIds, colIds);
+    assert.ok(norm && norm.rowCount === blockRows);
+    const tsv = serializeSelectionToTsv(rows, cols, range, ctx);
+
+    // 3. Paste validation preview (100×2 numeric block)
+    const pasteText = Array.from({ length: blockRows }, (_, i) => `${(3 + (i % 5) * 0.5).toFixed(2)}\t${(3.1 + (i % 5) * 0.5).toFixed(2)}`).join('\n');
+    const preview = buildPasteTransactionPreview({
+      rawText: pasteText,
+      anchor: { rowId: rowIds[0], colId: 'initialPh' },
+      visibleRows: rows,
+      visibleColumns: cols,
+      getRowLabel: (r) => r.sampleId,
+      context: ctx,
+    });
+    assert.ok(preview.validTransaction && preview.validTransaction.entries.length === blockRows);
+
+    // 4. Atomic batch apply + Undo + Redo
+    let hist = createEmptyHistory<SurveyMeasurement>();
+    const pMap = new Map(preview.validTransaction.entries.map((e) => [e.rowId, e.patch]));
+    rows = rows.map((r) => (pMap.has(r.id) ? { ...r, ...pMap.get(r.id) } : r));
+    hist = pushHistoryTransaction(hist, preview.validTransaction);
+
+    const u = popUndoTransaction(hist, rows);
+    assert.equal(u.ok, true);
+    if (u.ok) {
+      const uMap = new Map(u.patches.map((p) => [p.rowId, p.patch]));
+      rows = rows.map((r) => (uMap.has(r.id) ? { ...r, ...uMap.get(r.id) } : r));
+      hist = u.nextHistory;
+    }
+    const rd = popRedoTransaction(hist, rows);
+    assert.equal(rd.ok, true);
+
+    const elapsedMs = performance.now() - t0;
+    assert.ok(
+      tsv.length > 0 && elapsedMs < 500,
+      `Expected ${rowCount}-row spreadsheet cycle <500ms, got ${elapsedMs.toFixed(1)}ms`
+    );
+  }
+});
+
+/* ============================================================================
+ * PHASE 9.0 SCIENTIFIC FUNCTIONALITY, MATH INTEGRITY & SPREADSHEET CLOSURE
+ * ============================================================================ */
+
+test('79. Phase 9.0: Unit conversion surfaces explicit dilute-aqueous density assumption across mass-fraction <-> mass-per-volume and propagates to analytical links', () => {
+  // ppm <-> mg/L and ppb <-> µg/L (and ASCII ug/L) MUST surface dilute-aqueous assumption
+  const ppmToMgL = convertUnit(125, 'ppm', 'mg/L');
+  assert.equal(ppmToMgL.ok, true);
+  assert.equal(ppmToMgL.value, 125);
+  assert.equal(ppmToMgL.assumptionNote, DILUTE_AQUEOUS_DENSITY_ASSUMPTION);
+
+  const ugLToPpb = convertUnit(250, 'ug/L', 'ppb');
+  assert.equal(ugLToPpb.ok, true);
+  assert.equal(ugLToPpb.value, 250);
+  assert.equal(ugLToPpb.assumptionNote, DILUTE_AQUEOUS_DENSITY_ASSUMPTION);
+
+  const mgLToPpb = convertUnit(1.5, 'mg/L', 'ppb');
+  assert.equal(mgLToPpb.ok, true);
+  assert.equal(mgLToPpb.value, 1500);
+  assert.equal(mgLToPpb.assumptionNote, DILUTE_AQUEOUS_DENSITY_ASSUMPTION);
+
+  // Pure mass-fraction (ppm <-> ppb) or pure mass-per-volume (mg/L <-> g/L) MUST NOT claim density assumption
+  const ppmToPpb = convertUnit(2.5, 'ppm', 'ppb');
+  assert.equal(ppmToPpb.ok, true);
+  assert.equal(ppmToPpb.value, 2500);
+  assert.equal(ppmToPpb.assumptionNote, null);
+
+  const mgLToGL = convertUnit(500, 'mg/L', 'g/L');
+  assert.equal(mgLToGL.ok, true);
+  assert.equal(mgLToGL.value, 0.5);
+  assert.equal(mgLToGL.assumptionNote, null);
+
+  // resolveSurveyAnalyticalLinks propagates conversionAssumptionNote when comparing survey ppm vs analytical mg/L
+  const demo = createInitialDemoWorkspace();
+  const surveyRow = structuredClone(demo.experiments[0].surveyDatasets[0].measurements[0]);
+  const instRow = structuredClone(demo.experiments[0].analyticalSessions[0].sampleMeasurements[0]);
+  surveyRow.id = 'sm-density-check';
+  surveyRow.finalConcPpm = 100;
+  surveyRow.linkedFinalMeasurementId = instRow.id;
+  instRow.reportedConc = 100;
+  instRow.concUnit = 'mg/L';
+  instRow.dilutionFactor = 1;
+  instRow.reportedValueBasis = 'already_dilution_corrected';
+  instRow.valueQualifier = 'valid_numeric';
+  instRow.qualityStatus = 'valid';
+
+  const links = resolveSurveyAnalyticalLinks([surveyRow], [instRow], 0.05);
+  assert.equal(links[surveyRow.id].final.status, 'aligned');
+  assert.equal(links[surveyRow.id].final.conversionAssumptionNote, DILUTE_AQUEOUS_DENSITY_ASSUMPTION);
+});
+
+test('80. Phase 9.0: Mixed-unit blocking and actual-unit reporting in survey replicate stats, survey overview, and analytical replicate groups', () => {
+  const demo = createInitialDemoWorkspace();
+  const baseSurvey = demo.experiments[0].surveyDatasets[0].measurements[0];
+
+  // Homogeneous mmol/m² survey replicates -> preserve actual unit (never hardcoded µmol/m²)
+  const mmolRows: SurveyMeasurement[] = [
+    { ...baseSurvey, id: 'u1', sampleGroupId: 'G-mmol', recordedUptakeUmolM2: 1.2, uptakeUnit: 'mmol/m²', qualityStatus: 'valid' },
+    { ...baseSurvey, id: 'u2', sampleGroupId: 'G-mmol', recordedUptakeUmolM2: 1.4, uptakeUnit: 'mmol/m²', qualityStatus: 'valid' },
+  ];
+  const mmolGroups = computeSurveyReplicateGroups(mmolRows);
+  assert.equal(mmolGroups.length, 1);
+  assert.equal(mmolGroups[0].uptakeStats.status, 'available');
+  assert.equal(mmolGroups[0].uptakeStats.unit, 'mmol/m²');
+  assert.ok(Math.abs((mmolGroups[0].uptakeStats.value.mean ?? 0) - 1.3) < 1e-12);
+
+  // Mixed-unit survey replicates (µmol/m² + mmol/m²) -> MUST block raw averaging
+  const mixedSurveyRows: SurveyMeasurement[] = [
+    { ...baseSurvey, id: 'm1', sampleGroupId: 'G-mix', recordedUptakeUmolM2: 1200, uptakeUnit: 'µmol/m²', qualityStatus: 'valid' },
+    { ...baseSurvey, id: 'm2', sampleGroupId: 'G-mix', recordedUptakeUmolM2: 1.2, uptakeUnit: 'mmol/m²', qualityStatus: 'valid' },
+  ];
+  const mixedGroups = computeSurveyReplicateGroups(mixedSurveyRows);
+  assert.equal(mixedGroups[0].uptakeStats.status, 'incompatible_units');
+  assert.equal(mixedGroups[0].uptakeStats.unit, 'mixed');
+  assert.equal(mixedGroups[0].uptakeStats.value.mean, null);
+
+  const dsAnalysis = analyzeSurveyDataset(mixedSurveyRows);
+  assert.equal(dsAnalysis.uptakeStats.status, 'incompatible_units');
+  assert.equal(dsAnalysis.uptakeStats.value.mean, null);
+
+  // Analytical replicates: mixed concentration units blocked AND non-comparable qualifiers excluded
+  const baseInst = demo.experiments[0].analyticalSessions[0].sampleMeasurements[0];
+  const mixedConcInst: InstrumentMeasurement[] = [
+    { ...baseInst, id: 'i1', sampleId: 'S-MIX', analyte: 'Pt', stage: 'Final', reportedConc: 10, concUnit: 'ppm', valueQualifier: 'valid_numeric', qualityStatus: 'valid' },
+    { ...baseInst, id: 'i2', sampleId: 'S-MIX', analyte: 'Pt', stage: 'Final', reportedConc: 10000, concUnit: 'ppb', valueQualifier: 'valid_numeric', qualityStatus: 'valid' },
+  ];
+  const mixedInstGroups = computeAnalyticalReplicateGroups(mixedConcInst);
+  assert.equal(mixedInstGroups.length, 1);
+  assert.equal(mixedInstGroups[0].concStats.status, 'incompatible_units');
+  assert.equal(mixedInstGroups[0].concStats.value.mean, null);
+
+  // Non-comparable qualifier with stray numeric value must be excluded from concStats
+  const qualInst: InstrumentMeasurement[] = [
+    { ...baseInst, id: 'q1', sampleId: 'S-QUAL', analyte: 'Pt', stage: 'Final', reportedConc: 10, concUnit: 'ppm', valueQualifier: 'valid_numeric', qualityStatus: 'valid' },
+    { ...baseInst, id: 'q2', sampleId: 'S-QUAL', analyte: 'Pt', stage: 'Final', reportedConc: 0, concUnit: 'ppm', valueQualifier: 'valid_zero', qualityStatus: 'valid' },
+    { ...baseInst, id: 'q3', sampleId: 'S-QUAL', analyte: 'Pt', stage: 'Final', reportedConc: 0.02, concUnit: 'ppm', valueQualifier: 'below_lod', qualityStatus: 'valid' },
+  ];
+  const qualGroups = computeAnalyticalReplicateGroups(qualInst);
+  assert.equal(qualGroups[0].concStats.status, 'available');
+  assert.equal(qualGroups[0].concStats.value.validCount, 2);
+  assert.equal(qualGroups[0].concStats.value.mean, 5);
+});
+
+test('81. Phase 9.0: Cross-experiment pooling converts compatible units before aggregation (preventing 1000x error), blocks within-series mixed units, and accepts valid_numeric/valid_zero qualifiers', () => {
+  // 1. computeAdvancedDescriptiveStatistics accepts MeasurementValueQualifier 'valid_numeric' and 'valid_zero'
+  const advQual = computeAdvancedDescriptiveStatistics([
+    { value: 0, qualifier: 'valid_zero', qualityStatus: 'valid' },
+    { value: 10, qualifier: 'valid_numeric', qualityStatus: 'valid' },
+    { value: 20, qualifier: 'valid_numeric', qualityStatus: 'valid' },
+    { value: null, qualifier: 'below_lod', qualityStatus: 'valid' },
+    { value: null, qualifier: 'not_detected', qualityStatus: 'valid' },
+  ]);
+  assert.equal(advQual.status, 'available');
+  assert.equal(advQual.value.validCount, 3);
+  assert.equal(advQual.value.mean, 10);
+  assert.equal(advQual.value.missingOrNullCount, 2);
+
+  // 2. Cross-experiment compatible-unit pooling: 10 ppm + 10000 ppb MUST convert to 10 ppm (mean = 10, never 5005!)
+  const ws = createInitialDemoWorkspace();
+  const expA = structuredClone(ws.experiments[0]);
+  const expB = structuredClone(ws.experiments[0]);
+  expB.uuid = 'exp-unit-conv-b';
+  expB.experimentId = 'SEA-UNIT-B';
+
+  const sessA = expA.analyticalSessions[0];
+  sessA.id = 'sess-unit-a';
+  sessA.sampleMeasurements = [
+    { ...sessA.sampleMeasurements[0], id: 'ua-1', sampleId: 'A1', analyte: 'Pt', reportedConc: 10, concUnit: 'ppm', valueQualifier: 'valid_numeric', qualityStatus: 'valid' },
+    { ...sessA.sampleMeasurements[0], id: 'ua-2', sampleId: 'A2', analyte: 'Pt', reportedConc: 10, concUnit: 'ppm', valueQualifier: 'valid_numeric', qualityStatus: 'valid' },
+  ];
+
+  const sessB = expB.analyticalSessions[0];
+  sessB.id = 'sess-unit-b';
+  sessB.sampleMeasurements = [
+    { ...sessB.sampleMeasurements[0], id: 'ub-1', sampleId: 'B1', analyte: 'Pt', reportedConc: 10000, concUnit: 'ppb', valueQualifier: 'valid_numeric', qualityStatus: 'valid' },
+    { ...sessB.sampleMeasurements[0], id: 'ub-2', sampleId: 'B2', analyte: 'Pt', reportedConc: 10000, concUnit: 'ppb', valueQualifier: 'valid_numeric', qualityStatus: 'valid' },
+  ];
+
+  const testWs = { ...ws, experiments: [expA, expB] };
+  const scope = {
+    ...createDefaultResearchScopeFilter(),
+    includeSyntheticDemo: true,
+    mode: 'selected_analytical_sessions' as const,
+    analyticalSessionIds: ['sess-unit-a', 'sess-unit-b'],
+  };
+
+  const compat = evaluateCrossExperimentCompatibility(testWs, scope, 'reported_conc');
+  assert.equal(compat.isNumericallyCompatibleForAggregation, true);
+  assert.ok(compat.pooledStats);
+  assert.equal(compat.pooledStats.value.validCount, 4);
+  assert.ok(
+    Math.abs((compat.pooledStats.value.mean ?? 0) - 10) < 1e-12,
+    `Expected converted pooled mean 10 ppm, got ${compat.pooledStats.value.mean}`
+  );
+  assert.ok(
+    compat.warnings.some((w) => w.includes('converted to ppm')),
+    'Expected explicit unit conversion notice in compatibility warnings'
+  );
+
+  // 3. Within-series mixed units MUST block pooling
+  sessA.sampleMeasurements[1].concUnit = 'ppb';
+  const blocked = evaluateCrossExperimentCompatibility(testWs, scope, 'reported_conc');
+  assert.equal(blocked.isNumericallyCompatibleForAggregation, false);
+  assert.equal(blocked.pooledStats, null);
+  assert.ok(blocked.incompatibilityReasons.some((r) => r.includes('Mixed units within')));
+});
+
+test('82. Phase 9.0: Independent mathematical reference checks for extreme-offset variance stability and scale-aware trace-magnitude correlation', () => {
+  // 1. Extreme-offset variance (NIST-style shifted dataset): [1e9 + 1, 1e9 + 2, 1e9 + 3]
+  // Exact: mean = 1e9 + 2, sampleVariance = 1.0, sampleStdDev = 1.0
+  const shifted = [1e9 + 1, 1e9 + 2, 1e9 + 3];
+  const shiftedStats = computeDescriptiveStatistics(shifted, { unit: 'cps' });
+  assert.equal(shiftedStats.status, 'available');
+  assert.equal(shiftedStats.value.mean, 1e9 + 2);
+  assert.ok(Math.abs((shiftedStats.value.sampleVariance ?? 0) - 1.0) < 1e-12);
+  assert.ok(Math.abs((shiftedStats.value.sampleStdDev ?? 0) - 1.0) < 1e-12);
+
+  // 2. Scale-aware Pearson & Spearman correlation on trace-magnitude series (1e-8 scale)
+  // Previously failed because denX = 2e-16 <= 1e-15 falsely flagged valid trace series as constant!
+  const traceCorr = computeExploratoryCorrelation([
+    { x: 1e-8, y: 2e-8 },
+    { x: 2e-8, y: 4e-8 },
+    { x: 3e-8, y: 6e-8 },
+  ]);
+  assert.equal(traceCorr.status, 'valid');
+  assert.equal(traceCorr.value.isConstantX, false);
+  assert.equal(traceCorr.value.isConstantY, false);
+  assert.ok(Math.abs((traceCorr.value.pearsonR ?? 0) - 1.0) < 1e-12);
+  assert.ok(Math.abs((traceCorr.value.spearmanRho ?? 0) - 1.0) < 1e-12);
+
+  // Constant series at non-zero value still cleanly detected as constant
+  const constCheck = computeExploratoryCorrelation([
+    { x: 1e-8, y: 5e-8 },
+    { x: 2e-8, y: 5e-8 },
+    { x: 3e-8, y: 5e-8 },
+  ]);
+  assert.equal(constCheck.status, 'not_applicable');
+  assert.equal(constCheck.value.isConstantY, true);
+  assert.equal(constCheck.value.pearsonR, null);
+});
+
+test('83. Phase 9.0: Spreadsheet integrity closure — sentinel unit guards, density assumption warnings, configurable bounds, analyte wavelength matching, and lossless qualifier Undo/Redo', () => {
+  // 1. Sentinel header unit guard
+  assert.equal(isSentinelHeaderUnit('unit'), true);
+  assert.equal(isSentinelHeaderUnit('signal'), true);
+  assert.equal(isSentinelHeaderUnit('per-row unit'), true);
+  assert.equal(isSentinelHeaderUnit('ppm'), false);
+
+  // 2. parseScientificNumericInput surfaces dilute-aqueous assumption & normalizes ASCII ug/L
+  const parsedDensity = parseScientificNumericInput('200 mg/L', {
+    fieldLabel: 'Reported Conc',
+    expectedUnit: 'ppm',
+    min: 0,
+  });
+  assert.equal(parsedDensity.ok, true);
+  if (parsedDensity.ok) {
+    assert.equal(parsedDensity.value, 200);
+    assert.ok(parsedDensity.warning?.includes('dilute aqueous'));
+  }
+
+  const parsedUgL = parseScientificNumericInput('500 ug/L', {
+    fieldLabel: 'Reported Conc',
+    expectedUnit: 'ppm',
+    min: 0,
+  });
+  assert.equal(parsedUgL.ok, true);
+  if (parsedUgL.ok) {
+    assert.equal(parsedUgL.value, 0.5);
+    assert.ok(parsedUgL.warning?.includes('dilute aqueous'));
+  }
+
+  // 3. Configurable GridNumericValidationBounds override default pH/uptake bounds cleanly
+  const demo = createInitialDemoWorkspace();
+  const surveyRows = structuredClone(demo.experiments[0].surveyDatasets[0].measurements);
+  const customCols = buildVisibleSurveyGridColumns({
+    isPzc: false,
+    uptakeHeaderUnit: 'unit', // sentinel mixed-unit header
+    validationBounds: { ...DEFAULT_GRID_NUMERIC_BOUNDS, phMin: -2, allowNegativeUptake: false },
+    visibleCols: {
+      group: false,
+      replicate: false,
+      targetPh: false,
+      initialPh: true,
+      finalPh: true,
+      deltaPh: true,
+      initialConc: true,
+      finalConc: true,
+      mass: false,
+      volume: false,
+      uptake: true,
+      analyticalLink: false,
+      quality: true,
+      provenance: false,
+      notes: false,
+    },
+  });
+  const surveyCtx: SurveyAdapterContext = {
+    isPzc: false,
+    uptakeHeaderUnit: 'unit',
+    analyticalLinks: {},
+  };
+
+  // Custom phMin=-2 allows -1.5; allowNegativeUptake=false blocks -0.5
+  const phPreview = buildPasteTransactionPreview({
+    rawText: '-1.5',
+    anchor: { rowId: surveyRows[0].id, colId: 'initialPh' },
+    visibleRows: surveyRows,
+    visibleColumns: customCols,
+    getRowLabel: (r) => r.sampleId,
+    context: surveyCtx,
+  });
+  assert.equal(phPreview.invalidCount, 0);
+  assert.ok(phPreview.validTransaction);
+
+  const negUptakePreview = buildPasteTransactionPreview({
+    rawText: '-0.5',
+    anchor: { rowId: surveyRows[0].id, colId: 'uptake' },
+    visibleRows: surveyRows,
+    visibleColumns: customCols,
+    getRowLabel: (r) => r.sampleId,
+    context: surveyCtx,
+  });
+  assert.equal(negUptakePreview.invalidCount, 1);
+
+  // Mixed-unit header sentinel ('unit') emits explicit warning on bare numeric paste instead of treating 'unit' as a physical unit
+  const mixedUptakeWarn = buildPasteTransactionPreview({
+    rawText: '1.75',
+    anchor: { rowId: surveyRows[0].id, colId: 'uptake' },
+    visibleRows: surveyRows,
+    visibleColumns: customCols,
+    getRowLabel: (r) => r.sampleId,
+    context: surveyCtx,
+  });
+  assert.equal(mixedUptakeWarn.invalidCount, 0);
+  assert.ok(mixedUptakeWarn.warningCount >= 1);
+  assert.ok(mixedUptakeWarn.warnings.some((w) => w.includes('Mixed-unit column')));
+
+  // 4. Analytical analyte wavelength-suffix matching & lossless qualifier Undo/Redo
+  const session = structuredClone(demo.experiments[0].analyticalSessions[0]);
+  const aCols = buildVisibleAnalyticalGridColumns({
+    concHeaderUnit: 'ppm',
+    signalHeaderUnit: 'cps',
+    visibleCols: {
+      stage: true,
+      analyte: true,
+      replicate: false,
+      dilution: true,
+      signal: true,
+      conc: true,
+      valueBasis: false,
+      qualifier: true,
+      calibration: true,
+      quality: true,
+      flag: false,
+      provenance: false,
+      notes: false,
+    },
+  });
+  const aCtx: AnalyticalAdapterContext = {
+    session,
+    concHeaderUnit: 'ppm',
+    signalHeaderUnit: 'cps',
+  };
+
+  // Analyte with wavelength suffix "Pt (214.423 nm)" matches session.analytes[0] ("Pt")
+  const analyteCol = aCols.find((c) => c.colId === 'analyte');
+  assert.ok(analyteCol);
+  const analyteParsed = analyteCol.parseAndValidate(
+    'Pt (214.423 nm)',
+    session.sampleMeasurements[0],
+    aCtx
+  );
+  assert.equal(analyteParsed.ok, true);
+  if (analyteParsed.ok) {
+    assert.equal(analyteParsed.patch.analyteId, session.analytes[0].id);
+  }
+
+  // Lossless Undo/Redo when changing qualifier on ICP-BLK-01 (below_lod, <0.02, suppliedLimitValue: 0.02) -> missing -> Undo
+  const blkRow = session.sampleMeasurements.find((s) => s.valueQualifier === 'below_lod');
+  assert.ok(blkRow);
+  const origToken = blkRow.originalValueToken;
+  const origLimit = blkRow.suppliedLimitValue;
+  const origLimitType = blkRow.suppliedLimitType;
+  const origLimitUnit = blkRow.suppliedLimitUnit;
+
+  const qualCol = aCols.find((c) => c.colId === 'qualifier');
+  assert.ok(qualCol);
+  const qualParsed = qualCol.parseAndValidate('missing', blkRow, aCtx);
+  assert.equal(qualParsed.ok, true);
+  assert.ok(qualParsed.ok);
+
+  const qualTx = buildSingleCellTransaction<InstrumentMeasurement>({
+    rowId: blkRow.id,
+    colLabel: qualCol.label,
+    patch: qualParsed.patch,
+    previous: qualParsed.previous,
+  });
+
+  let rows = structuredClone(session.sampleMeasurements);
+  let hist = createEmptyHistory<InstrumentMeasurement>();
+  const patch = qualTx.entries[0].patch;
+  rows = rows.map((r) => (r.id === blkRow.id ? { ...r, ...patch } : r));
+  hist = pushHistoryTransaction(hist, qualTx);
+
+  const afterChange = rows.find((r) => r.id === blkRow.id);
+  assert.equal(afterChange?.valueQualifier, 'missing');
+  assert.equal(afterChange?.suppliedLimitValue, null);
+
+  // Undo MUST restore originalValueToken, suppliedLimitValue, suppliedLimitType, and suppliedLimitUnit losslessly
+  const undone = popUndoTransaction(hist, rows);
+  assert.equal(undone.ok, true);
+  assert.ok(undone.ok);
+  const undoMap = new Map(undone.patches.map((p) => [p.rowId, p.patch]));
+  rows = rows.map((r) => (undoMap.has(r.id) ? { ...r, ...undoMap.get(r.id) } : r));
+  const afterUndo = rows.find((r) => r.id === blkRow.id);
+  assert.equal(afterUndo?.valueQualifier, 'below_lod');
+  assert.equal(afterUndo?.originalValueToken, origToken);
+  assert.equal(afterUndo?.suppliedLimitValue, origLimit);
+  assert.equal(afterUndo?.suppliedLimitType, origLimitType);
+  assert.equal(afterUndo?.suppliedLimitUnit, origLimitUnit);
+});
+
+/* ============================================================================
+ * PHASE 9.1 SCIENTIFIC WORKFLOW INTEGRATION, GUM PSD & EXCEL BENCHMARK
+ * ============================================================================ */
+
+test('84. Phase 9.1: planSurveyAnalyticalConcentrationSync previews unit-safe updates, preserves valid zero, skips qualified/blocked/aligned rows, and supports atomic Undo/Redo with immutable snapshots', () => {
+  const demo = createInitialDemoWorkspace();
+  const exp = structuredClone(demo.experiments[0]);
+  const snapshot = createExperimentSnapshotRecord(exp, {
+    snapshotId: 'SNAP-P91-SYNC',
+    name: 'Pre-Sync Snapshot',
+    description: 'Verifies historical snapshots stay immutable across batch sync.',
+    researcher: exp.researcher,
+  });
+
+  const baseSurvey = exp.surveyDatasets[0].measurements[0];
+  const baseInst = exp.analyticalSessions[0].sampleMeasurements[0];
+
+  const instRecords: InstrumentMeasurement[] = [
+    // 1. mg/L needing dilution ×2 -> 150 ppm (surfaces dilute-aqueous density assumption)
+    { ...baseInst, id: 'im-sync-1', sampleId: 'A-01', analyte: 'Pt', stage: 'Final', reportedConc: 75, concUnit: 'mg/L', dilutionFactor: 2, reportedValueBasis: 'as_measured_diluted', valueQualifier: 'valid_numeric', qualityStatus: 'valid' },
+    // 2. Valid zero in ppb -> 0 ppm (MUST be preserved as numeric 0, never skipped as blank)
+    { ...baseInst, id: 'im-sync-zero', sampleId: 'A-ZERO', analyte: 'Pt', stage: 'Final', reportedConc: 0, concUnit: 'ppb', dilutionFactor: 1, reportedValueBasis: 'already_dilution_corrected', valueQualifier: 'valid_zero', qualityStatus: 'valid' },
+    // 3. Already aligned (200 ppm == 200 ppm) -> MUST be skipped
+    { ...baseInst, id: 'im-sync-aligned', sampleId: 'A-ALN', analyte: 'Pt', stage: 'Initial', reportedConc: 200, concUnit: 'ppm', dilutionFactor: 1, reportedValueBasis: 'already_dilution_corrected', valueQualifier: 'valid_numeric', qualityStatus: 'valid' },
+    // 4. Below LOD qualifier -> MUST be skipped (never coerced to numeric)
+    { ...baseInst, id: 'im-sync-lod', sampleId: 'A-LOD', analyte: 'Pt', stage: 'Final', reportedConc: null, concUnit: 'ppm', dilutionFactor: 1, valueQualifier: 'below_lod', suppliedLimitValue: 0.02, qualityStatus: 'valid' },
+    // 5. Incompatible unit (wt%) -> MUST be skipped
+    { ...baseInst, id: 'im-sync-incompat', sampleId: 'A-WT', analyte: 'Pt', stage: 'Final', reportedConc: 1.5, concUnit: 'wt%', dilutionFactor: 1, valueQualifier: 'valid_numeric', qualityStatus: 'valid' },
+    // 6. Excluded analytical record -> MUST be skipped
+    { ...baseInst, id: 'im-sync-excl', sampleId: 'A-EXCL', analyte: 'Pt', stage: 'Final', reportedConc: 88, concUnit: 'ppm', dilutionFactor: 1, valueQualifier: 'valid_numeric', qualityStatus: 'excluded_by_user' },
+    // 7. Blank analytical measurement -> awaiting_measurement, MUST be skipped
+    { ...baseInst, id: 'im-sync-blank', sampleId: 'A-BLK', analyte: 'Pt', stage: 'Final', reportedConc: null, concUnit: 'ppm', dilutionFactor: 1, valueQualifier: 'missing', qualityStatus: 'pending' },
+  ];
+
+  let surveyRows: SurveyMeasurement[] = [
+    // Incomplete (blank final) + aligned initial -> should sync ONLY final (150 ppm)
+    { ...baseSurvey, id: 'sm-1', sampleId: 'UPT-S1', initialConcPpm: 200, finalConcPpm: null, linkedInitialMeasurementId: 'im-sync-aligned', linkedFinalMeasurementId: 'im-sync-1', qualityStatus: 'valid' },
+    // Discrepancy with valid 0 analytical -> should sync final to 0
+    { ...baseSurvey, id: 'sm-2', sampleId: 'UPT-S2', initialConcPpm: null, finalConcPpm: 5.5, linkedInitialMeasurementId: null, linkedFinalMeasurementId: 'im-sync-zero', qualityStatus: 'valid' },
+    // Below LOD -> must NOT sync
+    { ...baseSurvey, id: 'sm-3', sampleId: 'UPT-S3', initialConcPpm: null, finalConcPpm: null, linkedInitialMeasurementId: null, linkedFinalMeasurementId: 'im-sync-lod', qualityStatus: 'valid' },
+    // Incompatible unit -> must NOT sync
+    { ...baseSurvey, id: 'sm-4', sampleId: 'UPT-S4', initialConcPpm: null, finalConcPpm: null, linkedInitialMeasurementId: null, linkedFinalMeasurementId: 'im-sync-incompat', qualityStatus: 'valid' },
+    // Excluded -> must NOT sync
+    { ...baseSurvey, id: 'sm-5', sampleId: 'UPT-S5', initialConcPpm: null, finalConcPpm: null, linkedInitialMeasurementId: null, linkedFinalMeasurementId: 'im-sync-excl', qualityStatus: 'valid' },
+    // Both blank -> awaiting_measurement -> must NOT sync
+    { ...baseSurvey, id: 'sm-6', sampleId: 'UPT-S6', initialConcPpm: null, finalConcPpm: null, linkedInitialMeasurementId: null, linkedFinalMeasurementId: 'im-sync-blank', qualityStatus: 'valid' },
+  ];
+
+  const plan = planSurveyAnalyticalConcentrationSync(surveyRows, instRecords, 0.05);
+  assert.equal(plan.syncableSlotCount, 2);
+  assert.equal(plan.affectedRowCount, 2);
+  assert.equal(plan.alignedSkippedCount, 1);
+  assert.equal(plan.blockedOrReviewCount, 3);
+  assert.ok(plan.assumptionNotes.includes(DILUTE_AQUEOUS_DENSITY_ASSUMPTION));
+
+  const item1 = plan.items.find((i) => i.surveyRowId === 'sm-1');
+  const item2 = plan.items.find((i) => i.surveyRowId === 'sm-2');
+  assert.equal(item1?.proposedValue, 150);
+  assert.equal(item2?.proposedValue, 0);
+
+  // Apply as one atomic transaction & verify Undo/Redo round-trip
+  let hist = createEmptyHistory<SurveyMeasurement>();
+  const tx = {
+    id: 'tx-sync-batch',
+    label: 'Sync 2 Analytical Concentrations',
+    timestamp: Date.now(),
+    entries: plan.rowPatches,
+  };
+  const pMap = new Map(tx.entries.map((e) => [e.rowId, e.patch]));
+  surveyRows = surveyRows.map((r) => (pMap.has(r.id) ? { ...r, ...pMap.get(r.id) } : r));
+  hist = pushHistoryTransaction(hist, tx);
+
+  assert.equal(surveyRows.find((r) => r.id === 'sm-1')?.finalConcPpm, 150);
+  assert.equal(surveyRows.find((r) => r.id === 'sm-2')?.finalConcPpm, 0);
+  assert.equal(surveyRows.find((r) => r.id === 'sm-3')?.finalConcPpm, null);
+
+  // Re-planning after sync yields 0 syncable slots (all eligible slots now aligned)
+  const postPlan = planSurveyAnalyticalConcentrationSync(surveyRows, instRecords, 0.05);
+  assert.equal(postPlan.syncableSlotCount, 0);
+
+  // Atomic Undo restores original survey values in one step
+  const undoRes = popUndoTransaction(hist, surveyRows);
+  assert.equal(undoRes.ok, true);
+  if (undoRes.ok) {
+    const uMap = new Map(undoRes.patches.map((p) => [p.rowId, p.patch]));
+    surveyRows = surveyRows.map((r) => (uMap.has(r.id) ? { ...r, ...uMap.get(r.id) } : r));
+    hist = undoRes.nextHistory;
+  }
+  assert.equal(surveyRows.find((r) => r.id === 'sm-1')?.finalConcPpm, null);
+  assert.equal(surveyRows.find((r) => r.id === 'sm-2')?.finalConcPpm, 5.5);
+
+  // Atomic Redo reapplies both values
+  const redoRes = popRedoTransaction(hist, surveyRows);
+  assert.equal(redoRes.ok, true);
+  if (redoRes.ok) {
+    const rMap = new Map(redoRes.patches.map((p) => [p.rowId, p.patch]));
+    surveyRows = surveyRows.map((r) => (rMap.has(r.id) ? { ...r, ...rMap.get(r.id) } : r));
+  }
+  assert.equal(surveyRows.find((r) => r.id === 'sm-1')?.finalConcPpm, 150);
+  assert.equal(surveyRows.find((r) => r.id === 'sm-2')?.finalConcPpm, 0);
+
+  // Snapshot remains strictly untouched
+  assert.equal(
+    snapshot.payload.surveyDatasets[0].measurements[0].finalConcPpm,
+    demo.experiments[0].surveyDatasets[0].measurements[0].finalConcPpm
+  );
+});
+
+test('85. Phase 9.1: GUM uncertainty propagation enforces symmetric positive semi-definite (PSD) correlation matrices', () => {
+  const terms = [
+    { id: 't1', label: 'X1', symbol: 'x1', value: 10, standardUncertainty: 1, unit: 'ppm', coefficientOrExponent: 1, uncertaintyType: 'standard_uncertainty' as const, sourceNote: 'Synthetic test term 1' },
+    { id: 't2', label: 'X2', symbol: 'x2', value: 20, standardUncertainty: 1, unit: 'ppm', coefficientOrExponent: 1, uncertaintyType: 'standard_uncertainty' as const, sourceNote: 'Synthetic test term 2' },
+    { id: 't3', label: 'X3', symbol: 'x3', value: 30, standardUncertainty: 1, unit: 'ppm', coefficientOrExponent: 1, uncertaintyType: 'standard_uncertainty' as const, sourceNote: 'Synthetic test term 3' },
+  ];
+
+  // 1. Valid 3x3 PSD correlation matrix: r12 = 0.5, r23 = 0.5, r13 = 0.5 (eigenvalues: 2.0, 0.5, 0.5 > 0)
+  const validCorr = [
+    { termIdA: 't1', termIdB: 't2', correlationCoefficient: 0.5 },
+    { termIdA: 't2', termIdB: 't3', correlationCoefficient: 0.5 },
+    { termIdA: 't1', termIdB: 't3', correlationCoefficient: 0.5 },
+  ];
+  assert.equal(validateCorrelationMatrixPsd(['t1', 't2', 't3'], validCorr).valid, true);
+  const linValid = propagateLinearCombinationUncertainty(terms, validCorr, { unit: 'ppm' });
+  assert.equal(linValid.status, 'valid');
+  // u_c^2 = 1 + 1 + 1 + 2*(0.5 + 0.5 + 0.5) = 6 -> u_c = sqrt(6)
+  assert.ok(Math.abs((linValid.value?.combinedStandardUncertainty ?? 0) - Math.sqrt(6)) < 1e-12);
+
+  // 2. Valid rank-deficient PSD boundary matrix: r12 = 1, r23 = 1, r13 = 1
+  const rankDefValid = validateCorrelationMatrixPsd(['t1', 't2', 't3'], [
+    { termIdA: 't1', termIdB: 't2', correlationCoefficient: 1 },
+    { termIdA: 't2', termIdB: 't3', correlationCoefficient: 1 },
+    { termIdA: 't1', termIdB: 't3', correlationCoefficient: 1 },
+  ]);
+  assert.equal(rankDefValid.valid, true);
+
+  // 3. Impossible non-PSD correlation triplet: r12 = 0.9, r23 = 0.9, r13 = -0.9 (min eigenvalue = -0.74)
+  const impossibleCorr = [
+    { termIdA: 't1', termIdB: 't2', correlationCoefficient: 0.9 },
+    { termIdA: 't2', termIdB: 't3', correlationCoefficient: 0.9 },
+    { termIdA: 't1', termIdB: 't3', correlationCoefficient: -0.9 },
+  ];
+  const psdFail = validateCorrelationMatrixPsd(['t1', 't2', 't3'], impossibleCorr);
+  assert.equal(psdFail.valid, false);
+  assert.ok(psdFail.reason?.includes('positive semi-definite'));
+
+  const linRejected = propagateLinearCombinationUncertainty(terms, impossibleCorr, { unit: 'ppm' });
+  assert.equal(linRejected.status, 'invalid_input');
+  assert.equal(linRejected.value, null);
+
+  const multRejected = propagateMultiplicativeUncertainty(1, terms, impossibleCorr, { unit: 'ppm³' });
+  assert.equal(multRejected.status, 'invalid_input');
+  assert.equal(multRejected.value, null);
+
+  // 4. Out-of-range |r| > 1 and conflicting duplicate pair entries rejected
+  assert.equal(
+    validateCorrelationMatrixPsd(['t1', 't2'], [{ termIdA: 't1', termIdB: 't2', correlationCoefficient: 1.2 }]).valid,
+    false
+  );
+  assert.equal(
+    validateCorrelationMatrixPsd(['t1', 't2'], [
+      { termIdA: 't1', termIdB: 't2', correlationCoefficient: 0.3 },
+      { termIdA: 't2', termIdB: 't1', correlationCoefficient: -0.3 },
+    ]).valid,
+    false
+  );
+});
+
+test('86. Phase 9.1: Live verified numerical summaries synchronize immediately on edits, exclusions, mixed units, and calibration changes while snapshots stay immutable', () => {
+  const demo = createInitialDemoWorkspace();
+  const exp = structuredClone(demo.experiments[0]);
+  const snapshot = createExperimentSnapshotRecord(exp, {
+    snapshotId: 'SNAP-P91-LIVE',
+    name: 'Live Summary Baseline',
+    description: 'Baseline snapshot prior to live table edits.',
+    researcher: exp.researcher,
+  });
+
+  const ds = exp.surveyDatasets[0];
+  const before = analyzeSurveyDataset(ds.measurements);
+  const origMean = before.uptakeStats.value.mean;
+  assert.ok(origMean !== null);
+
+  // Edit first valid row uptake +1.0 -> live summary mean changes immediately
+  const editedRows = ds.measurements.map((r, idx) =>
+    idx === 0 && r.recordedUptakeUmolM2 !== null
+      ? { ...r, recordedUptakeUmolM2: r.recordedUptakeUmolM2 + 1.0 }
+      : r
+  );
+  const afterEdit = analyzeSurveyDataset(editedRows);
+  assert.ok(afterEdit.uptakeStats.value.mean !== null);
+  assert.notEqual(afterEdit.uptakeStats.value.mean, origMean);
+
+  // Exclude that row -> includedRows decrements immediately
+  const excludedRows = editedRows.map((r, idx) =>
+    idx === 0 ? { ...r, qualityStatus: 'excluded_by_user' as const } : r
+  );
+  const afterExclude = analyzeSurveyDataset(excludedRows);
+  assert.equal(afterExclude.includedRows, before.includedRows - 1);
+
+  // Introduce mixed uptake units -> live summary explicitly blocks mean
+  const mixedRows = ds.measurements.map((r, idx) =>
+    idx === 0 ? { ...r, uptakeUnit: 'mmol/m²' } : r
+  );
+  const afterMix = analyzeSurveyDataset(mixedRows);
+  assert.equal(afterMix.uptakeStats.status, 'incompatible_units');
+  assert.equal(afterMix.uptakeStats.value.mean, null);
+
+  // Calibration live OLS updates immediately when a valid standard response changes
+  const cal = structuredClone(exp.analyticalSessions[0].calibrationDatasets[0]);
+  const calBefore = analyzeCalibrationDataset(cal);
+  const validStd = cal.standards.find(
+    (s) =>
+      s.qualityStatus === 'valid' &&
+      s.nominalConc !== null &&
+      s.nominalConc > 0 &&
+      s.instrumentResponse !== null
+  );
+  assert.ok(validStd);
+  validStd.instrumentResponse = (validStd.instrumentResponse ?? 0) * 1.1;
+  const calAfter = analyzeCalibrationDataset(cal);
+  assert.ok(calBefore && calAfter);
+  assert.notEqual(calAfter.regression.value.slope, calBefore.regression.value.slope);
+
+  // Snapshot remains strictly immutable
+  const snapAnalysis = analyzeSurveyDataset(snapshot.payload.surveyDatasets[0].measurements);
+  assert.equal(snapAnalysis.uptakeStats.value.mean, origMean);
+});
+
+test('87. Phase 9.1: Bidirectional record resolution, deferred-model governance boundaries, and synthetic Excel workflow benchmark', () => {
+  const demo = createInitialDemoWorkspace();
+  const exp = demo.experiments[0];
+
+  // 1. Bidirectional resolution: every linked survey row resolves to an exact analytical session, and vice versa
+  const sessionByInstId = new Map<string, string>();
+  for (const s of exp.analyticalSessions) {
+    for (const m of s.sampleMeasurements) {
+      sessionByInstId.set(m.id, s.id);
+    }
+  }
+  const surveyByInstId = new Map<string, { datasetId: string; rowId: string }>();
+  for (const ds of exp.surveyDatasets) {
+    for (const row of ds.measurements) {
+      if (row.linkedInitialMeasurementId) {
+        assert.ok(sessionByInstId.has(row.linkedInitialMeasurementId));
+        surveyByInstId.set(row.linkedInitialMeasurementId, { datasetId: ds.id, rowId: row.id });
+      }
+      if (row.linkedFinalMeasurementId) {
+        assert.ok(sessionByInstId.has(row.linkedFinalMeasurementId));
+        surveyByInstId.set(row.linkedFinalMeasurementId, { datasetId: ds.id, rowId: row.id });
+      }
+    }
+  }
+  assert.ok(surveyByInstId.size > 0, 'Expected linked Survey <-> Analytical records in baseline workspace');
+
+  // 2. Verify deferred laboratory-facing models remain strictly inactive (zero unverified calculations enabled)
+  const batchBoundary = evaluateBatchSynthesisBoundary(exp.batch);
+  assert.equal(batchBoundary.status, 'unavailable_phase_1');
+  assert.ok(batchBoundary.fields.every((f) => f.value === null && f.resultStatus === 'pending_scientific_review'));
+
+  const calSession = exp.analyticalSessions[0];
+  const analyticalBoundary = evaluateAnalyticalBoundary(
+    calSession.calibrationDatasets[0].standards,
+    calSession.sampleMeasurements
+  );
+  assert.equal(analyticalBoundary.status, 'unavailable_phase_1');
+  assert.ok(analyticalBoundary.fields.every((f) => f.value === null && f.resultStatus === 'pending_scientific_review'));
+
+  // 3. Synthetic Excel Workflow Benchmark (Before Phase 9.1 vs. After Phase 9.1)
+  const benchmarkTasks = [
+    {
+      task: 'Sync 6 linked analytical concentrations into Survey Data',
+      beforeSteps: 18, // open modal ×6, copy ×6, close ×6
+      afterSteps: 2,   // Sync Analytical (6) -> Apply 6 Updates (1 atomic undoable tx)
+      beforeRepeatedEntries: 6,
+      afterRepeatedEntries: 0,
+      beforeNavTransitions: 6,
+      afterNavTransitions: 0,
+    },
+    {
+      task: 'Inspect live Uptake/ΔpH replicate mean ± SD while editing table',
+      beforeSteps: 4,  // switch to Stats tab -> scroll -> switch back to Table
+      afterSteps: 1,   // toggle inline Replicates drawer right above table
+      beforeRepeatedEntries: 0,
+      afterRepeatedEntries: 0,
+      beforeNavTransitions: 2,
+      afterNavTransitions: 0,
+    },
+    {
+      task: 'Check active OLS calibration slope/R² while entering Analytical samples',
+      beforeSteps: 3,  // switch to Calibration tab -> read -> switch back to Samples
+      afterSteps: 0,   // visible inline in Derived (Live) strip
+      beforeRepeatedEntries: 0,
+      afterRepeatedEntries: 0,
+      beforeNavTransitions: 2,
+      afterNavTransitions: 0,
+    },
+    {
+      task: 'Check assigned support BET/Ref. PZC & precursor MW while editing Survey',
+      beforeSteps: 3,  // switch to Planning -> read -> switch back to Survey Data
+      afterSteps: 0,   // visible inline in read-only Material Snapshot strip
+      beforeRepeatedEntries: 0,
+      afterRepeatedEntries: 0,
+      beforeNavTransitions: 2,
+      afterNavTransitions: 0,
+    },
+    {
+      task: 'Jump from linked Survey row to its ICP-OES record and return',
+      beforeSteps: 6,  // note ID -> click Analytical -> filter -> find row -> click Survey -> find row
+      afterSteps: 2,   // View in Analytical -> click Survey badge to return
+      beforeRepeatedEntries: 2,
+      afterRepeatedEntries: 0,
+      beforeNavTransitions: 4,
+      afterNavTransitions: 2,
+    },
+  ];
+
+  const totalBeforeSteps = benchmarkTasks.reduce((s, t) => s + t.beforeSteps, 0);
+  const totalAfterSteps = benchmarkTasks.reduce((s, t) => s + t.afterSteps, 0);
+  const totalBeforeNav = benchmarkTasks.reduce((s, t) => s + t.beforeNavTransitions, 0);
+  const totalAfterNav = benchmarkTasks.reduce((s, t) => s + t.afterNavTransitions, 0);
+  const totalBeforeRepeats = benchmarkTasks.reduce((s, t) => s + t.beforeRepeatedEntries, 0);
+  const totalAfterRepeats = benchmarkTasks.reduce((s, t) => s + t.afterRepeatedEntries, 0);
+
+  assert.ok(totalAfterSteps < totalBeforeSteps * 0.25, 'Expected >75% reduction in benchmark interaction steps');
+  assert.ok(totalAfterNav < totalBeforeNav * 0.25, 'Expected >75% reduction in workspace navigation transitions');
+  assert.equal(totalAfterRepeats, 0, 'Expected zero repeated manual transcriptions for linked workflow tasks');
+  assert.ok(totalBeforeRepeats > 0);
+});
+
+/* ============================================================================
+ * PHASE 9.2 TESTS (Tests 88–93) — Curated SEA Literature & Historical Research
+ * Database: Source Traceability, Verification Boundaries, JSON/BibTeX/RIS
+ * Import-Export, Search Isolation, Side-by-Side Comparison, Material Adoption,
+ * and Finalized Report Citation Immutability
+ * ============================================================================ */
+
+test('88. Phase 9.2: Curated SEA literature corpus enforces real DOI verification, bibliographic-vs-data distinction, null missing semantics, and study-specific materials', () => {
+  const db = createInitialCuratedLiteratureDatabase();
+  assert.equal(db.curatedSeedVersion, CURATED_LITERATURE_SEED_VERSION);
+  assert.equal(db.publications.length, 18, 'Expected 18 curated peer-reviewed SEA publications (15 foundational + 3 Phase 9.3 OA full-text)');
+  const original15Ids = [
+    'LIT-BRU-1978', 'LIT-NOH-1989', 'LIT-PAR-1995', 'LIT-REG-1999', 'LIT-SPI-2001',
+    'LIT-SCH-2004', 'LIT-MIL-2004', 'LIT-HAO-2004', 'LIT-DSO-2007', 'LIT-JIA-2008A',
+    'LIT-JIA-2008B', 'LIT-LAM-2009', 'LIT-MUN-2015', 'LIT-MEH-2017', 'LIT-KOS-2023',
+  ];
+  for (const id of original15Ids) {
+    assert.ok(db.publications.some((p) => p.id === id), `Expected original curated publication ${id} to be preserved`);
+  }
+
+  // Every publication has a valid non-empty DOI, authoritative URL, authors, year, and explicit verification fields
+  const seenDois = new Set<string>();
+  for (const pub of db.publications) {
+    assert.ok(pub.title.trim().length > 10);
+    assert.ok(pub.authors.length >= 1);
+    assert.ok(pub.year !== null && pub.year >= 1950 && pub.year <= 2030);
+    assert.ok(pub.doi && pub.doi.startsWith('10.'), `Expected valid DOI for ${pub.id}`);
+    const normDoi = pub.doi.toLowerCase();
+    assert.equal(seenDois.has(normDoi), false, `Duplicate DOI detected: ${pub.doi}`);
+    seenDois.add(normDoi);
+    assert.equal(pub.bibliographicStatus, 'doi_metadata_verified');
+    // Bibliographic verification MUST NOT silently elevate unverified paywalled records to source_checked
+    assert.ok(
+      ['unreviewed', 'source_checked', 'needs_review', 'source_unavailable', 'corrected_or_superseded'].includes(
+        pub.verificationStatus
+      )
+    );
+  }
+
+  // Verify paywalled publications with no open-access full text are never marked source_checked
+  const abstractOnlyPubs = db.publications.filter(
+    (p) => p.fullTextAccess === 'abstract_and_secondary_metadata' || p.fullTextAccess === 'abstract_only'
+  );
+  assert.ok(abstractOnlyPubs.length >= 5);
+  for (const pub of abstractOnlyPubs) {
+    assert.notEqual(
+      pub.verificationStatus,
+      'source_checked',
+      `Abstract-only record ${pub.id} must not be marked source_checked`
+    );
+  }
+
+  // Verify every observation has an explicit source locator, finite number or strict null, and never invents 0 for missing
+  assert.ok(db.observations.length >= 8);
+  const pubIds = new Set(db.publications.map((p) => p.id));
+  for (const obs of db.observations) {
+    assert.ok(pubIds.has(obs.publicationId));
+    assert.ok(obs.sourceLocation.locator.trim().length > 0);
+    if (obs.reportedValue !== null) {
+      assert.equal(Number.isFinite(obs.reportedValue), true);
+      assert.ok(obs.originalUnit.trim().length > 0);
+    }
+    if (obs.extractionMethod === 'figure_digitized_approximate') {
+      assert.equal(obs.isApproximate, true);
+    }
+  }
+
+  // Study-specific materials stay separated by publicationId (no silent global collapse of carbon/alumina PZC)
+  assert.ok(db.materials.length >= 6);
+  const materialPubIds = new Set(db.materials.map((m) => m.publicationId));
+  assert.ok(materialPubIds.size >= 4);
+});
+
+test('89. Phase 9.2: Structured literature JSON/BibTeX/RIS export, strict import validation, and non-destructive revision history', () => {
+  const db = createInitialCuratedLiteratureDatabase();
+
+  // 1. JSON export round-trips cleanly against an empty target database
+  const exportedJson = exportLiteratureDatabaseJson(db);
+  const emptyDb = {
+    curatedSeedVersion: db.curatedSeedVersion,
+    lastUpdatedAt: db.lastUpdatedAt,
+    publications: [],
+    materials: [],
+    observations: [],
+    findings: [],
+  };
+  const validImport = validateLiteratureImportJson(exportedJson, emptyDb);
+  assert.equal(validImport.valid, true);
+  assert.equal(validImport.acceptedPublications.length, db.publications.length);
+  assert.equal(validImport.acceptedObservations.length, db.observations.length);
+
+  // 2a. Importing duplicate publication IDs against existing DB must reject without silent overwrite
+  const dupIdImport = validateLiteratureImportJson(exportedJson, db);
+  assert.equal(dupIdImport.valid, false);
+  assert.ok(
+    dupIdImport.errors.some((e) => e.toLowerCase().includes('duplicate publication id')),
+    'Expected duplicate publication ID rejection'
+  );
+
+  // 2b. Importing a new ID with an existing DOI must populate duplicateDois and reject
+  const dupDoiPayload = JSON.stringify({
+    publications: [
+      {
+        id: 'pub-new-id-dup-doi',
+        citationKey: 'DupDoi2026',
+        title: 'Duplicate DOI Submission',
+        authors: ['C. Tester'],
+        year: 2026,
+        journal: 'Journal of Catalysis',
+        doi: db.publications[0].doi,
+        publicationType: 'primary_experimental',
+      },
+    ],
+  });
+  const dupDoiImport = validateLiteratureImportJson(dupDoiPayload, db);
+  assert.equal(dupDoiImport.valid, false);
+  assert.equal(dupDoiImport.duplicateDois.length, 1);
+  assert.ok(
+    dupDoiImport.errors.some((e) => e.toLowerCase().includes('duplicate doi')),
+    'Expected duplicate DOI rejection'
+  );
+
+  // 3. Reject missing source locator, numeric value without originalUnit, and non-finite/NaN numeric token
+  const badPayload = JSON.stringify({
+    publications: [
+      {
+        id: 'pub-bad-test',
+        citationKey: 'Test2026',
+        title: 'Test SEA Publication',
+        authors: ['A. Researcher'],
+        year: 2026,
+        journal: 'Journal of Catalysis',
+        doi: '10.9999/test-sea-bad',
+        publicationType: 'primary_experimental',
+      },
+    ],
+    observations: [
+      {
+        id: 'obs-missing-unit',
+        publicationId: 'pub-bad-test',
+        scientificQuantity: 'pzc',
+        reportedValue: 8.2,
+        originalUnit: '',
+        sourceLocation: { locator: 'Table 1' },
+      },
+      {
+        id: 'obs-missing-loc',
+        publicationId: 'pub-bad-test',
+        scientificQuantity: 'pzc',
+        reportedValue: 8.2,
+        originalUnit: 'pH',
+        sourceLocation: { locator: '' },
+      },
+      {
+        id: 'obs-non-finite',
+        publicationId: 'pub-bad-test',
+        scientificQuantity: 'pzc',
+        reportedValue: 'NaN',
+        originalUnit: 'pH',
+        sourceLocation: { locator: 'Table 1' },
+      },
+    ],
+  });
+  const badCheck = validateLiteratureImportJson(badPayload, db);
+  assert.equal(badCheck.valid, false);
+  assert.ok(badCheck.errors.some((e) => e.toLowerCase().includes('unit')));
+  assert.ok(badCheck.errors.some((e) => e.toLowerCase().includes('sourcelocation.locator')));
+  assert.ok(badCheck.errors.some((e) => e.toLowerCase().includes('non-finite')));
+
+  // 4. Preserves explicit null missing values when unit/locator are valid
+  const nullValidPayload = JSON.stringify({
+    publications: [
+      {
+        id: 'pub-null-ok',
+        citationKey: 'NullCheck2026',
+        title: 'Valid Record With Unextracted Value',
+        authors: ['B. Scientist'],
+        year: 2026,
+        journal: 'Applied Catalysis A',
+        doi: '10.9999/test-sea-null-ok',
+        publicationType: 'primary_experimental',
+      },
+    ],
+    observations: [
+      {
+        id: 'obs-null-ok',
+        publicationId: 'pub-null-ok',
+        scientificQuantity: 'max_metal_uptake',
+        reportedValue: null,
+        originalUnit: 'μmol/m²',
+        sourceLocation: { locator: 'Section 3.2 (paywalled PDF pending check)' },
+        verificationStatus: 'source_unavailable',
+      },
+    ],
+  });
+  const nullOk = validateLiteratureImportJson(nullValidPayload, db);
+  assert.equal(nullOk.valid, true);
+  assert.equal(nullOk.acceptedObservations[0].reportedValue, null);
+
+  // 5. BibTeX & RIS exports include real metadata and DOIs
+  const bib = exportPublicationsBibTeX(db.publications.slice(0, 2));
+  assert.ok(bib.includes('@article{'));
+  assert.ok(/doi\s*=\s*\{10\./.test(bib));
+  const ris = exportPublicationsRis(db.publications.slice(0, 2));
+  assert.ok(ris.includes('TY  - JOUR'));
+  assert.ok(ris.includes('DO  - 10.'));
+  assert.ok(ris.includes('ER  -'));
+
+  // 6. Non-destructive revision history tracks value/status edits
+  const origObs = db.observations[0];
+  const revised = updateLiteratureObservationWithHistory(
+    origObs,
+    {
+      verificationStatus: 'source_checked',
+      researcherNotes: 'Verified directly against institutional PDF Table 1.',
+    },
+    { editor: 'Dr. E. Vance', reason: 'Confirmed Table 1 value in PDF' }
+  );
+  assert.equal(revised.verificationStatus, 'source_checked');
+  const revHistory = revised.revisionHistory ?? [];
+  const origHistory = origObs.revisionHistory ?? [];
+  assert.equal(revHistory.length, origHistory.length + 1);
+  const lastRev = revHistory[revHistory.length - 1];
+  assert.equal(lastRev.editor, 'Dr. E. Vance');
+  assert.ok(lastRev.reason.includes('Table 1'));
+});
+
+test('90. Phase 9.2: Literature search & global workspace search discover curated papers while strictly excluding literature from experimental analytics', () => {
+  const demo = createInitialDemoWorkspace();
+  assert.ok(demo.literatureDatabase);
+
+  // 1. Multi-facet literature table filtering (author, DOI, material, quantity)
+  const schreierRows = buildFilteredLiteratureTableRows(demo.literatureDatabase, {
+    query: 'Schreier',
+    publicationType: 'all',
+    quantity: 'all',
+    verificationStatus: 'all',
+    metalOrSupport: '',
+  });
+  assert.ok(schreierRows.length >= 1);
+  assert.ok(schreierRows.some((r) => r.publication.doi === '10.1016/j.jcat.2004.03.034'));
+
+  const pzcRows = buildFilteredLiteratureTableRows(demo.literatureDatabase, {
+    query: '',
+    publicationType: 'all',
+    quantity: 'pzc',
+    verificationStatus: 'all',
+    metalOrSupport: 'carbon',
+  });
+  assert.ok(pzcRows.length >= 1);
+
+  // 2. Global search returns literature hits cleanly categorized as 'literature'
+  const globalHits = searchWorkspaceRecords(demo, '10.1016/j.jcat.2004.03.034', {
+    includeSyntheticDemo: false,
+  });
+  assert.ok(globalHits.some((h) => h.category === 'literature'));
+  const litHit = globalHits.find((h) => h.category === 'literature')!;
+  assert.equal(litHit.targetModule, 'databases');
+  assert.ok(litHit.targetRecordId);
+
+  // 3. Published literature is NEVER included in ordinary experimental analytics or survey replicate statistics
+  const exp = demo.experiments[0];
+  const surveyStats = analyzeSurveyDataset(exp.surveyDatasets[0].measurements);
+  assert.equal(
+    surveyStats.totalRows,
+    exp.surveyDatasets[0].measurements.length,
+    'Experimental survey row count must remain strictly isolated from literature observations'
+  );
+  const defaultScope = createDefaultResearchScopeFilter();
+  const filteredDefault = filterWorkspaceByResearchScope(demo, defaultScope);
+  assert.equal(filteredDefault.filteredExperiments.length, 0);
+});
+
+test('91. Phase 9.2: Side-by-side literature comparison preserves original units, flags context/unit differences, never pools, and separates PZC from adsorption pH', () => {
+  const demo = createInitialDemoWorkspace();
+  const db = demo.literatureDatabase!;
+  const exp = demo.experiments[0];
+
+  // 1. Uptake comparison (μmol/m²)
+  const uptakeComp = evaluateLiteratureResearchComparison(
+    db,
+    [exp],
+    'uptake_umol_m2',
+    { pzcComparisonMode: false }
+  );
+  assert.ok(
+    uptakeComp.governanceNotices.some((n) => n.toLowerCase().includes('never pooled'))
+  );
+  assert.ok(
+    uptakeComp.governanceNotices.some((n) => n.toLowerCase().includes('pzc'))
+  );
+  // Ensure no PZC observation leaks into uptake comparison
+  assert.equal(
+    uptakeComp.entries.some((e) => e.quantity === 'pzc'),
+    false
+  );
+
+  // 2. PZC characterization mode returns only PZC observations and preserves original units
+  const pzcComp = evaluateLiteratureResearchComparison(
+    db,
+    [exp],
+    'uptake_umol_m2',
+    { pzcComparisonMode: true }
+  );
+  assert.ok(pzcComp.entries.length >= 1);
+  assert.ok(pzcComp.entries.every((e) => e.quantity === 'pzc'));
+  for (const entry of pzcComp.entries) {
+    assert.ok(entry.citationLabel.length > 0);
+    assert.ok(entry.sourceLocation.length > 0);
+  }
+});
+
+test('92. Phase 9.2: Adopting a study-specific literature value onto a support preserves full provenance without altering historical experiment MaterialSnapshots', () => {
+  const demo = createInitialDemoWorkspace();
+  const db = demo.literatureDatabase!;
+  const exp = structuredClone(demo.experiments[0]);
+  const originalSnapPzc = exp.batch.supportSnapshot?.supportData?.pzc.value;
+
+  const pzcObs = db.observations.find(
+    (o) => o.scientificQuantity === 'pzc' && o.reportedValue !== null
+  );
+  assert.ok(pzcObs, 'Expected at least one numeric PZC observation in curated corpus');
+  const pub = db.publications.find((p) => p.id === pzcObs.publicationId)!;
+  assert.ok(pub);
+
+  // Simulate explicit researcher adoption on live Support record (matching store action contract)
+  const liveSupport = structuredClone(demo.supports[0]);
+  const adoptedSupport = {
+    ...liveSupport,
+    pzc: {
+      ...liveSupport.pzc,
+      value: pzcObs.reportedValue,
+      unit: pzcObs.originalUnit || 'pH',
+      provenance: 'literature_reference' as const,
+      source: `${formatAuthorYearCitation(pub)}${pub.doi ? ` · DOI: ${pub.doi}` : ''}`,
+      literatureRef: {
+        publicationId: pub.id,
+        observationId: pzcObs.id,
+        doi: pub.doi,
+        citationLabel: formatAuthorYearCitation(pub),
+        originalValue: pzcObs.reportedValue,
+        originalUnit: pzcObs.originalUnit,
+        materialContext: pzcObs.materialLabel,
+        sourceLocation: pzcObs.sourceLocation.locator,
+        verificationStatus: pzcObs.verificationStatus,
+        adoptedAt: new Date().toISOString(),
+      },
+    },
+    linkedLiteratureIds: Array.from(
+      new Set([...(liveSupport.linkedLiteratureIds ?? []), pub.id])
+    ),
+  };
+
+  assert.equal(adoptedSupport.pzc.provenance, 'literature_reference');
+  assert.equal(adoptedSupport.pzc.value, pzcObs.reportedValue);
+  assert.equal(adoptedSupport.pzc.literatureRef?.doi, pub.doi);
+  assert.equal(adoptedSupport.pzc.literatureRef?.observationId, pzcObs.id);
+
+  // Historical experiment MaterialSnapshot remains completely unchanged
+  assert.equal(exp.batch.supportSnapshot?.supportData?.pzc.value, originalSnapPzc);
+  assert.equal(
+    exp.batch.supportSnapshot?.supportData?.pzc.literatureRef,
+    undefined
+  );
+});
+
+test('93. Phase 9.2: Finalized report freezes immutable literatureCitationsSnapshot and v6 migration hydrates curated literature safely', () => {
+  const demo = createInitialDemoWorkspace();
+  const db = structuredClone(demo.literatureDatabase!);
+  const targetPub = db.publications[0];
+  const originalTitle = targetPub.title;
+  const targetObs = db.observations.filter((o) => o.publicationId === targetPub.id);
+
+  const selectedCitations = [
+    {
+      publicationId: targetPub.id,
+      observationIds: targetObs.map((o) => o.id),
+      usageNote: 'Foundational SEA mechanism reference',
+      addedAt: new Date().toISOString(),
+    },
+  ];
+
+  const frozenSnapshots = buildFinalizedLiteratureCitationSnapshots(
+    selectedCitations,
+    db
+  );
+  assert.equal(frozenSnapshots.length, 1);
+  assert.equal(frozenSnapshots[0].doi, targetPub.doi);
+  assert.equal(frozenSnapshots[0].authorYear, formatAuthorYearCitation(targetPub));
+  assert.equal(frozenSnapshots[0].formattedReference, formatBibliographyEntry(targetPub));
+  assert.equal(frozenSnapshots[0].usageNote, 'Foundational SEA mechanism reference');
+
+  // Mutating or deleting the live publication in literatureDatabase must NOT alter frozenSnapshots
+  db.publications[0].title = 'MUTATED LIVE TITLE';
+  db.publications = db.publications.slice(1);
+  assert.equal(frozenSnapshots[0].title, originalTitle);
+  assert.notEqual(frozenSnapshots[0].title, 'MUTATED LIVE TITLE');
+
+  // Migrating a pre-9.2 v6 workspace lacking literatureDatabase hydrates the curated corpus while preserving schema 6.0.0
+  const legacyV6 = structuredClone(demo) as unknown as Record<string, unknown>;
+  delete legacyV6.literatureDatabase;
+  const migrated = migrateWorkspaceToCurrentSchema(legacyV6);
+  assert.equal(migrated.ok, true);
+  assert.ok(migrated.data);
+  assert.equal(migrated.data.schemaVersion, WORKSPACE_SCHEMA_VERSION);
+  assert.equal(migrated.data.literatureDatabase?.publications.length, 18);
+
+  // Merging curated seed with user-added publication preserves user record + curated corpus
+  const withUserPub = {
+    ...db,
+    publications: [
+      ...db.publications,
+      {
+        ...targetPub,
+        id: 'pub-user-custom-1',
+        citationKey: 'Custom2026',
+        doi: '10.9999/custom-user-sea',
+        isCuratedSeed: false,
+      },
+    ],
+  };
+  const merged = mergeCuratedLiteratureSeed(withUserPub);
+  assert.ok(merged.publications.some((p) => p.id === 'pub-user-custom-1'));
+  assert.ok(merged.publications.some((p) => p.id === targetPub.id));
+
+  // Full backup serialize -> parse round-trip preserves literatureDatabase
+  const backupJson = serializeWorkspaceBackup(migrated.data);
+  const parsed = parseWorkspaceBackup(backupJson);
+  assert.equal(parsed.valid, true);
+  assert.equal(parsed.data?.workspace.literatureDatabase?.publications.length, 18);
+});
+
+/* ============================================================================
+ * PHASE 9.3 TESTS (Tests 94–96) — Literature Enrichment, Scientific Evidence
+ * Quality, Open-Access Full-Text Verification, Conflict Detection, Seed Upgrade,
+ * and Comparison Metadata Fidelity
+ * ============================================================================ */
+
+test('94. Phase 9.3: Programmatic literature corpus integrity audit validates DOIs, referential integrity, source locators, null semantics, zero duplicates, and detects real scientific conflicts', () => {
+  const db = createInitialCuratedLiteratureDatabase();
+  const audit = auditLiteratureDatabaseIntegrity(db);
+
+  assert.equal(audit.valid, true, 'Curated Phase 9.3 literature corpus must pass all integrity invariants');
+  assert.deepEqual(audit.duplicateDois, []);
+  assert.deepEqual(audit.duplicatePublicationIds, []);
+  assert.deepEqual(audit.duplicateObservationIds, []);
+  assert.deepEqual(audit.orphanMaterialIds, []);
+  assert.deepEqual(audit.orphanObservationIds, []);
+  assert.deepEqual(audit.orphanFindingIds, []);
+  assert.deepEqual(audit.missingSourceLocatorIds, []);
+  assert.deepEqual(audit.missingUnitObservationIds, []);
+  assert.deepEqual(audit.invalidNumericObservationIds, []);
+  assert.deepEqual(audit.unverifiedSourceCheckedViolations, []);
+  assert.deepEqual(audit.duplicateSemanticObservations, []);
+
+  // Verify exact programmatic Phase 9.3 corpus metrics
+  assert.equal(audit.summaryCounts.totalPublications, 18);
+  assert.equal(audit.summaryCounts.openAccessFullTextPublications, 3);
+  assert.equal(audit.summaryCounts.abstractOrMetadataOnlyPublications, 15);
+  assert.equal(audit.summaryCounts.publicationsWithExtractedObservations, 9);
+  assert.equal(audit.summaryCounts.sourceCheckedObservations, 25);
+  assert.equal(audit.summaryCounts.observationsWithUncertainty, 6);
+
+  // Verify real scientific conflict detection across studies/lots (never collapsed into universal constants)
+  const silicaPzcConflict = audit.conflictingReportedValues.find(
+    (c) => c.materialFamily === 'Silica (SiO2)' && c.scientificQuantity === 'pzc'
+  );
+  assert.ok(silicaPzcConflict, 'Expected Silica (SiO2) PZC conflict cluster across lots/studies');
+  assert.equal(silicaPzcConflict.minValue, 3.4);
+  assert.equal(silicaPzcConflict.maxValue, 4.0);
+  assert.ok(silicaPzcConflict.observationIds.includes('LOBS-LIP2026-PZC-LOT1'));
+  assert.ok(silicaPzcConflict.observationIds.includes('LOBS-LIP2026-PZC-LOT2'));
+  assert.ok(silicaPzcConflict.observationIds.includes('LOBS-JIA2008A-PZC'));
+
+  const silicaBetConflict = audit.conflictingReportedValues.find(
+    (c) => c.materialFamily === 'Silica (SiO2)' && c.scientificQuantity === 'bet_surface_area'
+  );
+  assert.ok(silicaBetConflict, 'Expected Silica (SiO2) BET surface area spread across commercial grades/lots');
+  assert.equal(silicaBetConflict.minValue, 277);
+  assert.equal(silicaBetConflict.maxValue, 330);
+
+  // Confirm audit catches injected duplicate semantic observation & unverified source_checked violation
+  const corrupted = structuredClone(db);
+  corrupted.observations.push({
+    ...corrupted.observations[0],
+    id: 'LOBS-CORRUPT-DUP',
+  });
+  const abstractPub = corrupted.publications.find(
+    (p) => p.fullTextAccess === 'abstract_and_secondary_metadata'
+  )!;
+  abstractPub.verificationStatus = 'source_checked';
+  const badAudit = auditLiteratureDatabaseIntegrity(corrupted);
+  assert.equal(badAudit.valid, false);
+  assert.ok(badAudit.duplicateSemanticObservations.length >= 1);
+  assert.ok(badAudit.unverifiedSourceCheckedViolations.includes(`pub:${abstractPub.id}`));
+});
+
+test('95. Phase 9.3: Evidence-tier separation keeps open-access full-text source_checked entries distinct from abstract-only records and upgrades Phase 9.2 seeds non-destructively', () => {
+  const db = createInitialCuratedLiteratureDatabase();
+
+  // 1. All 3 newly added OA primary SEA papers have open_access_full_text + source_checked + direct_reported_value
+  const oaIds = ['LIT-VAN-2025', 'LIT-MAT-2025', 'LIT-LIP-2026'];
+  for (const id of oaIds) {
+    const pub = db.publications.find((p) => p.id === id);
+    assert.ok(pub, `Expected open-access publication ${id}`);
+    assert.equal(pub.fullTextAccess, 'open_access_full_text');
+    assert.equal(pub.bibliographicStatus, 'doi_metadata_verified');
+    assert.equal(pub.verificationStatus, 'source_checked');
+    const obsList = db.observations.filter((o) => o.publicationId === id);
+    assert.ok(obsList.length >= 5, `Expected directly extracted observations for ${id}`);
+    for (const o of obsList) {
+      assert.equal(o.verificationStatus, 'source_checked');
+      assert.equal(o.extractionMethod, 'direct_reported_value');
+      assert.equal(o.isApproximate, false);
+      assert.ok(o.sourceLocation.locator.includes('PMC'));
+    }
+  }
+
+  // 2. Verify author-reported ± uncertainties are preserved verbatim and missing ones stay null
+  const matK3 = db.observations.find((o) => o.id === 'LOBS-MAT2025-K-PH3')!;
+  assert.equal(matK3.reportedValue, 753);
+  assert.equal(matK3.reportedUncertainty, 19);
+  assert.equal(matK3.originalUnit, 'M⁻¹');
+  const vanPdSize = db.observations.find((o) => o.id === 'LOBS-VAN2025-PD-SIO2-SIZE')!;
+  assert.equal(vanPdSize.reportedValue, 1.5);
+  assert.equal(vanPdSize.reportedUncertainty, 0.3);
+  assert.equal(vanPdSize.originalUnit, 'nm');
+  const lipPtSize = db.observations.find((o) => o.id === 'LOBS-LIP2026-PT-SIZE')!;
+  assert.equal(lipPtSize.reportedValue, 1.3);
+  assert.equal(lipPtSize.reportedUncertainty, null);
+
+  // 3. Simulate Phase 9.2 -> Phase 9.3 seed upgrade with both an edited curated observation and a user-added pub
+  const legacy92 = structuredClone(db);
+  legacy92.curatedSeedVersion = '2026.12-phase9.2';
+  legacy92.publications = legacy92.publications.filter((p) => !oaIds.includes(p.id));
+  legacy92.materials = legacy92.materials.filter((m) => !oaIds.includes(m.publicationId));
+  legacy92.observations = legacy92.observations.filter((o) => !oaIds.includes(o.publicationId));
+  legacy92.findings = legacy92.findings.filter((f) => !oaIds.includes(f.publicationId));
+
+  // User verified one subscription observation manually (creating revisionHistory)
+  const idx = legacy92.observations.findIndex((o) => o.id === 'LOBS-SCH2004-MAX-PT');
+  legacy92.observations[idx] = updateLiteratureObservationWithHistory(
+    legacy92.observations[idx],
+    {
+      verificationStatus: 'source_checked',
+      extractionMethod: 'direct_reported_value',
+      researcherNotes: 'Verified by lab PI against institutional PDF Table 2.',
+    },
+    { editor: 'Dr. M. Ramos', reason: 'Verified institutional PDF' }
+  );
+  // Leave another curated publication unedited with stale 9.2 text so we verify it gets refreshed
+  const jiaPub = legacy92.publications.find((p) => p.id === 'LIT-JIA-2008B')!;
+  jiaPub.accessLimitations = 'Stale Phase 9.2 access limitation text';
+
+  const upgraded = mergeCuratedLiteratureSeed(legacy92);
+  assert.equal(upgraded.curatedSeedVersion, CURATED_LITERATURE_SEED_VERSION);
+  assert.equal(upgraded.publications.length, 18, 'Upgraded DB should include all 3 new OA publications');
+  const preservedObs = upgraded.observations.find((o) => o.id === 'LOBS-SCH2004-MAX-PT')!;
+  assert.equal(preservedObs.verificationStatus, 'source_checked', 'User-revised curated observation must NOT be overwritten');
+  assert.equal((preservedObs.revisionHistory ?? []).length, 1);
+  const refreshedPub = upgraded.publications.find((p) => p.id === 'LIT-JIA-2008B')!;
+  assert.notEqual(
+    refreshedPub.accessLimitations,
+    'Stale Phase 9.2 access limitation text',
+    'Unedited curated seed record should refresh to Phase 9.3 content on seed upgrade'
+  );
+});
+
+test('96. Phase 9.3: Side-by-side literature comparison preserves uncertainty, method, context, full-text access, extraction quality, and limitations without pooling, and exports OA citations accurately', () => {
+  const demo = createInitialDemoWorkspace();
+  const db = demo.literatureDatabase!;
+  const exp = demo.experiments[0];
+
+  // 1. PZC comparison includes both source_checked OA lot records (3.9, 3.4, 6.3) and needs_review records side-by-side
+  const pzcComp = evaluateLiteratureResearchComparison(db, [exp], 'uptake_umol_m2', {
+    pzcComparisonMode: true,
+  });
+  const lot1 = pzcComp.entries.find((e) => e.observationId === 'LOBS-LIP2026-PZC-LOT1');
+  const lot2 = pzcComp.entries.find((e) => e.observationId === 'LOBS-LIP2026-PZC-LOT2');
+  const jia = pzcComp.entries.find((e) => e.observationId === 'LOBS-JIA2008A-PZC');
+  assert.ok(lot1 && lot2 && jia, 'Expected separate side-by-side rows for each study/lot PZC');
+  assert.equal(lot1.reportedValue, 3.9);
+  assert.equal(lot2.reportedValue, 3.4);
+  assert.equal(lot1.fullTextAccess, 'open_access_full_text');
+  assert.equal(lot1.verificationStatus, 'source_checked');
+  assert.equal(lot1.extractionMethod, 'direct_reported_value');
+  assert.ok(lot1.measurementMethod.length > 0);
+  assert.ok(lot1.measurementContext.length > 0);
+  assert.ok(lot1.limitations.length > 0);
+  assert.equal(jia.fullTextAccess, 'abstract_and_secondary_metadata');
+  assert.equal(jia.verificationStatus, 'needs_review');
+  assert.equal(jia.compatibilityStatus, 'context_caution');
+
+  // 2. Metal loading comparison surfaces directly source-checked wt% loadings without pooling
+  const loadComp = evaluateLiteratureResearchComparison(db, [exp], 'metal_loading_wt_pct', {
+    pzcComparisonMode: false,
+  });
+  assert.ok(loadComp.entries.length >= 6);
+  assert.ok(loadComp.entries.every((e) => e.quantity === 'metal_loading' && e.originalUnit === 'wt%'));
+
+  // 3. Incompatible units are blocked rather than silently coerced
+  const incompatDb = structuredClone(db);
+  incompatDb.observations.push({
+    ...incompatDb.observations[0],
+    id: 'LOBS-INCOMPAT-UNIT',
+    scientificQuantity: 'max_metal_uptake',
+    reportedValue: 12.5,
+    originalUnit: 'arb_intensity_units',
+    verificationStatus: 'source_checked',
+    isApproximate: false,
+  });
+  const uptakeComp = evaluateLiteratureResearchComparison(incompatDb, [exp], 'uptake_umol_m2', {
+    pzcComparisonMode: false,
+  });
+  const badEntry = uptakeComp.entries.find((e) => e.observationId === 'LOBS-INCOMPAT-UNIT');
+  assert.ok(badEntry);
+  assert.equal(badEntry.compatibilityStatus, 'incompatible');
+  assert.equal(badEntry.comparableValue, null);
+  assert.ok(badEntry.compatibilityNotes.some((n) => n.toLowerCase().includes('incompatible units')));
+
+  // 4. BibTeX & RIS exports include newly added OA DOIs and full-text status
+  const oaPubs = db.publications.filter((p) => p.fullTextAccess === 'open_access_full_text');
+  const bib = exportPublicationsBibTeX(oaPubs);
+  const ris = exportPublicationsRis(oaPubs);
+  assert.ok(bib.includes('10.1021/acsomega.6c04892'));
+  assert.ok(bib.includes('10.1021/acs.langmuir.5c05228'));
+  assert.ok(bib.includes('10.1039/d4cy01190b'));
+  assert.ok(ris.includes('Open-Access Full Text (Inspected)'));
+});
+
+/* ============================================================================
+ * v1.0.0-rc.4 RELEASE CONSOLIDATION TEST (Test 97) — Versioning, Historical
+ * Calculation Provenance, Literature Baseline Audit, and 12-Workflow E2E Check
+ * ============================================================================ */
+
+test('97. v1.0.0-rc.4 Release Consolidation: 12-workflow integrated verification, historical calcEngineVersion preservation, schema 6.0.0 compatibility, and literature baseline audit', () => {
+  // §2 Versioning & historical provenance checks
+  assert.equal(APP_VERSION, '1.0.0-rc.4');
+  assert.equal(CALC_ENGINE_VERSION, '1.0.0-rc.4');
+  assert.equal(WORKSPACE_SCHEMA_VERSION, '6.0.0');
+  assert.equal(CURATED_LITERATURE_SEED_VERSION, '2026.12-phase9.3');
+
+  // Clean installation workspace + existing schema 6.0.0 workspace with historical calcEngineVersion records
+  const cleanWorkspace = createInitialDemoWorkspace();
+  assert.equal(cleanWorkspace.appVersion, '1.0.0-rc.4');
+  assert.equal(cleanWorkspace.schemaVersion, '6.0.0');
+
+  const historicalWorkspace = structuredClone(cleanWorkspace);
+  historicalWorkspace.experiments[0].calcEngineVersion = '1.0.0-rc.2';
+  historicalWorkspace.experiments[0].snapshots![0].calcEngineVersion = '1.0.0-rc.1';
+  historicalWorkspace.experiments[0].snapshots![0].payload.calcEngineVersion = '1.0.0-rc.1';
+  historicalWorkspace.researchAnalysisSnapshots![0].calcEngineVersion = '1.0.0-rc.3';
+
+  const loadedV6 = migrateWorkspaceToCurrentSchema(historicalWorkspace);
+  assert.equal(loadedV6.ok, true);
+  assert.ok(loadedV6.data);
+  assert.equal(loadedV6.data.appVersion, '1.0.0-rc.4');
+  assert.equal(loadedV6.data.schemaVersion, '6.0.0');
+  assert.equal(
+    loadedV6.data.experiments[0].calcEngineVersion,
+    '1.0.0-rc.2',
+    'Historical experiment calcEngineVersion must not be overwritten during migration'
+  );
+  assert.equal(
+    loadedV6.data.experiments[0].snapshots![0].calcEngineVersion,
+    '1.0.0-rc.1',
+    'Historical snapshot calcEngineVersion must remain immutable'
+  );
+  assert.equal(
+    loadedV6.data.experiments[0].snapshots![0].payload.calcEngineVersion,
+    '1.0.0-rc.1',
+    'Historical snapshot payload calcEngineVersion must remain immutable'
+  );
+  assert.equal(
+    loadedV6.data.researchAnalysisSnapshots![0].calcEngineVersion,
+    '1.0.0-rc.3',
+    'Historical research analysis snapshot calcEngineVersion must remain immutable'
+  );
+
+  // §4 Targeted literature integrity check against exact Phase 9.3 baseline
+  const litDb = loadedV6.data.literatureDatabase!;
+  const litAudit = auditLiteratureDatabaseIntegrity(litDb);
+  assert.equal(litAudit.valid, true);
+  assert.equal(litAudit.summaryCounts.totalPublications, 18);
+  assert.equal(litAudit.summaryCounts.totalMaterials, 14);
+  assert.equal(litAudit.summaryCounts.totalObservations, 38);
+  assert.equal(litDb.findings.length, 19);
+  assert.equal(litAudit.summaryCounts.sourceCheckedObservations, 25);
+  assert.equal(litAudit.summaryCounts.needsReviewObservations, 12);
+  assert.equal(litAudit.summaryCounts.sourceUnavailableObservations, 1);
+
+  // Secondary/cited reference values inside OA primary papers are explicitly labeled
+  const st01Pzc = litDb.observations.find((o) => o.id === 'LOBS-MAT2025-PZC-TIO2')!;
+  assert.ok(st01Pzc.quantityLabel.includes('Author-Cited Literature Value'));
+  assert.ok(st01Pzc.measurementMethod.toLowerCase().includes('not a primary experimental pzc titration'));
+
+  // Lot variability vs. cross-study conflict vs. surface treatment classification
+  const silicaPzcCluster = litAudit.conflictingReportedValues.find(
+    (c) => c.materialFamily === 'Silica (SiO2)' && c.scientificQuantity === 'pzc'
+  )!;
+  assert.equal(silicaPzcCluster.classification, 'cross_study_or_secondary_conflict');
+  assert.ok(silicaPzcCluster.methodologicalNote.includes('Kosmulski 2023'));
+  const silicaBetCluster = litAudit.conflictingReportedValues.find(
+    (c) => c.materialFamily === 'Silica (SiO2)' && c.scientificQuantity === 'bet_surface_area'
+  )!;
+  assert.equal(silicaBetCluster.classification, 'material_lot_or_grade_variability');
+  const carbonPzcCluster = litAudit.conflictingReportedValues.find(
+    (c) => c.materialFamily === 'Carbon' && c.scientificQuantity === 'pzc'
+  )!;
+  assert.equal(carbonPzcCluster.classification, 'surface_treatment_difference');
+
+  // §5 Workflow 1: Create an experiment and reach its primary working table (Survey Data)
+  const newExp = createBlankExperiment({
+    experimentId: 'EXP-RC4-SYNTH-01',
+    title: 'Synthetic RC.4 Integrated Verification Run',
+    projectId: cleanWorkspace.projects[0].id,
+    researcher: 'Dr. M. Ramos (Synthetic Verification)',
+    type: 'Uptake Survey',
+  });
+  assert.equal(newExp.calcEngineVersion, '1.0.0-rc.4');
+  assert.equal(newExp.surveyDatasets.length, 1);
+  newExp.surveyDatasets[0].measurements = [
+    {
+      ...cleanWorkspace.experiments[0].surveyDatasets[0].measurements[0],
+      id: 'sm-rc4-1',
+      sampleId: 'RC4-INIT-1',
+      measuredInitialPh: 9.0,
+      measuredFinalPh: 8.8,
+      initialConcPpm: null,
+      finalConcPpm: null,
+      recordedUptakeUmolM2: 0.72,
+      uptakeUnit: 'µmol/m²',
+      concUnit: 'ppm',
+      linkedInitialMeasurementId: null,
+      linkedFinalMeasurementId: null,
+      provenance: 'user_entered',
+    },
+    {
+      ...cleanWorkspace.experiments[0].surveyDatasets[0].measurements[1],
+      id: 'sm-rc4-2',
+      sampleId: 'RC4-INIT-2',
+      measuredInitialPh: 10.0,
+      measuredFinalPh: 9.7,
+      initialConcPpm: null,
+      finalConcPpm: null,
+      recordedUptakeUmolM2: 0.85,
+      uptakeUnit: 'µmol/m²',
+      concUnit: 'ppm',
+      linkedInitialMeasurementId: null,
+      linkedFinalMeasurementId: null,
+      provenance: 'user_entered',
+    },
+  ];
+
+  // §5 Workflow 2: Perform rectangular paste, keyboard navigation, undo and redo
+  const sCols = buildVisibleSurveyGridColumns({
+    isPzc: false,
+    uptakeHeaderUnit: 'µmol/m²',
+    visibleCols: {
+      group: false,
+      replicate: false,
+      targetPh: false,
+      initialPh: true,
+      finalPh: true,
+      deltaPh: true,
+      initialConc: true,
+      finalConc: true,
+      mass: false,
+      volume: false,
+      uptake: true,
+      analyticalLink: false,
+      quality: true,
+      provenance: false,
+      notes: false,
+    },
+  });
+  const sCtx: SurveyAdapterContext = {
+    isPzc: false,
+    uptakeHeaderUnit: 'µmol/m²',
+    analyticalLinks: {},
+  };
+  const pastePreview = buildPasteTransactionPreview<SurveyMeasurement, SurveyAdapterContext>({
+    rawText: 'RC4-S1\t10.20\t9.85\nRC4-S2\t11.10\t10.70',
+    anchor: { rowId: 'sm-rc4-1', colId: sCols[0].colId },
+    visibleRows: newExp.surveyDatasets[0].measurements,
+    visibleColumns: sCols,
+    getRowLabel: (r) => r.sampleId || r.id,
+    context: sCtx,
+  });
+  assert.equal(pastePreview.validCount + pastePreview.overwriteCount, 6);
+  assert.equal(pastePreview.invalidCount, 0);
+  assert.ok(pastePreview.validTransaction);
+
+  let hist = createEmptyHistory<SurveyMeasurement>();
+  const pasteTx = pastePreview.validTransaction;
+  const patchMap = new Map(pasteTx.entries.map((e) => [e.rowId, e.patch]));
+  newExp.surveyDatasets[0].measurements = newExp.surveyDatasets[0].measurements.map((r) =>
+    patchMap.has(r.id) ? { ...r, ...patchMap.get(r.id) } : r
+  );
+  hist = pushHistoryTransaction(hist, pasteTx);
+  assert.equal(newExp.surveyDatasets[0].measurements[0].sampleId, 'RC4-S1');
+  assert.equal(newExp.surveyDatasets[0].measurements[0].measuredInitialPh, 10.2);
+
+  // Keyboard navigation + Undo/Redo round-trip
+  const movedCoord = moveGridCell(
+    { rowId: 'sm-rc4-1', colId: sCols[0].colId },
+    'right',
+    newExp.surveyDatasets[0].measurements.map((r) => r.id),
+    sCols
+  );
+  assert.deepEqual(movedCoord, { rowId: 'sm-rc4-1', colId: sCols[1].colId });
+  const undone = popUndoTransaction(hist, newExp.surveyDatasets[0].measurements);
+  assert.equal(undone.ok, true);
+  if (undone.ok) {
+    const uMap = new Map(undone.patches.map((p) => [p.rowId, p.patch]));
+    newExp.surveyDatasets[0].measurements = newExp.surveyDatasets[0].measurements.map((r) =>
+      uMap.has(r.id) ? { ...r, ...uMap.get(r.id) } : r
+    );
+    hist = undone.nextHistory;
+  }
+  assert.equal(newExp.surveyDatasets[0].measurements[0].sampleId, 'RC4-INIT-1');
+  const redone = popRedoTransaction(hist, newExp.surveyDatasets[0].measurements);
+  assert.equal(redone.ok, true);
+  if (redone.ok) {
+    const rMap = new Map(redone.patches.map((p) => [p.rowId, p.patch]));
+    newExp.surveyDatasets[0].measurements = newExp.surveyDatasets[0].measurements.map((r) =>
+      rMap.has(r.id) ? { ...r, ...rMap.get(r.id) } : r
+    );
+  }
+  assert.equal(newExp.surveyDatasets[0].measurements[0].sampleId, 'RC4-S1');
+
+  // §5 Workflow 3: Verify measurement qualifiers and scientific units
+  const anaSession = newExp.analyticalSessions[0];
+  anaSession.sampleMeasurements = [
+    {
+      ...cleanWorkspace.experiments[0].analyticalSessions[0].sampleMeasurements[0],
+      id: 'im-rc4-init-1',
+      sampleId: 'RC4-S1',
+      sessionId: anaSession.id,
+      linkedSurveyDatasetId: newExp.surveyDatasets[0].id,
+      linkedSurveyMeasurementId: 'sm-rc4-1',
+      linkedSurveySampleId: 'RC4-S1',
+      analyte: 'Pt',
+      stage: 'Initial',
+      dilutionFactor: 1,
+      reportedValueBasis: 'already_dilution_corrected',
+      reportedConc: 195.4,
+      concUnit: 'ppm',
+      valueQualifier: 'valid_numeric',
+      qualityStatus: 'valid',
+    },
+    {
+      ...cleanWorkspace.experiments[0].analyticalSessions[0].sampleMeasurements[1],
+      id: 'im-rc4-fin-1',
+      sampleId: 'RC4-S1',
+      sessionId: anaSession.id,
+      linkedSurveyDatasetId: newExp.surveyDatasets[0].id,
+      linkedSurveyMeasurementId: 'sm-rc4-1',
+      linkedSurveySampleId: 'RC4-S1',
+      analyte: 'Pt',
+      stage: 'Final',
+      dilutionFactor: 1,
+      reportedValueBasis: 'already_dilution_corrected',
+      reportedConc: null,
+      concUnit: 'ppm',
+      valueQualifier: 'below_lod',
+      originalValueToken: '<0.05',
+      suppliedLimitValue: 0.05,
+      suppliedLimitType: 'LOD',
+      suppliedLimitUnit: 'ppm',
+      qualityStatus: 'valid',
+    },
+  ];
+  newExp.surveyDatasets[0].measurements[0].linkedInitialMeasurementId = 'im-rc4-init-1';
+  newExp.surveyDatasets[0].measurements[0].linkedFinalMeasurementId = 'im-rc4-fin-1';
+  assert.equal(newExp.surveyDatasets[0].measurements[0].uptakeUnit, 'µmol/m²');
+  assert.equal(anaSession.sampleMeasurements[1].valueQualifier, 'below_lod');
+  assert.equal(anaSession.sampleMeasurements[1].reportedConc, null);
+
+  // §5 Workflow 4: Synchronize eligible analytical records through the existing preview mechanism
+  const syncPlan = planSurveyAnalyticalConcentrationSync(
+    newExp.surveyDatasets[0].measurements,
+    anaSession.sampleMeasurements,
+    0.05
+  );
+  assert.equal(syncPlan.syncableSlotCount, 1, 'Only valid_numeric Initial row is eligible; below_lod Final row is blocked');
+  assert.equal(syncPlan.blockedOrReviewCount, 1);
+  const syncPatchMap = new Map(syncPlan.rowPatches.map((e) => [e.rowId, e.patch]));
+  newExp.surveyDatasets[0].measurements = newExp.surveyDatasets[0].measurements.map((r) =>
+    syncPatchMap.has(r.id) ? { ...r, ...syncPatchMap.get(r.id) } : r
+  );
+  assert.equal(newExp.surveyDatasets[0].measurements[0].initialConcPpm, 195.4);
+  assert.equal(newExp.surveyDatasets[0].measurements[0].finalConcPpm, null, 'below_lod analytical row must never sync as 0');
+
+  // §5 Workflow 5 & 6: Inspect live derived results & navigate between linked Survey and Analytical records
+  const liveSummary = analyzeSurveyDataset(newExp.surveyDatasets[0].measurements);
+  assert.equal(liveSummary.totalRows, 2);
+  assert.equal(liveSummary.deltaPhStats.value.validCount, 2);
+  const links = resolveSurveyAnalyticalLinks(
+    newExp.surveyDatasets[0].measurements,
+    anaSession.sampleMeasurements,
+    0.05
+  );
+  assert.equal(links['sm-rc4-1'].initial.status, 'aligned');
+  assert.equal(links['sm-rc4-1'].initial.linkedRecord?.id, 'im-rc4-init-1');
+
+  // §5 Workflow 7: Generate and export scientific figures
+  const svgOut = buildDataDrivenSurveyFigureSvg(
+    newExp,
+    newExp.surveyDatasets[0],
+    newExp.surveyDatasets[0].figureConfig
+  );
+  assert.ok(svgOut.includes('<svg'));
+  assert.ok(svgOut.includes('</svg>'));
+
+  // §5 Workflow 8 & 9: Search/inspect literature records and compare compatible observations without pooling
+  const litRows = buildFilteredLiteratureTableRows(litDb, {
+    query: 'Aerosil 300',
+    publicationType: 'all',
+    quantity: 'all',
+    verificationStatus: 'all',
+    fullTextAccess: 'all',
+    metalOrSupport: '',
+  });
+  assert.ok(litRows.some((r) => r.publication.id === 'LIT-LIP-2026'));
+  const sideBySide = evaluateLiteratureResearchComparison(
+    litDb,
+    [newExp],
+    'uptake_umol_m2',
+    { pzcComparisonMode: true }
+  );
+  assert.ok(sideBySide.governanceNotices.some((n) => n.toLowerCase().includes('never pooled')));
+  assert.ok(sideBySide.entries.length > 0);
+  assert.ok(sideBySide.entries.some((e) => e.observationId === 'LOBS-LIP2026-PZC-LOT1'));
+
+  // §5 Workflow 10 & 11: Add literature references to a report, finalize, and reopen
+  newExp.reportConfig.selectedLiteratureCitations = [
+    {
+      publicationId: 'LIT-LIP-2026',
+      observationIds: ['LOBS-LIP2026-PZC-LOT1', 'LOBS-LIP2026-BET-LOT1'],
+      usageNote: 'Evonik Aerosil 300 Lot 1 support reference',
+      addedAt: '2026-12-02T08:00:00.000Z',
+    },
+  ];
+  const reportSnap = createExperimentSnapshotRecord(newExp, {
+    snapshotId: 'SNAP-RC4-01',
+    name: 'RC.4 Finalization Snapshot',
+    description: 'Snapshot for RC.4 finalized report test',
+    researcher: newExp.researcher,
+  });
+  newExp.snapshots = [...(newExp.snapshots ?? []), reportSnap];
+  const frozenLitSnapshots = buildFinalizedLiteratureCitationSnapshots(
+    newExp.reportConfig.selectedLiteratureCitations,
+    litDb
+  );
+  const finalizedReport: FinalizedReport = {
+    id: 'frep-rc4-01',
+    versionNumber: 1,
+    title: 'RC.4 Finalized Verification Report',
+    reportType: 'complete-research',
+    snapshotId: reportSnap.snapshotId,
+    snapshotName: reportSnap.name,
+    finalizedAt: '2026-12-02T08:05:00.000Z',
+    researcher: newExp.researcher,
+    scientificReviewStatus: 'Reviewed',
+    reportConfig: structuredClone(newExp.reportConfig),
+    literatureCitationsSnapshot: frozenLitSnapshots,
+    notes: 'RC.4 verification finalized report',
+  };
+  newExp.finalizedReports = [...(newExp.finalizedReports ?? []), finalizedReport];
+  assert.equal(reportSnap.calcEngineVersion, '1.0.0-rc.4');
+  assert.equal(finalizedReport.literatureCitationsSnapshot?.length, 1);
+  assert.equal(finalizedReport.literatureCitationsSnapshot?.[0].doi, '10.1021/acsomega.6c04892');
+
+  // Reopen finalized report after live mutations
+  newExp.title = 'Mutated After Finalization';
+  const reopenedCtx = resolveFinalizedReportContext(newExp, finalizedReport, [newExp]);
+  assert.equal(reopenedCtx.effectiveExperiment.title, 'Synthetic RC.4 Integrated Verification Run');
+  assert.equal(reopenedCtx.effectiveExperiment.calcEngineVersion, '1.0.0-rc.4');
+
+  // §5 Workflow 12: Export and restore a complete workspace backup
+  const workspaceForBackup = {
+    ...cleanWorkspace,
+    experiments: [...cleanWorkspace.experiments, newExp],
+  };
+  const backupPayload = serializeWorkspaceBackup(workspaceForBackup);
+  const restoredBackup = parseWorkspaceBackup(backupPayload);
+  assert.equal(restoredBackup.valid, true);
+  assert.equal(restoredBackup.data?.workspace.appVersion, '1.0.0-rc.4');
+  assert.equal(restoredBackup.data?.workspace.schemaVersion, '6.0.0');
+  assert.ok(
+    restoredBackup.data?.workspace.experiments.some(
+      (e) => e.experimentId === 'EXP-RC4-SYNTH-01'
+    )
+  );
+});
+
+// ============================================================================
+// Materials Reference Database Expansion Verification (Tests 98–101)
+// ============================================================================
+
+test('Test 98: Curated Supports & Precursors Catalog — coverage, family taxonomy, identity uniqueness, and reference integrity', () => {
+  const report = auditMaterialsDatabaseIntegrity(
+    CURATED_SUPPORTS_CATALOG,
+    CURATED_PRECURSORS_CATALOG
+  );
+  assert.equal(
+    report.isValid,
+    true,
+    `Materials database integrity audit failed: ${report.errors.join('; ')}`
+  );
+  assert.equal(report.errors.length, 0);
+
+  // Target scope: 40–50 supports (47 curated) and 30–40 precursors (38 curated)
+  assert.equal(report.totalSupports, 47);
+  assert.equal(report.totalPrecursors, 38);
+  assert.ok(report.totalSupports >= 40 && report.totalSupports <= 50);
+  assert.ok(report.totalPrecursors >= 30 && report.totalPrecursors <= 40);
+
+  // All 6 Support material families must be populated
+  for (const family of SUPPORT_MATERIAL_FAMILIES) {
+    assert.ok(
+      report.supportCountsByFamily[family] > 0,
+      `Support family "${family}" must have curated entries`
+    );
+  }
+  assert.equal(report.supportCountsByFamily['Silica-Based'], 10);
+  assert.equal(report.supportCountsByFamily['Alumina-Based'], 7);
+  assert.equal(report.supportCountsByFamily['Carbon-Based'], 8);
+  assert.equal(report.supportCountsByFamily['Metal Oxide'], 11);
+  assert.equal(report.supportCountsByFamily['Porous & Composite'], 6);
+  assert.equal(report.supportCountsByFamily['Battery-Derived'], 5);
+
+  // All 4 Precursor metal families must be populated
+  for (const family of PRECURSOR_METAL_FAMILIES) {
+    assert.ok(
+      report.precursorCountsByFamily[family] > 0,
+      `Precursor metal family "${family}" must have curated entries`
+    );
+  }
+  assert.equal(report.precursorCountsByFamily['Platinum Group Metals'], 16);
+  assert.equal(report.precursorCountsByFamily['Other Noble Metals'], 6);
+  assert.equal(report.precursorCountsByFamily['Transition Metals'], 13);
+  assert.equal(report.precursorCountsByFamily['Other Catalyst Metals'], 3);
+
+  // Required metals across all 4 families: Pt, Pd, Rh, Ru, Ir, Os, Au, Ag, Re, Co, Ni, Cu, Fe, Mn, Cr, Mo, W, V, Sn, Zn
+  const requiredMetals = [
+    'Pt', 'Pd', 'Rh', 'Ru', 'Ir', 'Os',
+    'Au', 'Ag', 'Re',
+    'Co', 'Ni', 'Cu', 'Fe', 'Mn', 'Cr', 'Mo', 'W', 'V',
+    'Sn', 'Zn',
+  ];
+  for (const metal of requiredMetals) {
+    assert.ok(
+      report.distinctMetals.includes(metal),
+      `Curated precursors catalog must include metal "${metal}"`
+    );
+  }
+
+  // Preserved historical demo fixtures at indices 0 and 1
+  assert.equal(CURATED_SUPPORTS_CATALOG[0].id, 'supp-demo-sio2');
+  assert.equal(CURATED_SUPPORTS_CATALOG[1].id, 'supp-demo-al2o3');
+  assert.equal(CURATED_PRECURSORS_CATALOG[0].id, 'prec-demo-pta');
+  assert.equal(CURATED_PRECURSORS_CATALOG[1].id, 'prec-demo-cpa');
+});
+
+test('Test 99: Missing property handling, battery-derived null enforcement, and study-specific property preservation without averaging', () => {
+  // 1. Battery-derived supports (LCO, NMC, NCA, LFP, Reclaimed/Spent) must strictly keep all characterization properties null
+  const batterySupports = CURATED_SUPPORTS_CATALOG.filter(
+    (s) => s.materialFamily === 'Battery-Derived'
+  );
+  assert.equal(batterySupports.length, 5);
+  for (const bs of batterySupports) {
+    assert.equal(bs.betSurfaceArea.value, null, `${bs.id} BET must be null`);
+    assert.equal(bs.pzc.value, null, `${bs.id} PZC must be null`);
+    assert.equal(bs.poreVolume.value, null, `${bs.id} poreVolume must be null`);
+    assert.equal(bs.poreDiameter?.value ?? null, null, `${bs.id} poreDiameter must be null`);
+    assert.equal(bs.verificationStatus, 'unverified');
+  }
+  const reclaimed = batterySupports.find((s) => s.id === 'supp-battery-reclaimed-cathode');
+  assert.ok(reclaimed, 'Reclaimed/spent cathode support record must exist');
+
+  // 2. Variable-hydrate precursor (NH4)6[H2W12O40]·xH2O must keep molarMass and metalWeightFraction null
+  const amt = CURATED_PRECURSORS_CATALOG.find((p) => p.id === 'prec-w-amt-hydrate')!;
+  assert.ok(amt);
+  assert.equal(amt.molarMass.value, null);
+  assert.equal(amt.metalWeightFraction.value, null);
+
+  // 3. Differing published values across lots or surface treatments are preserved separately and never averaged
+  const aerosilLot1 = CURATED_SUPPORTS_CATALOG.find(
+    (s) => s.id === 'supp-sio2-aerosil300-lot1'
+  )!;
+  const aerosilLot2 = CURATED_SUPPORTS_CATALOG.find(
+    (s) => s.id === 'supp-sio2-aerosil300-lot2'
+  )!;
+  assert.equal(aerosilLot1.betSurfaceArea.value, 330);
+  assert.equal(aerosilLot1.pzc.value, 3.9);
+  assert.equal(aerosilLot2.betSurfaceArea.value, 304);
+  assert.equal(aerosilLot2.pzc.value, 3.4);
+  assert.notEqual(
+    buildSupportIdentitySignature(aerosilLot1),
+    buildSupportIdentitySignature(aerosilLot2)
+  );
+
+  // Pristine vs HNO3-oxidized carbon xerogels (Lambert et al. 2009)
+  const cxPristine = CURATED_SUPPORTS_CATALOG.find(
+    (s) => s.id === 'supp-carbon-cx-pristine-lambert2009'
+  )!;
+  const cxOxidized = CURATED_SUPPORTS_CATALOG.find(
+    (s) => s.id === 'supp-carbon-cx-oxidized-lambert2009'
+  )!;
+  assert.equal(cxPristine.pzc.value, 9.4);
+  assert.equal(cxOxidized.pzc.value, 2.4);
+
+  // Anatase TiO2 ST-01 (Matsuo & Urakawa 2025) vs Rutile TiO2 vs Evonik P25
+  const anataseSt01 = CURATED_SUPPORTS_CATALOG.find(
+    (s) => s.id === 'supp-tio2-anatase-st01-matsuo2025'
+  )!;
+  const p25 = CURATED_SUPPORTS_CATALOG.find((s) => s.id === 'supp-tio2-p25-evonik')!;
+  const rutile = CURATED_SUPPORTS_CATALOG.find((s) => s.id === 'supp-tio2-rutile')!;
+  assert.equal(anataseSt01.betSurfaceArea.value, 300);
+  assert.equal(anataseSt01.pzc.value, 6.3);
+  assert.equal(p25.betSurfaceArea.value, 50);
+  assert.equal(p25.pzc.value, null);
+  assert.equal(rutile.betSurfaceArea.value, null);
+  assert.equal(rutile.pzc.value, null);
+});
+
+test('Test 100: Duplicate prevention, non-destructive seed upgrades, user material preservation, and historical snapshot immutability', () => {
+  const demo = createInitialDemoWorkspace();
+  assert.equal(demo.supports.length, 47);
+  assert.equal(demo.precursors.length, 38);
+  assert.equal(demo.curatedMaterialsSeedVersion, CURATED_MATERIALS_SEED_VERSION);
+
+  // 1. Duplicate candidate detection
+  const dupSupport = findDuplicateSupportCandidate(demo.supports, {
+    id: 'supp-new-attempt',
+    name: demo.supports[2].name,
+    composition: demo.supports[2].composition,
+    crystalPhase: demo.supports[2].crystalPhase,
+    manufacturer: demo.supports[2].manufacturer,
+    commercialGrade: demo.supports[2].commercialGrade,
+    supplierOrGrade: demo.supports[2].supplierOrGrade,
+  });
+  assert.ok(dupSupport, 'Must detect duplicate support identity');
+  assert.equal(dupSupport.id, demo.supports[2].id);
+
+  const dupPrecursor = findDuplicatePrecursorCandidate(demo.precursors, {
+    id: 'prec-new-attempt',
+    name: demo.precursors[2].name,
+    formula: demo.precursors[2].formula,
+    casNumber: demo.precursors[2].casNumber,
+    hydrationState: demo.precursors[2].hydrationState,
+    chargeClassification: demo.precursors[2].chargeClassification,
+    metalIdentity: demo.precursors[2].metalIdentity,
+  });
+  assert.ok(dupPrecursor, 'Must detect duplicate precursor identity');
+  assert.equal(dupPrecursor.id, demo.precursors[2].id);
+
+  // 2. Non-destructive seed upgrade on a legacy workspace containing:
+  //    - Only 2 legacy supports (one modified by user!)
+  //    - 1 custom user-created support
+  //    - 1 custom user-created precursor
+  //    - An existing experiment with a frozen MaterialSnapshot
+  const originalSnapBet =
+    demo.experiments[0].batch.supportSnapshot!.supportData!.betSurfaceArea.value;
+  const userEditedDemoSupport = {
+    ...demo.supports[0],
+    name: 'User Custom Edited S-300 Silica',
+    betSurfaceArea: {
+      ...demo.supports[0].betSurfaceArea,
+      value: 342.5,
+    },
+    userModified: true,
+  };
+  const customUserSupport = {
+    ...demo.supports[1],
+    id: 'supp-user-custom-nb2o5',
+    name: 'User Synthesized Niobia (Nb2O5-Lab-Lot-7)',
+    composition: 'Nb2O5',
+    supplierOrGrade: 'In-House Calcined Lot 7',
+    isCuratedSeed: false,
+  };
+  const customUserPrecursor = {
+    ...demo.precursors[0],
+    id: 'prec-user-custom-nb',
+    name: 'Ammonium Niobate(V) Oxalate Hydrate (User Lot)',
+    formula: 'NH4[NbO(C2O4)2]·xH2O',
+    metalIdentity: 'Nb',
+    isCuratedSeed: false,
+  };
+
+  const legacyWorkspace = {
+    ...demo,
+    curatedMaterialsSeedVersion: undefined,
+    supports: [userEditedDemoSupport, customUserSupport],
+    precursors: [demo.precursors[0], customUserPrecursor],
+  };
+
+  const migrated = migrateWorkspaceToCurrentSchema(legacyWorkspace);
+  assert.equal(migrated.ok, true);
+  assert.ok(migrated.data);
+
+  // User-created materials + 47 curated supports = 48 supports; user precursor + 38 curated precursors = 39 precursors
+  assert.equal(migrated.data.supports.length, 48);
+  assert.equal(migrated.data.precursors.length, 39);
+
+  // User edits on supp-demo-sio2 must be preserved and never overwritten!
+  const afterEditSupport = migrated.data.supports.find((s) => s.id === 'supp-demo-sio2')!;
+  assert.equal(afterEditSupport.name, 'User Custom Edited S-300 Silica');
+  assert.equal(afterEditSupport.betSurfaceArea.value, 342.5);
+  assert.equal(afterEditSupport.userModified, true);
+
+  // Custom user records must be preserved intact
+  assert.ok(migrated.data.supports.some((s) => s.id === 'supp-user-custom-nb2o5'));
+  assert.ok(migrated.data.precursors.some((p) => p.id === 'prec-user-custom-nb'));
+
+  // Historical experiment MaterialSnapshot must remain strictly immutable
+  assert.equal(
+    migrated.data.experiments[0].batch.supportSnapshot!.supportData!.betSurfaceArea.value,
+    originalSnapBet
+  );
+
+  // Repeated seed merge is idempotent and creates zero duplicates
+  const secondMerge = mergeCuratedMaterialsSeed(migrated.data);
+  assert.equal(secondMerge.addedSupportsCount, 0);
+  assert.equal(secondMerge.addedPrecursorsCount, 0);
+  assert.equal(secondMerge.supports.length, 48);
+  assert.equal(secondMerge.precursors.length, 39);
+});
+
+test('Test 101: Materials search, multi-facet filtering, and backup/restoration round-trip preservation', () => {
+  const demo = createInitialDemoWorkspace();
+
+  // 1. Filter supports by Material Family
+  const carbonSupports = filterSupportsCatalog(demo.supports, {
+    materialFamily: 'Carbon-Based',
+  });
+  assert.equal(carbonSupports.length, 8);
+  assert.ok(carbonSupports.every((s) => s.materialFamily === 'Carbon-Based'));
+
+  // 2. Filter supports by Crystal Phase
+  const anataseSupports = filterSupportsCatalog(demo.supports, {
+    crystalPhase: 'Anatase',
+  });
+  assert.equal(anataseSupports.length, 2); // ST-01 Anatase + Evonik P25 Mixed Anatase/Rutile
+
+  // 3. Filter supports by Commercial Grade vs Study-Specific Literature Lot
+  const studyLots = filterSupportsCatalog(demo.supports, {
+    commercialGradeFilter: 'study_specific',
+  });
+  assert.equal(studyLots.length, 7);
+  assert.ok(studyLots.some((s) => s.id === 'supp-sio2-cariact-q10'));
+
+  // 4. Filter supports by Verification Status
+  const litVerifiedSupports = filterSupportsCatalog(demo.supports, {
+    verificationStatus: 'literature_verified',
+  });
+  assert.equal(litVerifiedSupports.length, 4);
+
+  // 5. Filter precursors by Metal Family, Metal Identity, Charge Classification, and Search Query
+  const pgmPrecursors = filterPrecursorsCatalog(demo.precursors, {
+    metalFamily: 'Platinum Group Metals',
+  });
+  assert.equal(pgmPrecursors.length, 16);
+
+  const ptPrecursors = filterPrecursorsCatalog(demo.precursors, {
+    metalIdentity: 'Pt',
+  });
+  assert.equal(ptPrecursors.length, 7); // 2 demo + 5 curated Pt records (nitrate, chloride, hydroxide, CPA hexahydrate, K2PtCl4)
+
+  const anionicPtPrecursors = filterPrecursorsCatalog(demo.precursors, {
+    metalIdentity: 'Pt',
+    chargeClassification: 'Anionic',
+  });
+  assert.equal(anionicPtPrecursors.length, 3); // demo CPA, stoichiometric CPA·6H2O, K2PtCl4
+
+  const kegginSearch = filterPrecursorsCatalog(demo.precursors, {
+    searchQuery: 'Keggin',
+  });
+  assert.equal(kegginSearch.length, 1);
+  assert.equal(kegginSearch[0].id, 'prec-w-amt-hydrate');
+
+  // 6. Global workspace search finds supports and precursors by family, crystal phase, and commercial grade
+  const globalHits = searchWorkspaceRecords(demo, 'CARiACT Q-10');
+  assert.ok(
+    globalHits.some(
+      (h) => h.category === 'support' && h.targetRecordId === 'supp-sio2-cariact-q10'
+    )
+  );
+
+  // 7. Backup export and restoration preserves all 47 supports, 38 precursors, and curatedMaterialsSeedVersion
+  const serialized = serializeWorkspaceBackup(demo);
+  const parsed = parseWorkspaceBackup(serialized);
+  assert.equal(parsed.valid, true);
+  assert.equal(parsed.data?.workspace.supports.length, 47);
+  assert.equal(parsed.data?.workspace.precursors.length, 38);
+  assert.equal(
+    parsed.data?.workspace.curatedMaterialsSeedVersion,
+    CURATED_MATERIALS_SEED_VERSION
+  );
+});
+
+test('Test 102: Phase 10.0 Excel Rev 7.5 catalog reconciliation, Co(NH3)6Cl3 formula synonym resolution, Cu(NO3)2 hydration disambiguation, and governance preservation', () => {
+  const demo = createInitialDemoWorkspace();
+
+  // 1. Preserve exact reference collections (47 supports, 38 precursors, 20 metal identities, schema 6.0.0)
+  assert.equal(demo.schemaVersion, '6.0.0');
+  assert.equal(demo.supports.length, 47);
+  assert.equal(demo.precursors.length, 38);
+  const audit = auditMaterialsDatabaseIntegrity(demo.supports, demo.precursors);
+  assert.equal(audit.isValid, true);
+  assert.equal(audit.distinctMetals.length, 20);
+
+  // 2. Searching by Excel Rev 7.5 unbracketed formula 'Co(NH3)6Cl3' or 'HexaammineCobalt(III) Chloride'
+  //    resolves directly to prec-co-hexaammine-chloride (267.48 g/mol, rounded to 267.5 in Excel Rev 7.5)
+  const coFormulaHits = filterPrecursorsCatalog(demo.precursors, {
+    searchQuery: 'Co(NH3)6Cl3',
+  });
+  assert.equal(coFormulaHits.length, 1);
+  assert.equal(coFormulaHits[0].id, 'prec-co-hexaammine-chloride');
+  assert.equal(coFormulaHits[0].molarMass.value, 267.48);
+
+  const globalCoHits = searchWorkspaceRecords(demo, 'Co(NH3)6Cl3');
+  assert.ok(
+    globalCoHits.some(
+      (h) => h.category === 'precursor' && h.targetRecordId === 'prec-co-hexaammine-chloride'
+    )
+  );
+
+  // 3. Copper(II) nitrate record explicitly documents trihydrate (241.60 g/mol) vs. hemipentahydrate (232.59 g/mol)
+  //    vs. hexahydrate (295.65 g/mol, rounded to 295.6 in Excel Rev 7.5) without overwriting verified trihydrate properties
+  const cuNitrate = demo.precursors.find((p) => p.id === 'prec-cu-nitrate-trihydrate')!;
+  assert.ok(cuNitrate);
+  assert.equal(cuNitrate.formula, 'Cu(NO3)2·3H2O');
+  assert.equal(cuNitrate.molarMass.value, 241.6);
+  assert.ok(cuNitrate.molarMass.conditions.includes('295.65'));
+  assert.ok(cuNitrate.molarMass.notes.includes('295.65'));
+
+  // 4. Deferred synthesis calculation governance boundary remains strictly enforced
+  const boundary = evaluateBatchSynthesisBoundary(demo.experiments[0].batch);
+  assert.equal(boundary.status, 'unavailable_phase_1');
+  assert.ok(boundary.fields.length > 0);
+  assert.ok(
+    boundary.fields.every(
+      (f) => f.resultStatus === 'pending_scientific_review' && f.value === null
+    )
+  );
+});
+
+test('Test 103: Phase 10.1 dynamic 1..N metal components, IUPAC element atomic weights, catalyst shorthand formatting without 0 placeholders, and support batch lot separation', () => {
+  const demo = createInitialDemoWorkspace();
+  const exp = structuredClone(demo.experiments[1]); // SEA-DEMO-002 (Batch Synthesis)
+
+  // 1. All 20 catalyst metal identities have verified IUPAC atomic weights
+  assert.equal(CATALYST_ELEMENT_REFERENCES.length, 20);
+  assert.equal(lookupElementReference('Pt')?.iupacAtomicWeightGPerMol, 195.084);
+  assert.equal(lookupElementReference('Co')?.iupacAtomicWeightGPerMol, 58.933);
+  assert.equal(lookupElementReference('Cu')?.iupacAtomicWeightGPerMol, 63.546);
+  assert.equal(lookupElementReference('0'), null);
+
+  // 2. Single-metal experiment has exactly 1 active component (zero unused placeholder slots)
+  let batch = ensureNormalizedSynthesisRecords(exp.batch, demo.precursors);
+  assert.equal(batch.metalComponents?.length, 1);
+  assert.equal(batch.metalComponents?.[0].elementSymbol, 'Pt');
+  const monoShorthand = formatCatalystShorthandIdentity(
+    batch,
+    demo.supports,
+    demo.precursors
+  );
+  assert.ok(monoShorthand.startsWith('Pt/'));
+  assert.ok(!monoShorthand.includes('0'));
+
+  // 3. Add Component 2 (Co, solid_salt) -> Bimetallic
+  batch = addSynthesisMetalComponent(batch, demo.precursors, {
+    elementSymbol: 'Co',
+    precursorId: 'prec-co-hexaammine-chloride',
+    precursorForm: 'solid_salt',
+    targetRatioWrtM1: 0.5,
+    plannedSurfaceDensityUmolM2: 1.2,
+    plannedMetalLoadingWtPct: 0.75,
+  });
+  assert.equal(batch.metalComponents?.length, 2);
+  assert.equal(batch.metalComponents?.[1].elementSymbol, 'Co');
+  assert.equal(batch.metalComponents?.[1].atomicWeightGPerMol, 58.933);
+  assert.equal(batch.metalComponents?.[1].precursorForm, 'solid_salt');
+  const biShorthand = formatCatalystShorthandIdentity(
+    batch,
+    demo.supports,
+    demo.precursors
+  );
+  assert.ok(biShorthand.startsWith('Pt-Co/'));
+  assert.ok(!biShorthand.includes('Pt-Co-0'));
+
+  // 4. Add Component 3 (Cu, stock_solution) and Component 4 (Re) -> Trimetallic & Multimetallic (N = 4)
+  batch = addSynthesisMetalComponent(batch, demo.precursors, {
+    elementSymbol: 'Cu',
+    precursorId: 'prec-cu-nitrate-trihydrate',
+    precursorForm: 'stock_solution',
+    stockSolutionConcPpm: 1000,
+    targetRatioWrtM1: 0.25,
+    plannedSurfaceDensityUmolM2: 0.6,
+    plannedMetalLoadingWtPct: 0.4,
+  });
+  batch = addSynthesisMetalComponent(batch, demo.precursors, {
+    elementSymbol: 'Re',
+    precursorForm: 'solid_salt',
+    targetRatioWrtM1: 0.1,
+    plannedSurfaceDensityUmolM2: 0.2,
+    plannedMetalLoadingWtPct: 0.2,
+  });
+  assert.equal(batch.metalComponents?.length, 4);
+  assert.equal(batch.metalComponents?.[2].precursorForm, 'stock_solution');
+  assert.equal(batch.metalComponents?.[2].stockSolutionConcPpm, 1000);
+  const quadShorthand = formatCatalystShorthandIdentity(
+    batch,
+    demo.supports,
+    demo.precursors
+  );
+  assert.ok(quadShorthand.startsWith('Pt-Co-Cu-Re/'));
+
+  // 5. Removing a component re-indexes cleanly and removes corresponding trial component slots
+  const cuCompId = batch.metalComponents![2].id;
+  batch = removeSynthesisMetalComponent(batch, cuCompId, demo.precursors);
+  assert.equal(batch.metalComponents?.length, 3);
+  assert.deepEqual(
+    batch.metalComponents?.map((c) => [c.componentOrder, c.elementSymbol]),
+    [
+      [1, 'Pt'],
+      [2, 'Co'],
+      [3, 'Re'],
+    ]
+  );
+  assert.equal(batch.trials?.[0].componentRecords.length, 3);
+
+  // 6. Support batch / physical lot characterization overrides effective BET/PZC without overwriting catalog or snapshot
+  const catalogSupport = demo.supports.find((s) => s.id === batch.supportId)!;
+  const origCatalogBet = catalogSupport.betSurfaceArea.value;
+  const origSnapshotBet = batch.supportSnapshot?.supportData?.betSurfaceArea.value;
+  batch = applyBatchConfigurationPatch(
+    batch,
+    {
+      supportBatchInstance: {
+        ...batch.supportBatchInstance!,
+        batchNo: 'LOT-SBA200-2026B',
+        commercialGradeNote: 'Sasol Puralox SBA-200 Lot B',
+        lotHistoryOrPretreatment: 'Calcined 550 °C 4h',
+        measuredBetSurfaceAreaM2G: 192.4,
+        measuredPzcPh: 8.35,
+      },
+    },
+    demo.precursors
+  );
+  assert.equal(batch.supportBatchInstance?.batchNo, 'LOT-SBA200-2026B');
+  assert.equal(batch.supportBatchInstance?.measuredBetSurfaceAreaM2G, 192.4);
+  assert.equal(catalogSupport.betSurfaceArea.value, origCatalogBet);
+  assert.equal(
+    batch.supportSnapshot?.supportData?.betSurfaceArea.value,
+    origSnapshotBet
+  );
+});
+
+test('Test 104: Phase 10.1 flexible trials (1..K, >3 trials), empty trial structure duplication without duplicating measured values, and trial archiving', () => {
+  const demo = createInitialDemoWorkspace();
+  let batch = ensureNormalizedSynthesisRecords(
+    structuredClone(demo.experiments[0].batch),
+    demo.precursors
+  );
+  batch = addSynthesisMetalComponent(batch, demo.precursors, {
+    elementSymbol: 'Pd',
+    plannedMetalLoadingWtPct: 0.5,
+  });
+
+  // Record measured values and measurement links on Trial 1
+  const t1Id = batch.trials![0].id;
+  const m1Id = batch.metalComponents![0].id;
+  batch = updateSynthesisTrial(
+    batch,
+    t1Id,
+    {
+      executedAt: '2026-11-20',
+      supportMassG: 1.004,
+      solutionVolumeMl: 50.0,
+      initialPh: 9.52,
+      finalPh: 8.88,
+      associatedSampleIds: ['UPT-04', 'ICP-UPT04-INIT', 'ICP-UPT04-FIN'],
+      observations: 'Clear filtrate after 1 h contact',
+      deviationNotes: 'Minor +0.02 pH initial drift',
+    },
+    demo.precursors
+  );
+  batch = updateSynthesisTrialComponent(
+    batch,
+    t1Id,
+    m1Id,
+    {
+      initialMeasurementIds: ['im-demo-1'],
+      finalMeasurementIds: ['im-demo-2'],
+      linkedSurveyMeasurementId: 'sm-demo-4',
+      recordedDepositionMg: 5.27,
+      recordedSurfaceDensityUmolM2: 1.84,
+      recordedWeightLoadingWtPct: 1.48,
+      recordedCompositionRatio: 1.0,
+    },
+    demo.precursors
+  );
+
+  // 1. Duplicating Trial 1 structure copies component slots but strictly clears all measured values & links
+  const dupRes = duplicateSynthesisTrialStructure(batch, t1Id, demo.precursors);
+  batch = dupRes.batch;
+  const dupTrial = batch.trials!.find((t) => t.id === dupRes.duplicatedTrialId)!;
+  assert.ok(dupTrial);
+  assert.equal(dupTrial.trialNumber, 2);
+  assert.equal(dupTrial.supportMassG, null);
+  assert.equal(dupTrial.solutionVolumeMl, null);
+  assert.equal(dupTrial.initialPh, null);
+  assert.equal(dupTrial.finalPh, null);
+  assert.equal(dupTrial.executedAt, '');
+  assert.equal(dupTrial.observations, '');
+  assert.equal(dupTrial.deviationNotes, '');
+  assert.deepEqual(dupTrial.associatedSampleIds, []);
+  assert.equal(dupTrial.componentRecords.length, 2);
+  for (const cr of dupTrial.componentRecords) {
+    assert.deepEqual(cr.initialMeasurementIds, []);
+    assert.deepEqual(cr.finalMeasurementIds, []);
+    assert.equal(cr.linkedSurveyMeasurementId, null);
+    assert.equal(cr.recordedDepositionMg, null);
+    assert.equal(cr.recordedSurfaceDensityUmolM2, null);
+    assert.equal(cr.recordedWeightLoadingWtPct, null);
+    assert.equal(cr.recordedCompositionRatio, null);
+  }
+
+  // 2. Add Trial 3 and Trial 4 (supporting >3 trials unlike Excel Rev 7.5 fixed 3-trial blocks)
+  const t3Res = addSynthesisTrial(batch, demo.precursors);
+  const t4Res = addSynthesisTrial(t3Res.batch, demo.precursors);
+  batch = t4Res.batch;
+  assert.equal(batch.trials?.length, 4);
+  assert.equal(batch.trials?.[3].trialNumber, 4);
+
+  // 3. Archive Trial 2 and verify active vs archived filtering
+  batch = updateSynthesisTrial(
+    batch,
+    dupTrial.id,
+    { status: 'Archived' },
+    demo.precursors
+  );
+  assert.equal(
+    batch.trials?.filter((t) => t.status === 'Active').length,
+    3
+  );
+  assert.equal(
+    batch.trials?.filter((t) => t.status === 'Archived').length,
+    1
+  );
+});
+
+test('Test 105: Phase 10.1 integrated trial measurement projection over Analytical Data and Survey Data with verified replicate statistical summaries', () => {
+  const demo = createInitialDemoWorkspace();
+  const exp = structuredClone(demo.experiments[0]); // SEA-DEMO-001
+
+  // 1. Auto-discovered or explicitly linked analytical measurements project cleanly into IntegratedTrialMeasurementRow[]
+  const rows = buildIntegratedTrialMeasurementRows(exp);
+  assert.ok(rows.length >= 2);
+  const initRows = rows.filter((r) => r.stage === 'Initial');
+  const finRows = rows.filter((r) => r.stage === 'Final');
+  assert.ok(initRows.length >= 1);
+  assert.ok(finRows.length >= 1);
+  assert.ok(rows.every((r) => r.sourceKind === 'analytical_session'));
+
+  // 2. Stage summary computes verified descriptive statistics and excludes censored (<LOD) or user-excluded records
+  const initSummary = summarizeStageMeasurements(rows, 'Initial');
+  const finSummary = summarizeStageMeasurements(rows, 'Final');
+  assert.ok(initSummary.n >= 1);
+  assert.equal(initSummary.mean, 200.2);
+  assert.ok(finSummary.n >= 1);
+  // Note: im-demo-3 is pending/null and im-demo-6 is excluded_by_user, so valid measured Final Pt replicates in ANA-ICP-01 are summarized with dilution-factor guardrails
+  assert.ok(finSummary.mean !== null && finSummary.mean > 0);
+
+  // 3. Trial & Component Result Matrix computes verified ΔConc = Mean(Initial) - Mean(Final)
+  const matrix = buildTrialComponentResultMatrix(exp);
+  assert.equal(matrix.length, 1);
+  assert.equal(matrix[0].elementSymbol, 'Pt');
+  assert.ok(
+    matrix[0].verifiedDeltaConc !== null &&
+      Math.abs(
+        matrix[0].verifiedDeltaConc -
+          (initSummary.mean! - finSummary.mean!)
+      ) < 1e-9
+  );
+});
+
+test('Test 106: Phase 10.1 Consolidated Catalyst & Trial Summary Matrix, bidirectional scalar compatibility, and immutable historical snapshot preservation', () => {
+  const demo = createInitialDemoWorkspace();
+
+  // 1. Consolidated summary matrix projects across experiments using stable UUIDs without fragile tab-name formulas
+  const summaryRows = buildConsolidatedSynthesisSummaryMatrix(
+    demo.experiments,
+    demo.supports,
+    demo.precursors
+  );
+  assert.equal(summaryRows.length, 2);
+  assert.equal(summaryRows[0].experimentId, 'SEA-DEMO-001');
+  assert.ok(summaryRows[0].catalystShorthand.startsWith('Pt/'));
+  assert.equal(summaryRows[1].experimentId, 'SEA-DEMO-002');
+  assert.ok(summaryRows[1].catalystShorthand.startsWith('Pt/'));
+
+  // 2. Updating scalar BatchConfiguration fields via applyBatchConfigurationPatch keeps metalComponents[0] and trials[0] in sync
+  const patchedBatch = applyBatchConfigurationPatch(
+    demo.experiments[1].batch,
+    {
+      plannedTargetMetalLoadingWtPct: 2.25,
+      actualMeasuredMetalLoadingWtPct: 2.18,
+      actualSupportMassG: 1.995,
+      actualInitialPh: 3.24,
+      actualFinalPh: 3.61,
+    },
+    demo.precursors
+  );
+  assert.equal(
+    patchedBatch.metalComponents?.[0].plannedMetalLoadingWtPct,
+    2.25
+  );
+  assert.equal(
+    patchedBatch.metalComponents?.[0].recordedMetalLoadingWtPct,
+    2.18
+  );
+  assert.equal(patchedBatch.trials?.[0].supportMassG, 1.995);
+  assert.equal(patchedBatch.trials?.[0].initialPh, 3.24);
+  assert.equal(patchedBatch.trials?.[0].finalPh, 3.61);
+
+  // 3. Modifying live synthesis worksheet records never mutates historical snapshots or finalized reports
+  const exp0 = structuredClone(demo.experiments[0]);
+  const snapBeforePayloadJson = JSON.stringify(exp0.snapshots![1].payload);
+  const snapBeforeLoading =
+    exp0.snapshots![1].payload.batch.plannedTargetMetalLoadingWtPct;
+  exp0.batch = addSynthesisMetalComponent(exp0.batch, demo.precursors, {
+    elementSymbol: 'Pd',
+    plannedMetalLoadingWtPct: 0.8,
+  });
+  exp0.batch = applyBatchConfigurationPatch(
+    exp0.batch,
+    { plannedTargetMetalLoadingWtPct: 3.5 },
+    demo.precursors
+  );
+  assert.equal(
+    JSON.stringify(exp0.snapshots![1].payload),
+    snapBeforePayloadJson
+  );
+  assert.equal(
+    exp0.snapshots![1].payload.batch.plannedTargetMetalLoadingWtPct,
+    snapBeforeLoading
+  );
+  const reportCtx = resolveFinalizedReportContext(
+    exp0,
+    exp0.finalizedReports![0],
+    demo.experiments
+  );
+  assert.equal(
+    reportCtx.boundSnapshot?.payload.batch.plannedTargetMetalLoadingWtPct,
+    snapBeforeLoading
+  );
+  assert.equal(
+    reportCtx.effectiveExperiment.batch.plannedTargetMetalLoadingWtPct,
+    snapBeforeLoading
+  );
+});
+

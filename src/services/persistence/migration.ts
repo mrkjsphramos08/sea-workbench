@@ -52,6 +52,9 @@ import {
 } from '../../domain/calculations/workflowEngine';
 import { projectExperimentCompatibilityMirrors } from '../../domain/models/projections';
 import { createDefaultImportMappingTemplates } from '../../data/demo/analyticalFixtures';
+import { mergeCuratedLiteratureSeed } from '../../domain/literature/literatureEngine';
+import { mergeCuratedMaterialsSeed } from '../../domain/materials/materialsEngine';
+import { ensureNormalizedSynthesisRecords } from '../../domain/synthesis/synthesisWorksheetEngine';
 
 export interface MigrationResult {
   ok: boolean;
@@ -904,7 +907,7 @@ function synthesizeAnalyticalSessionFromLegacy(exp: Experiment): AnalyticalSessi
   };
 }
 
-function migrateExperiment(exp: Experiment): Experiment {
+function migrateExperiment(exp: Experiment, precursors: Precursor[] = []): Experiment {
   const legacySurveyConfig: SurveyConfiguration = {
     ...exp.surveyConfig,
     chartDisplayMode: exp.surveyConfig.chartDisplayMode ?? 'individual',
@@ -938,11 +941,14 @@ function migrateExperiment(exp: Experiment): Experiment {
 
   const expWithSnapshots: Experiment = {
     ...exp,
-    batch: {
-      ...exp.batch,
-      supportSnapshot,
-      precursorSnapshot,
-    },
+    batch: ensureNormalizedSynthesisRecords(
+      {
+        ...exp.batch,
+        supportSnapshot,
+        precursorSnapshot,
+      },
+      precursors
+    ),
     surveyConfig: legacySurveyConfig,
     surveyMeasurements: legacyMeasurements,
   };
@@ -1134,6 +1140,11 @@ function migrateExperiment(exp: Experiment): Experiment {
     )
       ? exp.reportConfig.selectedAnalyticalFigureIds
       : [],
+    selectedLiteratureCitations: Array.isArray(
+      exp.reportConfig.selectedLiteratureCitations
+    )
+      ? exp.reportConfig.selectedLiteratureCitations
+      : [],
   };
 
   // Phase 5: Migrate benchChecklist -> structured milestones[] if missing
@@ -1195,6 +1206,10 @@ function migrateExperiment(exp: Experiment): Experiment {
   const migratedExp: Experiment = {
     ...expWithSnapshots,
     dataVersion: EXPERIMENT_DATA_VERSION,
+    calcEngineVersion:
+      typeof exp.calcEngineVersion === 'string' && exp.calcEngineVersion.trim()
+        ? exp.calcEngineVersion
+        : '1.0.0',
     researchPlan,
     lifecycleHistory,
     surveyDatasets,
@@ -1294,13 +1309,24 @@ export function migrateWorkspaceToCurrentSchema(raw: unknown): MigrationResult {
     ? workspace.experimentTemplates
     : [];
 
+  const migratedPrecursors = (workspace.precursors ?? []).map(migratePrecursor);
+  const migratedSupports = (workspace.supports ?? []).map(migrateSupport);
+  const mergedMaterials = mergeCuratedMaterialsSeed({
+    ...workspace,
+    precursors: migratedPrecursors,
+    supports: migratedSupports,
+  });
+
   const upgraded: WorkspaceStateData = {
     ...workspace,
     schemaVersion: WORKSPACE_SCHEMA_VERSION,
     appVersion: APP_VERSION,
-    precursors: (workspace.precursors ?? []).map(migratePrecursor),
-    supports: (workspace.supports ?? []).map(migrateSupport),
-    experiments: (workspace.experiments ?? []).map(migrateExperiment),
+    precursors: mergedMaterials.precursors,
+    supports: mergedMaterials.supports,
+    curatedMaterialsSeedVersion: mergedMaterials.curatedMaterialsSeedVersion,
+    experiments: (workspace.experiments ?? []).map((exp) =>
+      migrateExperiment(exp, mergedMaterials.precursors)
+    ),
     importMappingTemplates,
     experimentTemplates,
     researchComparisonConfigs: Array.isArray(workspace.researchComparisonConfigs)
@@ -1312,6 +1338,7 @@ export function migrateWorkspaceToCurrentSchema(raw: unknown): MigrationResult {
     researchAnalysisSnapshots: Array.isArray(workspace.researchAnalysisSnapshots)
       ? workspace.researchAnalysisSnapshots
       : [],
+    literatureDatabase: mergeCuratedLiteratureSeed(workspace.literatureDatabase),
   };
 
   return {

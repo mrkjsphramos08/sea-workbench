@@ -1,40 +1,52 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpDown,
+  ArrowUpRight,
   ChevronDown,
   ChevronRight,
+  ClipboardCopy,
+  ClipboardPaste,
   Columns3,
   Copy,
   Download,
   Link2,
   Plus,
+  Redo2,
   Search,
   Trash2,
+  Undo2,
   Unlink,
   Upload,
 } from 'lucide-react';
 import {
+  ActiveModule,
   AnalyticalAnalyte,
   AnalyticalSession,
+  AnalyticalWorkspaceTab,
+  CalibrationDataset,
   Experiment,
   ImportMappingTemplate,
   InstrumentImportRecord,
   InstrumentMeasurement,
   MeasurementQualityStatus,
   MeasurementValueQualifier,
-  ReportedValueBasis,
+  ResearchAnalyticsTab,
   SampleStage,
+  SurveyWorkspaceTab,
 } from '../../domain/models/types';
 import {
   getAllExperimentInstrumentMeasurements,
   getAllExperimentSurveyMeasurements,
 } from '../../domain/models/projections';
 import {
+  CalibrationDatasetAnalysis,
   MEASUREMENT_QUALIFIER_LABELS,
   SurveyAnalyticalLinkStatus,
+  computeAnalyticalReplicateGroups,
+  formatScientificNumber,
   isCalibrationCompatibleWithSample,
   resolveEffectiveMeasurementQualifier,
   resolveSurveyAnalyticalLinks,
@@ -49,12 +61,22 @@ import { InstrumentImportModal } from './InstrumentImportModal';
 import {
   Button,
   ConfirmDialog,
-  NumericInput,
   Panel,
   ProvenanceIndicator,
-  compactCellInputClass,
   inputBaseClass,
 } from '../../components/ui/Primitives';
+import { generateUuid } from '../../data/demo/demoWorkspace';
+import { isCellInNormalizedSelection } from '../../domain/spreadsheet/spreadsheetEngine';
+import {
+  AnalyticalAdapterContext,
+  buildVisibleAnalyticalGridColumns,
+} from '../../domain/spreadsheet/tableAdapters';
+import { useSpreadsheetGrid } from '../../components/spreadsheet/useSpreadsheetGrid';
+import { SpreadsheetCell } from '../../components/spreadsheet/SpreadsheetCell';
+import {
+  ManualPasteDialog,
+  PastePreviewModal,
+} from '../../components/spreadsheet/PastePreviewModal';
 
 const SAMPLE_STAGES: SampleStage[] = [
   'Initial',
@@ -72,6 +94,20 @@ export interface SampleMeasurementsTabProps {
   experiment: Experiment;
   session: AnalyticalSession;
   activeAnalyte: AnalyticalAnalyte | null;
+  activeCalDataset?: CalibrationDataset | null;
+  calibrationAnalysis?: CalibrationDatasetAnalysis | null;
+  highlightRecordId?: string | null;
+  navigationNonce?: number;
+  onNavigateToContext?: (target: {
+    module: ActiveModule;
+    surveyDatasetId?: string;
+    analyticalSessionId?: string;
+    surveyTab?: SurveyWorkspaceTab;
+    analyticalTab?: AnalyticalWorkspaceTab;
+    analyticsTab?: ResearchAnalyticsTab;
+    highlightRecordId?: string | null;
+  }) => void;
+  onSwitchAnalyticalTab?: (tab: AnalyticalWorkspaceTab) => void;
   templates: ImportMappingTemplate[];
   onAddSample: (stage?: SampleStage) => void;
   onAddSamplesBulk: (
@@ -82,6 +118,9 @@ export interface SampleMeasurementsTabProps {
   onBulkUpdateSamples: (
     rowIds: string[],
     patch: Partial<InstrumentMeasurement>
+  ) => void;
+  onApplySamplePatches: (
+    patches: Array<{ rowId: string; patch: Partial<InstrumentMeasurement> }>
   ) => void;
   onUpdateSample: (rowId: string, patch: Partial<InstrumentMeasurement>) => void;
   onDeleteSample: (rowId: string) => void;
@@ -194,15 +233,151 @@ function loadAnalyticalVisibleCols(): Record<AnalyticalColumnKey, boolean> {
   }
 }
 
+/**
+ * Atomic inline LOD/LOQ limit editor that commits through the spreadsheet grid's
+ * Undo/Redo stack on Enter or blur instead of mutating state per keystroke.
+ */
+function InlineSuppliedLimitInput({
+  row,
+  effectiveQualifier,
+  onCommit,
+  onInvalid,
+}: {
+  row: InstrumentMeasurement;
+  effectiveQualifier: MeasurementValueQualifier;
+  onCommit: (params: {
+    rowId: string;
+    colId: string;
+    label: string;
+    patch: Partial<InstrumentMeasurement>;
+    previous: Partial<InstrumentMeasurement>;
+    announceText?: string;
+    feedbackMessage?: string;
+  }) => boolean;
+  onInvalid: (message: string) => void;
+}) {
+  const externalValue =
+    row.suppliedLimitValue !== null && row.suppliedLimitValue !== undefined
+      ? String(row.suppliedLimitValue)
+      : '';
+  const [draft, setDraft] = useState<string>(externalValue);
+  const [focused, setFocused] = useState(false);
+
+  const displayedValue = focused ? draft : externalValue;
+
+  const limitType =
+    row.suppliedLimitType || (effectiveQualifier === 'below_loq' ? 'LOQ' : 'LOD');
+  const limitUnit = row.suppliedLimitUnit || row.concUnit || 'ppm';
+
+  const commitDraft = () => {
+    const trimmed = draft.trim();
+    if (trimmed === '') {
+      const nextToken =
+        effectiveQualifier === 'below_loq' ? '<LOQ' : '<LOD';
+      onCommit({
+        rowId: row.id,
+        colId: 'qualifier',
+        label: `${limitType} Limit`,
+        patch: {
+          suppliedLimitValue: null,
+          suppliedLimitType: limitType,
+          suppliedLimitUnit: limitUnit,
+          originalValueToken: nextToken,
+        },
+        previous: {
+          suppliedLimitValue: row.suppliedLimitValue ?? null,
+          suppliedLimitType: row.suppliedLimitType ?? null,
+          suppliedLimitUnit: row.suppliedLimitUnit ?? null,
+          originalValueToken: row.originalValueToken ?? null,
+        },
+        announceText: `Cleared ${limitType} limit for ${row.sampleId}.`,
+      });
+      return;
+    }
+
+    const num = Number(trimmed);
+    if (!Number.isFinite(num) || num < 0) {
+      onInvalid(
+        `Invalid ${limitType} limit "${trimmed}" for ${row.sampleId}. Enter a non-negative finite number.`
+      );
+      setDraft(externalValue);
+      return;
+    }
+
+    const nextToken =
+      effectiveQualifier === 'below_loq' ? `<LOQ (${num})` : `<${num}`;
+    onCommit({
+      rowId: row.id,
+      colId: 'qualifier',
+      label: `${limitType} Limit`,
+      patch: {
+        suppliedLimitValue: num,
+        suppliedLimitType: limitType,
+        suppliedLimitUnit: limitUnit,
+        originalValueToken: nextToken,
+      },
+      previous: {
+        suppliedLimitValue: row.suppliedLimitValue ?? null,
+        suppliedLimitType: row.suppliedLimitType ?? null,
+        suppliedLimitUnit: row.suppliedLimitUnit ?? null,
+        originalValueToken: row.originalValueToken ?? null,
+      },
+      announceText: `Updated ${row.sampleId} ${limitType} limit to ${num} ${limitUnit}.`,
+    });
+  };
+
+  return (
+    <input
+      type="text"
+      inputMode="decimal"
+      aria-label={`Supplied limit for ${row.sampleId}`}
+      value={displayedValue}
+      placeholder="limit"
+      onFocus={() => {
+        setDraft(externalValue);
+        setFocused(true);
+      }}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => {
+        commitDraft();
+        setFocused(false);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          e.stopPropagation();
+          commitDraft();
+          setFocused(false);
+          (e.currentTarget as HTMLInputElement).blur();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          setDraft(externalValue);
+          setFocused(false);
+          (e.currentTarget as HTMLInputElement).blur();
+        }
+      }}
+      className="w-16 h-5 px-1 text-[10.5px] bg-white border border-[#E5E7EB] focus:border-[#0F52BA] rounded-[3px] text-right font-mono outline-none"
+    />
+  );
+}
+
 export function SampleMeasurementsTab({
   experiment,
   session,
   activeAnalyte,
+  activeCalDataset,
+  calibrationAnalysis,
+  highlightRecordId,
+  navigationNonce,
+  onNavigateToContext,
+  onSwitchAnalyticalTab,
   templates,
   onAddSample,
   onAddSamplesBulk,
   onDuplicateSamples,
   onBulkUpdateSamples,
+  onApplySamplePatches,
   onUpdateSample,
   onDeleteSample,
   onDeleteSamplesBulk,
@@ -224,6 +399,7 @@ export function SampleMeasurementsTab({
   const [importOpen, setImportOpen] = useState(false);
   const [showColumnMenu, setShowColumnMenu] = useState(false);
   const [showLinkagePanel, setShowLinkagePanel] = useState(false);
+  const [showReplicatesDrawer, setShowReplicatesDrawer] = useState(false);
   const [visibleCols, setVisibleCols] = useState<
     Record<AnalyticalColumnKey, boolean>
   >(() => loadAnalyticalVisibleCols());
@@ -360,6 +536,62 @@ export function SampleMeasurementsTab({
     }
     return rows;
   }, [experiment.surveyDatasets, allInstruments]);
+
+  const surveyLinkByInstrumentId = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        surveyDatasetId: string;
+        surveyDatasetCode: string;
+        surveyMeasurementId: string;
+        surveySampleId: string;
+        stage: 'Initial' | 'Final';
+        status: SurveyAnalyticalLinkStatus;
+      }
+    >();
+    for (const lr of surveyLinkRows) {
+      if (lr.linkedId && !map.has(lr.linkedId)) {
+        map.set(lr.linkedId, {
+          surveyDatasetId: lr.surveyDatasetId,
+          surveyDatasetCode: lr.surveyDatasetCode,
+          surveyMeasurementId: lr.surveyMeasurementId,
+          surveySampleId: lr.surveySampleId,
+          stage: lr.stage,
+          status: lr.status,
+        });
+      }
+    }
+    return map;
+  }, [surveyLinkRows]);
+
+  const liveReplicateGroups = useMemo(
+    () => computeAnalyticalReplicateGroups(session.sampleMeasurements ?? []),
+    [session.sampleMeasurements]
+  );
+
+  const liveSampleCounts = useMemo(() => {
+    const all = session.sampleMeasurements ?? [];
+    let validCount = 0;
+    let qualifiedCount = 0;
+    for (const m of all) {
+      const q = resolveEffectiveMeasurementQualifier(m);
+      if (
+        q === 'below_lod' ||
+        q === 'below_loq' ||
+        q === 'not_detected' ||
+        q === 'instrument_invalid'
+      ) {
+        qualifiedCount += 1;
+      }
+      if (
+        m.qualityStatus !== 'excluded_by_user' &&
+        q !== 'excluded_by_user'
+      ) {
+        validCount += 1;
+      }
+    }
+    return { totalCount: all.length, validCount, qualifiedCount };
+  }, [session.sampleMeasurements]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -517,8 +749,131 @@ export function SampleMeasurementsTab({
     setManualSurveyId('');
   };
 
+  const gridPanelRef = useRef<HTMLDivElement | null>(null);
+  const gridContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!highlightRecordId || !gridContainerRef.current) return;
+    const raf = window.requestAnimationFrame(() => {
+      const container = gridContainerRef.current;
+      if (!container) return;
+      const tr = container.querySelector<HTMLElement>(
+        `tr[data-row-id="${CSS.escape(highlightRecordId)}"]`
+      );
+      tr?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [highlightRecordId, navigationNonce]);
+
+  const visibleGridColumns = useMemo(
+    () =>
+      buildVisibleAnalyticalGridColumns({
+        visibleCols,
+        concHeaderUnit,
+        signalHeaderUnit,
+      }),
+    [visibleCols, concHeaderUnit, signalHeaderUnit]
+  );
+
+  const colIndexMap = useMemo(() => {
+    const map = new Map<string, number>();
+    visibleGridColumns.forEach((c, idx) => map.set(c.colId, idx));
+    return map;
+  }, [visibleGridColumns]);
+
+  const analyticalAdapterContext = useMemo<AnalyticalAdapterContext>(
+    () => ({
+      session,
+      concHeaderUnit,
+      signalHeaderUnit,
+    }),
+    [session, concHeaderUnit, signalHeaderUnit]
+  );
+
+  const handleCreateRowsForPaste = useCallback(
+    (count: number): InstrumentMeasurement[] => {
+      const defaultAnalyte =
+        activeAnalyte?.symbol || session.analytes[0]?.symbol || 'Pt';
+      const defaultAnalyteId =
+        activeAnalyte?.id ?? session.analytes[0]?.id ?? null;
+      const defaultUnit = concHeaderUnit === 'unit' ? 'ppm' : concHeaderUnit;
+      const defaultSignalUnit =
+        signalHeaderUnit === 'signal' ? 'cps' : signalHeaderUnit;
+      const today = new Date().toISOString().slice(0, 10);
+      const created: InstrumentMeasurement[] = [];
+      for (let i = 0; i < count; i += 1) {
+        const seq = session.sampleMeasurements.length + i + 1;
+        created.push({
+          id: generateUuid('im'),
+          sampleId: `SMP-${String(seq).padStart(2, '0')}`,
+          linkedSurveySampleId: '',
+          analyte: defaultAnalyte,
+          analyteId: defaultAnalyteId,
+          stage: 'Final',
+          replicateId: 'R1',
+          rawSignal: null,
+          signalUnit: defaultSignalUnit,
+          reportedConc: null,
+          concUnit: defaultUnit,
+          valueQualifier: 'missing',
+          originalValueToken: null,
+          suppliedLimitValue: null,
+          suppliedLimitType: null,
+          suppliedLimitUnit: null,
+          dilutionFactor: 1,
+          reportedValueBasis: 'as_measured_diluted',
+          calibrationDatasetId: null,
+          qualityStatus: 'pending',
+          instrumentFlag: '',
+          provenance: 'user_entered',
+          measurementDate: today,
+          notes: '',
+        });
+      }
+      onAddSamplesBulk(created);
+      return created;
+    },
+    [
+      activeAnalyte,
+      session.analytes,
+      session.sampleMeasurements.length,
+      concHeaderUnit,
+      signalHeaderUnit,
+      onAddSamplesBulk,
+    ]
+  );
+
+  const grid = useSpreadsheetGrid<InstrumentMeasurement, AnalyticalAdapterContext>({
+    contextKey: `${experiment.uuid}:${session.id}`,
+    allRows: session.sampleMeasurements,
+    visibleRows: paginated,
+    visibleColumns: visibleGridColumns,
+    context: analyticalAdapterContext,
+    getRowLabel: (r) => r.sampleId || r.id,
+    onApplyPatches: onApplySamplePatches,
+    onCreateRowsForPaste: handleCreateRowsForPaste,
+    containerRef: gridContainerRef,
+  });
+
+  useEffect(() => {
+    const onDocMouseDown = (e: MouseEvent) => {
+      if (grid.pendingPaste || grid.manualPasteOpen) return;
+      if (
+        gridPanelRef.current &&
+        !gridPanelRef.current.contains(e.target as Node)
+      ) {
+        if (grid.editingCell) {
+          grid.commitEdit('stay');
+        }
+        grid.clearSelection();
+      }
+    };
+    document.addEventListener('mousedown', onDocMouseDown);
+    return () => document.removeEventListener('mousedown', onDocMouseDown);
+  }, [grid]);
+
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-2.5" ref={gridPanelRef}>
       <Panel>
         {/* Single Excel-Style Filter & Action Toolbar */}
         <div className="px-2.5 py-1.5 border-b border-[#E5E7EB] bg-[#F8F9FA] flex flex-wrap items-center justify-between gap-2">
@@ -673,6 +1028,79 @@ export function SampleMeasurementsTab({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
+            {grid.normalizedSelection &&
+              grid.normalizedSelection.cellCount > 1 && (
+                <span
+                  data-testid="analytical-selection-count"
+                  className="text-[11px] font-mono text-[#0F52BA] px-1.5 py-0.5 bg-[#EFF6FF] border border-[#BFDBFE] rounded-[4px] whitespace-nowrap"
+                >
+                  {grid.normalizedSelection.rowCount}×
+                  {grid.normalizedSelection.colCount} (
+                  {grid.normalizedSelection.cellCount} cells)
+                </span>
+              )}
+
+            {/* Compact Spreadsheet Controls: Undo, Redo, Copy, Paste */}
+            <div
+              className="inline-flex items-center gap-0.5"
+              role="group"
+              aria-label="Grid clipboard and history controls"
+            >
+              <Button
+                variant="secondary"
+                size="sm"
+                className="px-1.5"
+                disabled={!grid.canUndo}
+                ariaLabel="Undo grid edit"
+                title={
+                  grid.undoLabel
+                    ? `Undo: ${grid.undoLabel} (Ctrl+Z)`
+                    : 'Undo (Ctrl+Z)'
+                }
+                onClick={grid.triggerUndo}
+              >
+                <Undo2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="px-1.5"
+                disabled={!grid.canRedo}
+                ariaLabel="Redo grid edit"
+                title={
+                  grid.redoLabel
+                    ? `Redo: ${grid.redoLabel} (Ctrl+Shift+Z)`
+                    : 'Redo (Ctrl+Shift+Z)'
+                }
+                onClick={grid.triggerRedo}
+              >
+                <Redo2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="px-1.5"
+                disabled={!grid.activeCell && !grid.normalizedSelection}
+                ariaLabel="Copy selected cells"
+                title="Copy selected cells as TSV (Ctrl+C)"
+                onClick={() => void grid.copySelection()}
+              >
+                <ClipboardCopy className="w-3.5 h-3.5" strokeWidth={1.75} />
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="px-1.5"
+                ariaLabel="Paste cells"
+                title="Paste spreadsheet cells at active cell (Ctrl+V)"
+                onClick={() => void grid.triggerToolbarPaste()}
+              >
+                <ClipboardPaste className="w-3.5 h-3.5" strokeWidth={1.75} />
+              </Button>
+            </div>
+
+            <span className="h-4 w-px bg-[#E5E7EB]" aria-hidden="true" />
+
             <Button
               size="sm"
               variant="secondary"
@@ -804,12 +1232,247 @@ export function SampleMeasurementsTab({
           </div>
         )}
 
+        {/* Live Verified Analytical Summary Strip (reuses verified OLS & replicate engines — strictly read-only) */}
+        <div
+          data-testid="analytical-live-summary-strip"
+          className="px-2.5 py-1.5 bg-[#F8F9FA] border-b border-[#E5E7EB] flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11.5px]"
+        >
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
+            <span className="inline-flex items-center px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.04em] bg-white border border-[#D1D5DB] rounded-[3px] text-[#374151] shrink-0">
+              Derived (Live)
+            </span>
+            {activeCalDataset && calibrationAnalysis?.regression.value ? (
+              <button
+                type="button"
+                data-testid="analytical-cal-summary-link"
+                onClick={() => onSwitchAnalyticalTab?.('calibration')}
+                title="Exploratory OLS calibration summary (click to inspect Calibration standards and residuals)"
+                className="inline-flex items-center gap-1.5 font-mono tabular-nums text-[#374151] hover:text-[#0F52BA] cursor-pointer"
+              >
+                <span className="text-[#6B7280]">
+                  OLS {activeCalDataset.calibrationId}:
+                </span>
+                <span>
+                  m ={' '}
+                  <strong className="font-semibold text-[#111827]">
+                    {formatScientificNumber(
+                      calibrationAnalysis.regression.value.slope,
+                      2
+                    )}
+                  </strong>
+                </span>
+                <span>
+                  R² ={' '}
+                  <strong className="font-semibold text-[#111827]">
+                    {formatScientificNumber(
+                      calibrationAnalysis.regression.value.rSquared,
+                      4
+                    )}
+                  </strong>
+                </span>
+                {calibrationAnalysis.regression.value.standardErrorOfEstimate !==
+                  null && (
+                  <span className="hidden xl:inline text-[#6B7280]">
+                    SEE ={' '}
+                    {formatScientificNumber(
+                      calibrationAnalysis.regression.value
+                        .standardErrorOfEstimate,
+                      2
+                    )}
+                  </span>
+                )}
+              </button>
+            ) : (
+              <span className="font-mono text-[#6B7280]">
+                OLS Calibration: pending
+              </span>
+            )}
+            <span className="font-mono tabular-nums text-[#374151]">
+              <span className="text-[#6B7280]">Samples</span>{' '}
+              <strong className="font-semibold text-[#111827]">
+                {liveSampleCounts.validCount}
+              </strong>
+              /{liveSampleCounts.totalCount}
+            </span>
+            {liveSampleCounts.qualifiedCount > 0 && (
+              <span className="font-mono text-[11px] text-[#92400E] bg-[#FFFBEB] border border-[#FDE68A] px-1.5 py-0.5 rounded-[3px]">
+                {liveSampleCounts.qualifiedCount} qualified (&lt;LOD/&lt;LOQ/ND)
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {liveReplicateGroups.length > 0 && (
+              <button
+                type="button"
+                data-testid="analytical-replicates-toggle"
+                aria-expanded={showReplicatesDrawer}
+                onClick={() => setShowReplicatesDrawer((v) => !v)}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border border-[#D1D5DB] bg-white text-[11px] font-medium text-[#374151] hover:text-[#111827] hover:border-[#9CA3AF] cursor-pointer"
+              >
+                {showReplicatesDrawer ? (
+                  <ChevronDown className="w-3 h-3" strokeWidth={1.75} />
+                ) : (
+                  <ChevronRight className="w-3 h-3" strokeWidth={1.75} />
+                )}
+                <span>Replicates ({liveReplicateGroups.length})</span>
+              </button>
+            )}
+            {onSwitchAnalyticalTab && (
+              <div className="inline-flex items-center gap-2 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => onSwitchAnalyticalTab('calibration')}
+                  className="text-[#0F52BA] hover:underline cursor-pointer"
+                >
+                  Calibration
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSwitchAnalyticalTab('dilutions')}
+                  className="text-[#0F52BA] hover:underline cursor-pointer"
+                >
+                  Dilutions
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSwitchAnalyticalTab('figures')}
+                  className="text-[#0F52BA] hover:underline cursor-pointer"
+                >
+                  Figure
+                </button>
+              </div>
+            )}
+            {onNavigateToContext &&
+              (experiment.uncertaintyRecords?.length ?? 0) > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onNavigateToContext({
+                      module: 'research-analytics',
+                      analyticsTab: 'uncertainty',
+                    })
+                  }
+                  className="inline-flex items-center gap-0.5 text-[11px] text-[#0F52BA] hover:underline cursor-pointer"
+                >
+                  <span>
+                    Uncertainty ({experiment.uncertaintyRecords?.length ?? 0})
+                  </span>
+                  <ArrowUpRight className="w-3 h-3" strokeWidth={1.75} />
+                </button>
+              )}
+          </div>
+        </div>
+
+        {/* Expandable Inline Analytical Replicates Summary Drawer */}
+        {showReplicatesDrawer && liveReplicateGroups.length > 0 && (
+          <div
+            data-testid="analytical-replicates-drawer"
+            className="border-b border-[#E5E7EB] bg-white px-3 py-2 overflow-x-auto"
+          >
+            <table className="w-full text-[11.5px] border-collapse">
+              <thead>
+                <tr className="text-left text-[10.5px] font-semibold text-[#6B7280] border-b border-[#E5E7EB]">
+                  <th className="py-1 pr-3">Sample</th>
+                  <th className="py-1 px-2">Analyte</th>
+                  <th className="py-1 px-2">Stage</th>
+                  <th className="py-1 px-2 text-right">n</th>
+                  <th className="py-1 px-2 text-right">Mean Conc. ± SD</th>
+                  <th className="py-1 pl-2 text-right">%RSD</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F3F4F6] font-mono tabular-nums text-[#374151]">
+                {liveReplicateGroups.map((g) => (
+                  <tr key={g.groupKey}>
+                    <td className="py-1 pr-3 font-medium text-[#111827]">
+                      {g.sampleId}
+                    </td>
+                    <td className="py-1 px-2">{g.analyte}</td>
+                    <td className="py-1 px-2 font-sans text-[#4B5563]">
+                      {g.stage}
+                    </td>
+                    <td className="py-1 px-2 text-right">{g.includedCount}</td>
+                    <td className="py-1 px-2 text-right">
+                      {g.concStats.status === 'incompatible_units' ? (
+                        <span className="text-[#92400E]">Mixed units</span>
+                      ) : g.concStats.value?.mean !== null &&
+                        g.concStats.value?.mean !== undefined ? (
+                        `${formatScientificNumber(g.concStats.value.mean, 3)}${
+                          g.concStats.value.sampleStdDev !== null
+                            ? ` ± ${formatScientificNumber(
+                                g.concStats.value.sampleStdDev,
+                                3
+                              )}`
+                            : ''
+                        } ${g.concStats.unit}`
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                    <td className="py-1 pl-2 text-right">
+                      {g.concStats.value?.rsdPercent !== null &&
+                      g.concStats.value?.rsdPercent !== undefined
+                        ? `${formatScientificNumber(
+                            g.concStats.value.rsdPercent,
+                            1
+                          )}%`
+                        : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* Transient Compact Grid Feedback Bar */}
+        {grid.feedback && (
+          <div
+            role={grid.feedback.tone === 'error' ? 'alert' : 'status'}
+            className={`px-3 py-1.5 border-b text-[11.5px] flex items-center justify-between gap-2 ${
+              grid.feedback.tone === 'error'
+                ? 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
+                : grid.feedback.tone === 'warning'
+                  ? 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]'
+                  : 'bg-[#EFF6FF] border-[#BFDBFE] text-[#1E3A8A]'
+            }`}
+          >
+            <span>{grid.feedback.message}</span>
+            <div className="flex items-center gap-2 shrink-0">
+              {grid.feedback.canUndo && grid.canUndo && (
+                <button
+                  type="button"
+                  onClick={grid.triggerUndo}
+                  className="font-medium underline cursor-pointer"
+                >
+                  Undo
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={grid.dismissFeedback}
+                className="text-[11px] opacity-80 hover:opacity-100 cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Accessible Screen-Reader Announcements for Range Selection & Clipboard */}
+        <div className="sr-only" aria-live="polite" aria-atomic="true">
+          {grid.liveAnnouncement}
+        </div>
+
         {/* Main Scrollable Table with Sticky Header & Sticky Sample ID */}
         <div
-          tabIndex={0}
+          ref={gridContainerRef}
           role="region"
           aria-label="Analytical sample measurements table"
-          className="overflow-x-auto max-h-[calc(100vh-225px)] min-h-[380px]"
+          onKeyDown={grid.handleGridKeyDown}
+          onCopy={grid.handleGridCopy}
+          onPaste={grid.handleGridPaste}
+          className="overflow-x-auto max-h-[calc(100vh-225px)] min-h-[380px] overflow-y-auto"
         >
           <table className="w-full text-[12px] border-collapse">
             <thead className="bg-[#F8F9FA] sticky top-0 z-20 border-b border-[#E5E7EB]">
@@ -897,7 +1560,7 @@ export function SampleMeasurementsTab({
                   </td>
                 </tr>
               ) : (
-                paginated.map((row) => {
+                paginated.map((row, rowIndex) => {
                   const isExcluded = row.qualityStatus === 'excluded_by_user';
                   const isSelected = selectedIds.has(row.id);
                   const assignedCal = row.calibrationDatasetId
@@ -915,18 +1578,49 @@ export function SampleMeasurementsTab({
                   const hasCalMismatch = Boolean(
                     assignedCalCompat && !assignedCalCompat.compatible
                   );
+                  const effectiveQualifier =
+                    resolveEffectiveMeasurementQualifier(row);
+
+                  const cellState = (colId: string) => {
+                    const colIdx = colIndexMap.get(colId) ?? -1;
+                    const isActive =
+                      grid.activeCell?.rowId === row.id &&
+                      grid.activeCell?.colId === colId;
+                    const isInSelection = isCellInNormalizedSelection(
+                      rowIndex,
+                      colIdx,
+                      grid.normalizedSelection
+                    );
+                    const isEditing =
+                      grid.editingCell?.rowId === row.id &&
+                      grid.editingCell?.colId === colId;
+                    return { isActive, isSelected: isInSelection, isEditing };
+                  };
+
+                  const isHighlighted = Boolean(
+                    highlightRecordId && row.id === highlightRecordId
+                  );
+                  const linkedSurvey = surveyLinkByInstrumentId.get(row.id) ?? null;
+
                   return (
                     <tr
                       key={row.id}
+                      data-row-id={row.id}
                       className={
-                        isSelected
-                          ? 'bg-[#EFF6FF]/60'
-                          : isExcluded
-                            ? 'bg-[#F9FAFB] opacity-75'
-                            : 'hover:bg-[#F8F9FA]'
+                        isHighlighted
+                          ? 'bg-[#EFF6FF] ring-1 ring-inset ring-[#93C5FD]'
+                          : isSelected
+                            ? 'bg-[#EFF6FF]/60'
+                            : isExcluded
+                              ? 'bg-[#F9FAFB] opacity-75'
+                              : 'hover:bg-[#F8F9FA]'
                       }
                     >
-                      <td className="px-2.5 py-1.5 sticky left-0 bg-white z-10">
+                      <td
+                        className={`px-2.5 py-1.5 sticky left-0 z-10 ${
+                          isHighlighted ? 'bg-[#EFF6FF]' : 'bg-white'
+                        }`}
+                      >
                         <input
                           type="checkbox"
                           aria-label={`Select sample ${row.sampleId}`}
@@ -941,405 +1635,656 @@ export function SampleMeasurementsTab({
                           }}
                         />
                       </td>
-                      <td className="px-2 py-1.5 sticky left-8 bg-white z-10 border-r border-[#E5E7EB]">
-                        <input
-                          type="text"
-                          aria-label={`Sample ID for ${row.sampleId}`}
-                          value={row.sampleId}
-                          onChange={(e) =>
-                            onUpdateSample(row.id, { sampleId: e.target.value })
-                          }
-                          className={`${compactCellInputClass} font-mono font-medium`}
-                        />
-                        {((!visibleCols.flag && row.instrumentFlag?.trim()) ||
-                          (!visibleCols.valueBasis &&
-                            row.reportedValueBasis ===
-                              'already_dilution_corrected') ||
-                          (!visibleCols.calibration && hasCalMismatch) ||
-                          (!visibleCols.notes &&
-                            isExcluded &&
-                            row.exclusionReason?.trim())) && (
-                          <div className="flex flex-wrap items-center gap-1 mt-0.5">
-                            {!visibleCols.flag && row.instrumentFlag?.trim() && (
-                              <span
-                                title={`Instrument flag: ${row.instrumentFlag}`}
-                                className="text-[10px] font-mono px-1 rounded-[3px] bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E]"
-                              >
-                                {row.instrumentFlag}
-                              </span>
-                            )}
-                            {!visibleCols.valueBasis &&
-                              row.reportedValueBasis ===
-                                'already_dilution_corrected' && (
-                                <span
-                                  title="Value basis: already dilution corrected"
-                                  className="text-[10px] font-mono px-1 rounded-[3px] bg-[#EFF6FF] border border-[#BFDBFE] text-[#1E40AF]"
-                                >
-                                  Pre-corr.
-                                </span>
-                              )}
-                            {!visibleCols.calibration && hasCalMismatch && (
-                              <span
-                                title={assignedCalCompat?.reason ?? 'Calibration analyte mismatch'}
-                                className="text-[10px] font-mono px-1 rounded-[3px] bg-[#FEF2F2] border border-[#FECACA] text-[#991B1B]"
-                              >
-                                Cal. mismatch
-                              </span>
-                            )}
-                            {!visibleCols.notes &&
-                              isExcluded &&
-                              row.exclusionReason?.trim() && (
-                                <span
-                                  title={row.exclusionReason}
-                                  className="text-[10px] px-1 rounded-[3px] bg-[#F3F4F6] border border-[#E5E7EB] text-[#4B5563]"
-                                >
-                                  Excluded note
-                                </span>
-                              )}
-                          </div>
-                        )}
-                      </td>
-                      {visibleCols.analyte && (
-                        <td className="px-2 py-1.5">
-                          <input
-                            type="text"
-                            aria-label={`Analyte for ${row.sampleId}`}
-                            value={row.analyte}
-                            onChange={(e) =>
-                              onUpdateSample(row.id, { analyte: e.target.value })
-                            }
-                            className={`${compactCellInputClass} font-mono`}
-                          />
-                        </td>
-                      )}
-                      {visibleCols.stage && (
-                        <td className="px-2 py-1.5">
-                          <select
-                            aria-label={`Stage for ${row.sampleId}`}
-                            value={row.stage}
-                            onChange={(e) =>
-                              onUpdateSample(row.id, {
-                                stage: e.target.value as SampleStage,
-                              })
-                            }
-                            className="h-7 px-1.5 text-[11.5px] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[4px] w-full min-w-[110px]"
+                      {(() => {
+                        const st = cellState('sampleId');
+                        return (
+                          <SpreadsheetCell
+                            rowId={row.id}
+                            colId="sampleId"
+                            ariaLabel={`Sample ID for ${row.sampleId}`}
+                            isActive={st.isActive}
+                            isSelected={st.isSelected}
+                            isEditing={st.isEditing}
+                            mono
+                            stickyLeftClass="sticky left-8 bg-white z-10 border-r border-[#E5E7EB]"
+                            editDraft={grid.editDraft}
+                            editError={st.isEditing ? grid.editError : null}
+                            onEditDraftChange={grid.setEditDraft}
+                            onMouseDown={grid.startPointerSelection}
+                            onMouseEnter={grid.extendPointerSelection}
+                            onDoubleClick={grid.beginEdit}
+                            onCommitEdit={() => grid.commitEdit('stay')}
                           >
-                            {SAMPLE_STAGES.map((st) => (
-                              <option key={st} value={st}>
-                                {st}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                      )}
-                      {visibleCols.replicate && (
-                        <td className="px-2 py-1.5">
-                          <input
-                            type="text"
-                            aria-label={`Replicate ID for ${row.sampleId}`}
-                            value={row.replicateId}
-                            onChange={(e) =>
-                              onUpdateSample(row.id, {
-                                replicateId: e.target.value,
-                              })
-                            }
-                            className={`${compactCellInputClass} font-mono min-w-[44px]`}
-                          />
-                        </td>
-                      )}
-                      {visibleCols.conc && (
-                        <td className="px-2 py-1.5">
-                          <div className="space-y-0.5">
-                            <div className="flex items-center gap-1">
-                              <NumericInput
-                                compact
-                                ariaLabel={`Reported concentration for ${row.sampleId}`}
-                                value={row.reportedConc}
-                                onChange={(v) =>
-                                  onUpdateSample(row.id, {
-                                    reportedConc: v,
-                                    valueQualifier:
-                                      v === null
-                                        ? row.valueQualifier === 'valid_numeric' ||
-                                          row.valueQualifier === 'valid_zero'
-                                          ? 'missing'
-                                          : row.valueQualifier
-                                        : v === 0
-                                          ? 'valid_zero'
-                                          : 'valid_numeric',
-                                  })
-                                }
-                              />
-                              <span className="font-mono text-[10.5px] text-[#6B7280] shrink-0">
-                                {row.concUnit}
-                              </span>
-                            </div>
-                            {row.reportedConc === null &&
-                              row.originalValueToken && (
-                                <div className="text-[10px] font-mono text-[#92400E] bg-[#FFFBEB] border border-[#FDE68A] px-1 rounded-[3px] inline-block">
-                                  Token: {row.originalValueToken}
+                            <div className="min-h-[28px] flex flex-col justify-center px-1.5">
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="font-mono font-medium text-[#111827] truncate">
+                                  {row.sampleId || '—'}
+                                </span>
+                                {linkedSurvey && onNavigateToContext && (
+                                  <button
+                                    type="button"
+                                    data-testid={`jump-to-survey-${row.id}`}
+                                    title={`View linked Survey row ${linkedSurvey.surveySampleId} (${linkedSurvey.surveyDatasetCode} · ${linkedSurvey.stage})`}
+                                    onClick={() =>
+                                      onNavigateToContext({
+                                        module: 'uptake-survey',
+                                        surveyDatasetId:
+                                          linkedSurvey.surveyDatasetId,
+                                        surveyTab: 'data',
+                                        highlightRecordId:
+                                          linkedSurvey.surveyMeasurementId,
+                                      })
+                                    }
+                                    className="inline-flex items-center gap-0.5 px-1 py-0.5 text-[10px] font-mono rounded-[3px] bg-[#EFF6FF] border border-[#BFDBFE] text-[#0F52BA] hover:bg-[#DBEAFE] shrink-0 cursor-pointer"
+                                  >
+                                    <span>{linkedSurvey.surveySampleId}</span>
+                                    <ArrowUpRight
+                                      className="w-2.5 h-2.5"
+                                      strokeWidth={1.75}
+                                    />
+                                  </button>
+                                )}
+                              </div>
+                              {((!visibleCols.flag &&
+                                row.instrumentFlag?.trim()) ||
+                                (!visibleCols.valueBasis &&
+                                  row.reportedValueBasis ===
+                                    'already_dilution_corrected') ||
+                                (!visibleCols.calibration && hasCalMismatch) ||
+                                (!visibleCols.notes &&
+                                  isExcluded &&
+                                  row.exclusionReason?.trim())) && (
+                                <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                                  {!visibleCols.flag &&
+                                    row.instrumentFlag?.trim() && (
+                                      <span
+                                        title={`Instrument flag: ${row.instrumentFlag}`}
+                                        className="text-[10px] font-mono px-1 rounded-[3px] bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E]"
+                                      >
+                                        {row.instrumentFlag}
+                                      </span>
+                                    )}
+                                  {!visibleCols.valueBasis &&
+                                    row.reportedValueBasis ===
+                                      'already_dilution_corrected' && (
+                                      <span
+                                        title="Value basis: already dilution corrected"
+                                        className="text-[10px] font-mono px-1 rounded-[3px] bg-[#EFF6FF] border border-[#BFDBFE] text-[#1E40AF]"
+                                      >
+                                        Pre-corr.
+                                      </span>
+                                    )}
+                                  {!visibleCols.calibration && hasCalMismatch && (
+                                    <span
+                                      title={
+                                        assignedCalCompat?.reason ??
+                                        'Calibration analyte mismatch'
+                                      }
+                                      className="text-[10px] font-mono px-1 rounded-[3px] bg-[#FEF2F2] border border-[#FECACA] text-[#991B1B]"
+                                    >
+                                      Cal. mismatch
+                                    </span>
+                                  )}
+                                  {!visibleCols.notes &&
+                                    isExcluded &&
+                                    row.exclusionReason?.trim() && (
+                                      <span
+                                        title={row.exclusionReason}
+                                        className="text-[10px] px-1 rounded-[3px] bg-[#F3F4F6] border border-[#E5E7EB] text-[#4B5563]"
+                                      >
+                                        Excluded note
+                                      </span>
+                                    )}
                                 </div>
                               )}
-                          </div>
-                        </td>
-                      )}
-                      {visibleCols.qualifier && (
-                        <td className="px-2 py-1.5">
-                          <div className="space-y-1">
-                            <select
-                              aria-label={`Value qualifier for ${row.sampleId}`}
-                              value={resolveEffectiveMeasurementQualifier(row)}
-                              onChange={(e) => {
-                                const q = e.target
-                                  .value as MeasurementValueQualifier;
-                                const isCensoredOrNull =
-                                  q === 'missing' ||
-                                  q === 'not_measured' ||
-                                  q === 'not_detected' ||
-                                  q === 'below_lod' ||
-                                  q === 'below_loq' ||
-                                  q === 'instrument_invalid';
-                                onUpdateSample(row.id, {
-                                  valueQualifier: q,
-                                  reportedConc: isCensoredOrNull
-                                    ? null
-                                    : q === 'valid_zero'
-                                      ? 0
-                                      : row.reportedConc,
-                                  suppliedLimitType:
-                                    q === 'below_lod'
-                                      ? row.suppliedLimitType ?? 'LOD'
-                                      : q === 'below_loq'
-                                        ? row.suppliedLimitType ?? 'LOQ'
-                                        : row.suppliedLimitType ?? null,
-                                });
-                              }}
-                              className="h-7 px-1.5 text-[11px] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[4px] w-full"
+                            </div>
+                          </SpreadsheetCell>
+                        );
+                      })()}
+                      {visibleCols.analyte &&
+                        (() => {
+                          const st = cellState('analyte');
+                          return (
+                            <SpreadsheetCell
+                              rowId={row.id}
+                              colId="analyte"
+                              ariaLabel={`Analyte for ${row.sampleId}`}
+                              isActive={st.isActive}
+                              isSelected={st.isSelected}
+                              isEditing={st.isEditing}
+                              mono
+                              editDraft={grid.editDraft}
+                              editError={st.isEditing ? grid.editError : null}
+                              onEditDraftChange={grid.setEditDraft}
+                              onMouseDown={grid.startPointerSelection}
+                              onMouseEnter={grid.extendPointerSelection}
+                              onDoubleClick={grid.beginEdit}
+                              onCommitEdit={() => grid.commitEdit('stay')}
                             >
-                              {(
-                                Object.keys(
-                                  MEASUREMENT_QUALIFIER_LABELS
-                                ) as MeasurementValueQualifier[]
-                              ).map((qKey) => (
-                                <option key={qKey} value={qKey}>
-                                  {MEASUREMENT_QUALIFIER_LABELS[qKey]}
-                                </option>
-                              ))}
-                            </select>
-                            {(resolveEffectiveMeasurementQualifier(row) ===
-                              'below_lod' ||
-                              resolveEffectiveMeasurementQualifier(row) ===
-                                'below_loq') && (
-                              <div className="flex items-center gap-1 text-[10px] font-mono text-[#6B7280]">
-                                <span>
-                                  {row.suppliedLimitType ||
-                                    (resolveEffectiveMeasurementQualifier(
-                                      row
-                                    ) === 'below_loq'
-                                      ? 'LOQ'
-                                      : 'LOD')}
-                                  :
-                                </span>
-                                <input
-                                  type="number"
-                                  step="any"
-                                  min={0}
-                                  aria-label={`Supplied limit for ${row.sampleId}`}
-                                  value={row.suppliedLimitValue ?? ''}
-                                  placeholder="limit"
-                                  onChange={(e) => {
-                                    const raw = e.target.value.trim();
-                                    const num = raw === '' ? null : Number(raw);
-                                    onUpdateSample(row.id, {
-                                      suppliedLimitValue:
-                                        num !== null && Number.isFinite(num)
-                                          ? num
-                                          : null,
-                                      suppliedLimitUnit:
-                                        row.suppliedLimitUnit || row.concUnit,
-                                      originalValueToken:
-                                        num !== null && Number.isFinite(num)
-                                          ? `<${num}`
-                                          : row.originalValueToken,
-                                    });
-                                  }}
-                                  className="w-16 h-5 px-1 text-[10.5px] bg-white border border-[#E5E7EB] rounded-[3px] text-right font-mono"
-                                />
-                                <span>{row.suppliedLimitUnit || row.concUnit}</span>
+                              <div className="h-7 px-1.5 flex items-center font-mono text-[#111827] truncate">
+                                {row.analyte || '—'}
                               </div>
-                            )}
-                          </div>
-                        </td>
-                      )}
-                      {visibleCols.signal && (
-                        <td className="px-2 py-1.5">
-                          <NumericInput
-                            compact
-                            ariaLabel={`Raw signal for ${row.sampleId}`}
-                            value={row.rawSignal}
-                            onChange={(v) =>
-                              onUpdateSample(row.id, { rawSignal: v })
-                            }
-                          />
-                        </td>
-                      )}
-                      {visibleCols.dilution && (
-                        <td className="px-2 py-1.5">
-                          <NumericInput
-                            compact
-                            min={0}
-                            ariaLabel={`Dilution factor for ${row.sampleId}`}
-                            value={row.dilutionFactor}
-                            onChange={(v) =>
-                              onUpdateSample(row.id, { dilutionFactor: v })
-                            }
-                          />
-                        </td>
-                      )}
-                      {visibleCols.valueBasis && (
-                        <td className="px-2 py-1.5">
-                          <select
-                            aria-label={`Reported value basis for ${row.sampleId}`}
-                            value={row.reportedValueBasis ?? 'unspecified'}
-                            onChange={(e) =>
-                              onUpdateSample(row.id, {
-                                reportedValueBasis: e.target
-                                  .value as ReportedValueBasis,
-                              })
-                            }
-                            className="h-7 px-1.5 text-[11px] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[4px] w-full min-w-[155px]"
-                          >
-                            <option value="as_measured_diluted">As-Measured (Diluted)</option>
-                            <option value="already_dilution_corrected">
-                              Already Corrected
-                            </option>
-                            <option value="unspecified">Unspecified</option>
-                          </select>
-                        </td>
-                      )}
-                      {visibleCols.calibration && (
-                        <td className="px-2 py-1.5">
-                          <select
-                            aria-label={`Calibration dataset for ${row.sampleId}`}
-                            title={
-                              hasCalMismatch
-                                ? assignedCalCompat?.reason ??
-                                  'Calibration analyte mismatch'
-                                : undefined
-                            }
-                            value={row.calibrationDatasetId ?? ''}
-                            onChange={(e) =>
-                              onUpdateSample(row.id, {
-                                calibrationDatasetId: e.target.value || null,
-                              })
-                            }
-                            className={`h-7 px-1.5 text-[11px] rounded-[4px] w-full min-w-[130px] border ${
-                              hasCalMismatch
-                                ? 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
-                                : 'bg-[#F3F4F6] border-[#E5E7EB]'
-                            }`}
-                          >
-                            <option value="">— None —</option>
-                            {session.calibrationDatasets
-                              .filter((c) => {
-                                if (c.id === row.calibrationDatasetId) {
-                                  return true;
+                            </SpreadsheetCell>
+                          );
+                        })()}
+                      {visibleCols.stage &&
+                        (() => {
+                          const st = cellState('stage');
+                          return (
+                            <SpreadsheetCell
+                              rowId={row.id}
+                              colId="stage"
+                              ariaLabel={`Stage for ${row.sampleId}`}
+                              isActive={st.isActive}
+                              isSelected={st.isSelected}
+                              isEditing={false}
+                              onMouseDown={grid.startPointerSelection}
+                              onMouseEnter={grid.extendPointerSelection}
+                            >
+                              <select
+                                aria-label={`Stage for ${row.sampleId}`}
+                                value={row.stage}
+                                onFocus={() =>
+                                  grid.selectCell(
+                                    { rowId: row.id, colId: 'stage' },
+                                    false
+                                  )
                                 }
-                                return isCalibrationCompatibleWithSample(
-                                  c,
-                                  row,
-                                  session.analytes
-                                ).compatible;
-                              })
-                              .map((c) => {
-                                const compat = isCalibrationCompatibleWithSample(
-                                  c,
-                                  row,
-                                  session.analytes
-                                );
-                                return (
-                                  <option key={c.id} value={c.id}>
-                                    {compat.compatible ? '' : '[Mismatch] '}
-                                    {c.calibrationId}
-                                    {compat.calibrationAnalyteLabel
-                                      ? ` (${compat.calibrationAnalyteLabel})`
-                                      : ''}
+                                onChange={(e) =>
+                                  grid.commitDirectFieldChange(
+                                    row.id,
+                                    'stage',
+                                    e.target.value
+                                  )
+                                }
+                                className="h-7 px-1.5 text-[11.5px] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[4px] w-full min-w-[110px]"
+                              >
+                                {SAMPLE_STAGES.map((stOpt) => (
+                                  <option key={stOpt} value={stOpt}>
+                                    {stOpt}
                                   </option>
-                                );
-                              })}
-                          </select>
-                        </td>
-                      )}
-                      {visibleCols.flag && (
-                        <td className="px-2 py-1.5">
-                          <input
-                            type="text"
-                            aria-label={`Instrument flag for ${row.sampleId}`}
-                            value={row.instrumentFlag ?? ''}
-                            placeholder="—"
-                            onChange={(e) =>
-                              onUpdateSample(row.id, {
-                                instrumentFlag: e.target.value,
-                              })
-                            }
-                            className={`${compactCellInputClass} font-mono text-[#92400E]`}
-                          />
-                        </td>
-                      )}
-                      {visibleCols.quality && (
-                        <td className="px-2 py-1.5">
-                          <select
-                            aria-label={`Quality status for ${row.sampleId}`}
-                            value={row.qualityStatus}
-                            onChange={(e) =>
-                              onUpdateSample(row.id, {
-                                qualityStatus: e.target
-                                  .value as MeasurementQualityStatus,
-                              })
-                            }
-                            className="h-7 px-1.5 text-[11.5px] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[4px] min-w-[100px]"
-                          >
-                            <option value="valid">Valid</option>
-                            <option value="flagged">Flagged</option>
-                            <option value="excluded_by_user">Excluded</option>
-                            <option value="pending">Pending</option>
-                          </select>
-                        </td>
-                      )}
-                      {visibleCols.notes && (
-                        <td className="px-2 py-1.5">
-                          <input
-                            type="text"
-                            aria-label={
-                              isExcluded
-                                ? `Exclusion reason for ${row.sampleId}`
-                                : `Notes for ${row.sampleId}`
-                            }
-                            value={
-                              isExcluded ? row.exclusionReason ?? '' : row.notes
-                            }
-                            placeholder={
-                              isExcluded
-                                ? 'Document exclusion reason...'
-                                : 'Sample notes...'
-                            }
-                            onChange={(e) =>
-                              onUpdateSample(
-                                row.id,
+                                ))}
+                              </select>
+                            </SpreadsheetCell>
+                          );
+                        })()}
+                      {visibleCols.replicate &&
+                        (() => {
+                          const st = cellState('replicate');
+                          return (
+                            <SpreadsheetCell
+                              rowId={row.id}
+                              colId="replicate"
+                              ariaLabel={`Replicate ID for ${row.sampleId}`}
+                              isActive={st.isActive}
+                              isSelected={st.isSelected}
+                              isEditing={st.isEditing}
+                              mono
+                              editDraft={grid.editDraft}
+                              editError={st.isEditing ? grid.editError : null}
+                              onEditDraftChange={grid.setEditDraft}
+                              onMouseDown={grid.startPointerSelection}
+                              onMouseEnter={grid.extendPointerSelection}
+                              onDoubleClick={grid.beginEdit}
+                              onCommitEdit={() => grid.commitEdit('stay')}
+                            >
+                              <div className="h-7 px-1.5 flex items-center font-mono text-[#111827]">
+                                {row.replicateId || '—'}
+                              </div>
+                            </SpreadsheetCell>
+                          );
+                        })()}
+                      {visibleCols.conc &&
+                        (() => {
+                          const st = cellState('conc');
+                          return (
+                            <SpreadsheetCell
+                              rowId={row.id}
+                              colId="conc"
+                              ariaLabel={`Reported concentration for ${row.sampleId}`}
+                              isActive={st.isActive}
+                              isSelected={st.isSelected}
+                              isEditing={st.isEditing}
+                              align="right"
+                              mono
+                              editInputMode="text"
+                              editDraft={grid.editDraft}
+                              editError={st.isEditing ? grid.editError : null}
+                              onEditDraftChange={grid.setEditDraft}
+                              onMouseDown={grid.startPointerSelection}
+                              onMouseEnter={grid.extendPointerSelection}
+                              onDoubleClick={grid.beginEdit}
+                              onCommitEdit={() => grid.commitEdit('stay')}
+                            >
+                              <div className="space-y-0.5">
+                                <div className="h-7 px-1.5 flex items-center justify-end gap-1 font-mono tabular-nums">
+                                  <span
+                                    className={
+                                      row.reportedConc !== null
+                                        ? 'text-[#111827]'
+                                        : 'text-[#9CA3AF]'
+                                    }
+                                  >
+                                    {row.reportedConc !== null
+                                      ? String(row.reportedConc)
+                                      : '—'}
+                                  </span>
+                                  <span className="text-[10.5px] text-[#6B7280] shrink-0">
+                                    {row.concUnit}
+                                  </span>
+                                </div>
+                                {row.reportedConc === null &&
+                                  row.originalValueToken && (
+                                    <div className="text-right">
+                                      <span className="text-[10px] font-mono text-[#92400E] bg-[#FFFBEB] border border-[#FDE68A] px-1 rounded-[3px] inline-block">
+                                        Token: {row.originalValueToken}
+                                      </span>
+                                    </div>
+                                  )}
+                              </div>
+                            </SpreadsheetCell>
+                          );
+                        })()}
+                      {visibleCols.qualifier &&
+                        (() => {
+                          const st = cellState('qualifier');
+                          return (
+                            <SpreadsheetCell
+                              rowId={row.id}
+                              colId="qualifier"
+                              ariaLabel={`Value qualifier for ${row.sampleId}`}
+                              isActive={st.isActive}
+                              isSelected={st.isSelected}
+                              isEditing={false}
+                              onMouseDown={grid.startPointerSelection}
+                              onMouseEnter={grid.extendPointerSelection}
+                            >
+                              <div className="space-y-1">
+                                <select
+                                  aria-label={`Value qualifier for ${row.sampleId}`}
+                                  value={effectiveQualifier}
+                                  onFocus={() =>
+                                    grid.selectCell(
+                                      { rowId: row.id, colId: 'qualifier' },
+                                      false
+                                    )
+                                  }
+                                  onChange={(e) =>
+                                    grid.commitDirectFieldChange(
+                                      row.id,
+                                      'qualifier',
+                                      e.target.value
+                                    )
+                                  }
+                                  className="h-7 px-1.5 text-[11px] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[4px] w-full"
+                                >
+                                  {(
+                                    Object.keys(
+                                      MEASUREMENT_QUALIFIER_LABELS
+                                    ) as MeasurementValueQualifier[]
+                                  ).map((qKey) => (
+                                    <option key={qKey} value={qKey}>
+                                      {MEASUREMENT_QUALIFIER_LABELS[qKey]}
+                                    </option>
+                                  ))}
+                                </select>
+                                {(effectiveQualifier === 'below_lod' ||
+                                  effectiveQualifier === 'below_loq') && (
+                                  <div
+                                    data-grid-embedded="true"
+                                    className="flex items-center gap-1 text-[10px] font-mono text-[#6B7280]"
+                                  >
+                                    <span>
+                                      {row.suppliedLimitType ||
+                                        (effectiveQualifier === 'below_loq'
+                                          ? 'LOQ'
+                                          : 'LOD')}
+                                      :
+                                    </span>
+                                    <InlineSuppliedLimitInput
+                                      row={row}
+                                      effectiveQualifier={effectiveQualifier}
+                                      onCommit={grid.commitCustomRowPatch}
+                                      onInvalid={grid.reportValidationError}
+                                    />
+                                    <span>
+                                      {row.suppliedLimitUnit || row.concUnit}
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+                            </SpreadsheetCell>
+                          );
+                        })()}
+                      {visibleCols.signal &&
+                        (() => {
+                          const st = cellState('signal');
+                          return (
+                            <SpreadsheetCell
+                              rowId={row.id}
+                              colId="signal"
+                              ariaLabel={`Raw signal for ${row.sampleId}`}
+                              isActive={st.isActive}
+                              isSelected={st.isSelected}
+                              isEditing={st.isEditing}
+                              align="right"
+                              mono
+                              editInputMode="decimal"
+                              editDraft={grid.editDraft}
+                              editError={st.isEditing ? grid.editError : null}
+                              onEditDraftChange={grid.setEditDraft}
+                              onMouseDown={grid.startPointerSelection}
+                              onMouseEnter={grid.extendPointerSelection}
+                              onDoubleClick={grid.beginEdit}
+                              onCommitEdit={() => grid.commitEdit('stay')}
+                            >
+                              <div
+                                className={`h-7 px-1.5 flex items-center justify-end font-mono tabular-nums ${
+                                  row.rawSignal !== null
+                                    ? 'text-[#111827]'
+                                    : 'text-[#9CA3AF]'
+                                }`}
+                              >
+                                {row.rawSignal !== null
+                                  ? String(row.rawSignal)
+                                  : '—'}
+                              </div>
+                            </SpreadsheetCell>
+                          );
+                        })()}
+                      {visibleCols.dilution &&
+                        (() => {
+                          const st = cellState('dilution');
+                          return (
+                            <SpreadsheetCell
+                              rowId={row.id}
+                              colId="dilution"
+                              ariaLabel={`Dilution factor for ${row.sampleId}`}
+                              isActive={st.isActive}
+                              isSelected={st.isSelected}
+                              isEditing={st.isEditing}
+                              align="right"
+                              mono
+                              editInputMode="decimal"
+                              editDraft={grid.editDraft}
+                              editError={st.isEditing ? grid.editError : null}
+                              onEditDraftChange={grid.setEditDraft}
+                              onMouseDown={grid.startPointerSelection}
+                              onMouseEnter={grid.extendPointerSelection}
+                              onDoubleClick={grid.beginEdit}
+                              onCommitEdit={() => grid.commitEdit('stay')}
+                            >
+                              <div
+                                className={`h-7 px-1.5 flex items-center justify-end font-mono tabular-nums ${
+                                  row.dilutionFactor !== null
+                                    ? 'text-[#111827]'
+                                    : 'text-[#9CA3AF]'
+                                }`}
+                              >
+                                {row.dilutionFactor !== null
+                                  ? String(row.dilutionFactor)
+                                  : '—'}
+                              </div>
+                            </SpreadsheetCell>
+                          );
+                        })()}
+                      {visibleCols.valueBasis &&
+                        (() => {
+                          const st = cellState('valueBasis');
+                          return (
+                            <SpreadsheetCell
+                              rowId={row.id}
+                              colId="valueBasis"
+                              ariaLabel={`Reported value basis for ${row.sampleId}`}
+                              isActive={st.isActive}
+                              isSelected={st.isSelected}
+                              isEditing={false}
+                              onMouseDown={grid.startPointerSelection}
+                              onMouseEnter={grid.extendPointerSelection}
+                            >
+                              <select
+                                aria-label={`Reported value basis for ${row.sampleId}`}
+                                value={row.reportedValueBasis ?? 'unspecified'}
+                                onFocus={() =>
+                                  grid.selectCell(
+                                    { rowId: row.id, colId: 'valueBasis' },
+                                    false
+                                  )
+                                }
+                                onChange={(e) =>
+                                  grid.commitDirectFieldChange(
+                                    row.id,
+                                    'valueBasis',
+                                    e.target.value
+                                  )
+                                }
+                                className="h-7 px-1.5 text-[11px] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[4px] w-full min-w-[155px]"
+                              >
+                                <option value="as_measured_diluted">
+                                  As-Measured (Diluted)
+                                </option>
+                                <option value="already_dilution_corrected">
+                                  Already Corrected
+                                </option>
+                                <option value="unspecified">Unspecified</option>
+                              </select>
+                            </SpreadsheetCell>
+                          );
+                        })()}
+                      {visibleCols.calibration &&
+                        (() => {
+                          const st = cellState('calibration');
+                          return (
+                            <SpreadsheetCell
+                              rowId={row.id}
+                              colId="calibration"
+                              ariaLabel={`Calibration dataset for ${row.sampleId}`}
+                              isActive={st.isActive}
+                              isSelected={st.isSelected}
+                              isEditing={false}
+                              onMouseDown={grid.startPointerSelection}
+                              onMouseEnter={grid.extendPointerSelection}
+                            >
+                              <select
+                                aria-label={`Calibration dataset for ${row.sampleId}`}
+                                title={
+                                  hasCalMismatch
+                                    ? assignedCalCompat?.reason ??
+                                      'Calibration analyte mismatch'
+                                    : undefined
+                                }
+                                value={row.calibrationDatasetId ?? ''}
+                                onFocus={() =>
+                                  grid.selectCell(
+                                    { rowId: row.id, colId: 'calibration' },
+                                    false
+                                  )
+                                }
+                                onChange={(e) =>
+                                  grid.commitDirectFieldChange(
+                                    row.id,
+                                    'calibration',
+                                    e.target.value
+                                  )
+                                }
+                                className={`h-7 px-1.5 text-[11px] rounded-[4px] w-full min-w-[130px] border ${
+                                  hasCalMismatch
+                                    ? 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
+                                    : 'bg-[#F3F4F6] border-[#E5E7EB]'
+                                }`}
+                              >
+                                <option value="">— None —</option>
+                                {session.calibrationDatasets
+                                  .filter((c) => {
+                                    if (c.id === row.calibrationDatasetId) {
+                                      return true;
+                                    }
+                                    return isCalibrationCompatibleWithSample(
+                                      c,
+                                      row,
+                                      session.analytes
+                                    ).compatible;
+                                  })
+                                  .map((c) => {
+                                    const compat =
+                                      isCalibrationCompatibleWithSample(
+                                        c,
+                                        row,
+                                        session.analytes
+                                      );
+                                    return (
+                                      <option key={c.id} value={c.id}>
+                                        {compat.compatible ? '' : '[Mismatch] '}
+                                        {c.calibrationId}
+                                        {compat.calibrationAnalyteLabel
+                                          ? ` (${compat.calibrationAnalyteLabel})`
+                                          : ''}
+                                      </option>
+                                    );
+                                  })}
+                              </select>
+                            </SpreadsheetCell>
+                          );
+                        })()}
+                      {visibleCols.flag &&
+                        (() => {
+                          const st = cellState('flag');
+                          return (
+                            <SpreadsheetCell
+                              rowId={row.id}
+                              colId="flag"
+                              ariaLabel={`Instrument flag for ${row.sampleId}`}
+                              isActive={st.isActive}
+                              isSelected={st.isSelected}
+                              isEditing={st.isEditing}
+                              mono
+                              editDraft={grid.editDraft}
+                              editError={st.isEditing ? grid.editError : null}
+                              onEditDraftChange={grid.setEditDraft}
+                              onMouseDown={grid.startPointerSelection}
+                              onMouseEnter={grid.extendPointerSelection}
+                              onDoubleClick={grid.beginEdit}
+                              onCommitEdit={() => grid.commitEdit('stay')}
+                            >
+                              <div
+                                className={`h-7 px-1.5 flex items-center font-mono truncate ${
+                                  row.instrumentFlag
+                                    ? 'text-[#92400E]'
+                                    : 'text-[#9CA3AF]'
+                                }`}
+                              >
+                                {row.instrumentFlag || '—'}
+                              </div>
+                            </SpreadsheetCell>
+                          );
+                        })()}
+                      {visibleCols.quality &&
+                        (() => {
+                          const st = cellState('quality');
+                          return (
+                            <SpreadsheetCell
+                              rowId={row.id}
+                              colId="quality"
+                              ariaLabel={`Quality status for ${row.sampleId}`}
+                              isActive={st.isActive}
+                              isSelected={st.isSelected}
+                              isEditing={false}
+                              onMouseDown={grid.startPointerSelection}
+                              onMouseEnter={grid.extendPointerSelection}
+                            >
+                              <select
+                                aria-label={`Quality status for ${row.sampleId}`}
+                                value={row.qualityStatus}
+                                onFocus={() =>
+                                  grid.selectCell(
+                                    { rowId: row.id, colId: 'quality' },
+                                    false
+                                  )
+                                }
+                                onChange={(e) =>
+                                  grid.commitDirectFieldChange(
+                                    row.id,
+                                    'quality',
+                                    e.target.value
+                                  )
+                                }
+                                className="h-7 px-1.5 text-[11.5px] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[4px] min-w-[100px]"
+                              >
+                                <option value="valid">Valid</option>
+                                <option value="flagged">Flagged</option>
+                                <option value="excluded_by_user">
+                                  Excluded
+                                </option>
+                                <option value="pending">Pending</option>
+                              </select>
+                            </SpreadsheetCell>
+                          );
+                        })()}
+                      {visibleCols.notes &&
+                        (() => {
+                          const st = cellState('notes');
+                          const displayNote = isExcluded
+                            ? row.exclusionReason ?? ''
+                            : row.notes;
+                          return (
+                            <SpreadsheetCell
+                              rowId={row.id}
+                              colId="notes"
+                              ariaLabel={
                                 isExcluded
-                                  ? { exclusionReason: e.target.value }
-                                  : { notes: e.target.value }
-                              )
-                            }
-                            className={compactCellInputClass}
-                          />
-                        </td>
-                      )}
-                      {visibleCols.provenance && (
-                        <td className="px-2 py-1.5">
-                          <ProvenanceIndicator provenance={row.provenance} />
-                        </td>
-                      )}
+                                  ? `Exclusion reason for ${row.sampleId}`
+                                  : `Notes for ${row.sampleId}`
+                              }
+                              isActive={st.isActive}
+                              isSelected={st.isSelected}
+                              isEditing={st.isEditing}
+                              editDraft={grid.editDraft}
+                              editError={st.isEditing ? grid.editError : null}
+                              onEditDraftChange={grid.setEditDraft}
+                              onMouseDown={grid.startPointerSelection}
+                              onMouseEnter={grid.extendPointerSelection}
+                              onDoubleClick={grid.beginEdit}
+                              onCommitEdit={() => grid.commitEdit('stay')}
+                            >
+                              <div
+                                className={`h-7 px-1.5 flex items-center truncate max-w-[220px] ${
+                                  displayNote
+                                    ? 'text-[#374151]'
+                                    : 'text-[#9CA3AF]'
+                                }`}
+                                title={displayNote || undefined}
+                              >
+                                {displayNote ||
+                                  (isExcluded
+                                    ? 'Document exclusion reason...'
+                                    : '—')}
+                              </div>
+                            </SpreadsheetCell>
+                          );
+                        })()}
+                      {visibleCols.provenance &&
+                        (() => {
+                          const st = cellState('provenance');
+                          return (
+                            <SpreadsheetCell
+                              rowId={row.id}
+                              colId="provenance"
+                              ariaLabel={`Provenance for ${row.sampleId}`}
+                              isActive={st.isActive}
+                              isSelected={st.isSelected}
+                              isEditing={false}
+                              isReadOnly
+                              onMouseDown={grid.startPointerSelection}
+                              onMouseEnter={grid.extendPointerSelection}
+                            >
+                              <div className="h-7 px-1 flex items-center">
+                                <ProvenanceIndicator
+                                  provenance={row.provenance}
+                                />
+                              </div>
+                            </SpreadsheetCell>
+                          );
+                        })()}
                       <td className="px-2 py-1.5 text-right">
                         <button
                           type="button"
@@ -1675,7 +2620,24 @@ export function SampleMeasurementsTab({
                           </span>
                         )}
                       </td>
-                      <td className="px-3 py-1.5 text-right space-x-1.5">
+                      <td className="px-3 py-1.5 text-right space-x-1.5 whitespace-nowrap">
+                        {onNavigateToContext && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() =>
+                              onNavigateToContext({
+                                module: 'uptake-survey',
+                                surveyDatasetId: lr.surveyDatasetId,
+                                surveyTab: 'data',
+                                highlightRecordId: lr.surveyMeasurementId,
+                              })
+                            }
+                          >
+                            <span>View in Survey</span>
+                            <ArrowUpRight className="w-3 h-3" strokeWidth={1.75} />
+                          </Button>
+                        )}
                         {(lr.hasDiscrepancy ||
                           lr.status === 'incomplete_measurement') &&
                           lr.linkedEffectiveConcPpm !== null && (
@@ -1761,6 +2723,19 @@ export function SampleMeasurementsTab({
           setPendingUnlink(null);
         }}
         onCancel={() => setPendingUnlink(null)}
+      />
+
+      <PastePreviewModal
+        preview={grid.pendingPaste}
+        canAppendRows
+        onConfirm={grid.confirmPendingPaste}
+        onCancel={grid.cancelPendingPaste}
+      />
+
+      <ManualPasteDialog
+        open={grid.manualPasteOpen}
+        onSubmit={grid.handlePasteText}
+        onClose={grid.closeManualPaste}
       />
     </div>
   );

@@ -109,11 +109,16 @@ export function computeDescriptiveStatistics(
   let rsdPercent: number | null = null;
 
   if (n >= 2) {
-    const sumSq = validValues.reduce((acc, v) => {
+    // Compensated two-pass sum of squared deviations for numerical stability on large-offset series
+    let sumSq = 0;
+    let sumDiff = 0;
+    for (const v of validValues) {
       const diff = v - mean;
-      return acc + diff * diff;
-    }, 0);
-    sampleVariance = sumSq / (n - 1);
+      sumSq += diff * diff;
+      sumDiff += diff;
+    }
+    const correctedSumSq = Math.max(0, sumSq - (sumDiff * sumDiff) / n);
+    sampleVariance = correctedSumSq / (n - 1);
     sampleStdDev = Math.sqrt(sampleVariance);
     sem = sampleStdDev / Math.sqrt(n);
 
@@ -240,6 +245,61 @@ export function computeSurveyReplicateGroups(
         : null
     );
 
+    const uptakeUnits = Array.from(
+      new Set(
+        activeMembers
+          .filter(
+            (m) =>
+              typeof m.recordedUptakeUmolM2 === 'number' &&
+              Number.isFinite(m.recordedUptakeUmolM2)
+          )
+          .map((m) => (m.uptakeUnit || 'µmol/m²').trim() || 'µmol/m²')
+      )
+    );
+
+    const uptakeStats: CalculationResult<DescriptiveStatsData> =
+      uptakeUnits.length > 1
+        ? {
+            calculationId: `group-uptake-${sampleGroupId}`,
+            calculationVersion: CALC_ENGINE_VERSION,
+            inputRefs: memberRowIds,
+            value: {
+              validCount: 0,
+              missingCount: activeMembers.filter(
+                (m) => m.recordedUptakeUmolM2 === null
+              ).length,
+              invalidCount: 0,
+              mean: null,
+              median: null,
+              min: null,
+              max: null,
+              range: null,
+              sampleVariance: null,
+              sampleStdDev: null,
+              sem: null,
+              rsdPercent: null,
+            },
+            unit: 'mixed',
+            status: 'incompatible_units',
+            provenance: 'unavailable',
+            assumptions: [
+              'Replicate uptake aggregation requires homogeneous uptake units across all active replicates in the group.',
+            ],
+            validationMessages: [
+              `Mixed uptake units detected in group ${sampleGroupId} (${uptakeUnits.join(' vs. ')}); numerical aggregation blocked to prevent unit mixing.`,
+            ],
+            reviewStatus: 'general_numerical',
+          }
+        : computeDescriptiveStatistics(
+            activeMembers.map((m) => m.recordedUptakeUmolM2),
+            {
+              calculationId: `group-uptake-${sampleGroupId}`,
+              unit: uptakeUnits[0] || 'µmol/m²',
+              inputRefs: memberRowIds,
+              containsSynthetic,
+            }
+          );
+
     summaries.push({
       sampleGroupId,
       memberRowIds,
@@ -273,15 +333,7 @@ export function computeSurveyReplicateGroups(
         inputRefs: memberRowIds,
         containsSynthetic,
       }),
-      uptakeStats: computeDescriptiveStatistics(
-        activeMembers.map((m) => m.recordedUptakeUmolM2),
-        {
-          calculationId: `group-uptake-${sampleGroupId}`,
-          unit: 'µmol/m²',
-          inputRefs: memberRowIds,
-          containsSynthetic,
-        }
-      ),
+      uptakeStats,
     });
   }
 
@@ -321,6 +373,7 @@ export interface AnalyticalLinkStatus {
   hasDiscrepancy: boolean;
   discrepancyDeltaPpm: number | null;
   conversionError: string | null;
+  conversionAssumptionNote?: string | null;
   status: SurveyAnalyticalLinkStatus;
   statusLabel: string;
   statusReason: string | null;
@@ -518,6 +571,7 @@ export function resolveSurveyAnalyticalLinks(
     const hasReportedNumeric = hasFiniteNumber(record.reportedConc);
 
     let effectivePpm: number | null = null;
+    let conversionAssumptionNote: string | null = unitCheck.assumptionNote;
     if (hasReportedNumeric) {
       const conv = convertUnit(record.reportedConc as number, sourceUnit, targetUnit);
       if (!conv.ok || conv.value === null) {
@@ -532,10 +586,12 @@ export function resolveSurveyAnalyticalLinks(
           hasDiscrepancy: false,
           discrepancyDeltaPpm: null,
           conversionError: conv.error,
+          conversionAssumptionNote: null,
           status: 'incompatible_measurements',
           statusReason: conv.error ?? 'Unit conversion failed.',
         });
       }
+      conversionAssumptionNote = conv.assumptionNote;
       const dilution =
         record.reportedValueBasis === 'already_dilution_corrected'
           ? 1
@@ -674,9 +730,10 @@ export function resolveSurveyAnalyticalLinks(
         hasDiscrepancy: false,
         discrepancyDeltaPpm: null,
         conversionError: null,
+        conversionAssumptionNote,
         status: 'incomplete_measurement',
         statusReason: !hasSurveyValue
-          ? 'Survey concentration is blank while the linked analytical concentration is recorded.'
+          ? `Survey concentration is blank while the linked analytical concentration is recorded.${conversionAssumptionNote ? ` ${conversionAssumptionNote}` : ''}`
           : 'Linked analytical concentration is blank while the survey concentration is recorded.',
       });
     }
@@ -694,12 +751,13 @@ export function resolveSurveyAnalyticalLinks(
         hasDiscrepancy: true,
         discrepancyDeltaPpm,
         conversionError: null,
+        conversionAssumptionNote,
         status: 'discrepancy',
         statusReason: `Survey and analytical values differ by ${
           discrepancyDeltaPpm !== null
             ? `${discrepancyDeltaPpm >= 0 ? '+' : ''}${discrepancyDeltaPpm.toFixed(2)}`
             : '—'
-        } ${targetUnit} (tolerance ±${tolerancePpm} ${targetUnit}).`,
+        } ${targetUnit} (tolerance ±${tolerancePpm} ${targetUnit}).${conversionAssumptionNote ? ` ${conversionAssumptionNote}` : ''}`,
       });
     }
 
@@ -714,8 +772,9 @@ export function resolveSurveyAnalyticalLinks(
       hasDiscrepancy: false,
       discrepancyDeltaPpm,
       conversionError: null,
+      conversionAssumptionNote,
       status: 'aligned',
-      statusReason: null,
+      statusReason: conversionAssumptionNote,
     });
   };
 
@@ -731,3 +790,159 @@ export function resolveSurveyAnalyticalLinks(
   }
   return result;
 }
+
+export interface SurveyAnalyticalSyncItem {
+  surveyRowId: string;
+  surveySampleId: string;
+  stage: 'Initial' | 'Final';
+  field: 'initialConcPpm' | 'finalConcPpm';
+  linkedMeasurementId: string;
+  linkedSampleId: string;
+  linkedAnalyte: string;
+  previousValue: number | null;
+  proposedValue: number;
+  linkStatus: 'incomplete_measurement' | 'discrepancy';
+  conversionAssumptionNote: string | null;
+}
+
+export interface SurveyAnalyticalSyncRowPatch {
+  rowId: string;
+  patch: Partial<SurveyMeasurement>;
+  previous: Partial<SurveyMeasurement>;
+}
+
+export interface SurveyAnalyticalSyncPlan {
+  items: SurveyAnalyticalSyncItem[];
+  rowPatches: SurveyAnalyticalSyncRowPatch[];
+  syncableSlotCount: number;
+  affectedRowCount: number;
+  alignedSkippedCount: number;
+  blockedOrReviewCount: number;
+  assumptionNotes: string[];
+}
+
+function normalizeSyncedConcValue(value: number): number {
+  if (!Number.isFinite(value)) return value;
+  if (Math.abs(value) < 1e-12) return 0;
+  return Number(value.toPrecision(10));
+}
+
+/**
+ * Builds a deterministic, previewable batch plan for explicitly copying linked,
+ * unit-compatible numeric analytical concentrations into Survey Measurement rows.
+ *
+ * Scientific safeguards:
+ * - Never fabricates values or copies non-numeric qualifiers (<LOD, <LOQ, ND, invalid).
+ * - Never copies flagged, excluded, unit-incompatible, or already-aligned slots.
+ * - Preserves valid 0 measurements and surfaces explicit concentration-basis assumptions.
+ * - Groups row patches for atomic Undo/Redo execution.
+ */
+export function planSurveyAnalyticalConcentrationSync(
+  surveyRows: SurveyMeasurement[],
+  instrumentMeasurements: InstrumentMeasurement[],
+  tolerancePpm = 0.05
+): SurveyAnalyticalSyncPlan {
+  const linkMap = resolveSurveyAnalyticalLinks(
+    surveyRows,
+    instrumentMeasurements,
+    tolerancePpm
+  );
+
+  const items: SurveyAnalyticalSyncItem[] = [];
+  const patchByRow = new Map<
+    string,
+    { patch: Partial<SurveyMeasurement>; previous: Partial<SurveyMeasurement> }
+  >();
+  const assumptionSet = new Set<string>();
+  let alignedSkippedCount = 0;
+  let blockedOrReviewCount = 0;
+
+  for (const row of surveyRows) {
+    const pair = linkMap[row.id];
+    if (!pair) continue;
+
+    const slots: Array<{
+      stage: 'Initial' | 'Final';
+      field: 'initialConcPpm' | 'finalConcPpm';
+      link: AnalyticalLinkStatus;
+    }> = [
+      { stage: 'Initial', field: 'initialConcPpm', link: pair.initial },
+      { stage: 'Final', field: 'finalConcPpm', link: pair.final },
+    ];
+
+    for (const slot of slots) {
+      const { link } = slot;
+      if (link.status === 'not_linked') continue;
+      if (link.status === 'aligned') {
+        alignedSkippedCount += 1;
+        continue;
+      }
+      if (
+        link.status === 'incompatible_measurements' ||
+        link.status === 'review_required' ||
+        link.sourceUnavailable
+      ) {
+        blockedOrReviewCount += 1;
+        continue;
+      }
+      if (
+        (link.status !== 'incomplete_measurement' &&
+          link.status !== 'discrepancy') ||
+        !link.linkedRecord ||
+        link.linkedEffectiveConcPpm === null ||
+        !Number.isFinite(link.linkedEffectiveConcPpm)
+      ) {
+        continue;
+      }
+
+      const proposedValue = normalizeSyncedConcValue(link.linkedEffectiveConcPpm);
+      const previousValue = row[slot.field];
+      if (previousValue !== null && Object.is(previousValue, proposedValue)) {
+        alignedSkippedCount += 1;
+        continue;
+      }
+
+      if (link.conversionAssumptionNote) {
+        assumptionSet.add(link.conversionAssumptionNote);
+      }
+
+      items.push({
+        surveyRowId: row.id,
+        surveySampleId: row.sampleId,
+        stage: slot.stage,
+        field: slot.field,
+        linkedMeasurementId: link.linkedRecord.id,
+        linkedSampleId: link.linkedRecord.sampleId,
+        linkedAnalyte: link.linkedRecord.analyte,
+        previousValue,
+        proposedValue,
+        linkStatus: link.status,
+        conversionAssumptionNote: link.conversionAssumptionNote ?? null,
+      });
+
+      const existing = patchByRow.get(row.id) ?? { patch: {}, previous: {} };
+      existing.patch[slot.field] = proposedValue;
+      existing.previous[slot.field] = previousValue;
+      patchByRow.set(row.id, existing);
+    }
+  }
+
+  const rowPatches: SurveyAnalyticalSyncRowPatch[] = Array.from(
+    patchByRow.entries()
+  ).map(([rowId, entry]) => ({
+    rowId,
+    patch: entry.patch,
+    previous: entry.previous,
+  }));
+
+  return {
+    items,
+    rowPatches,
+    syncableSlotCount: items.length,
+    affectedRowCount: rowPatches.length,
+    alignedSkippedCount,
+    blockedOrReviewCount,
+    assumptionNotes: Array.from(assumptionSet),
+  };
+}
+

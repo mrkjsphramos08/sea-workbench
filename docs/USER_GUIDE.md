@@ -1,99 +1,89 @@
-# SEA Workbench — Researcher User Guide (v1.0.0-rc.3)
+# SEA Workbench — Researcher User Guide (`v1.0.0-rc.4`)
 
-**Application Version:** `1.0.0-rc.3`  
+**Application Version:** `1.0.0-rc.4`  
 **Workspace Schema Version:** `6.0.0`  
-**Calculation Engine Version:** `1.0.0-rc.2-release-candidate`  
-**Architecture:** Local-First Scientific Research Platform (Zero Cloud Lock-In)
+**Calculation Engine Version:** `1.0.0-rc.4`  
+**Curated Literature Corpus Version:** `2026.12-phase9.3`
 
 ---
 
-## 1. Getting Started & Synthetic Demonstration Data Notice
+## 1. Purpose & Scientific Scope
 
-### 1.1 Synthetic Demonstration Records vs. Empirical Research Records
-When SEA Workbench initializes for the first time in a clean browser profile, it loads clearly labeled **Synthetic Demonstration** records (`provenance: 'synthetic_demo'`, `isDemonstration: true`) so researchers can inspect a populated Strong Electrostatic Adsorption (SEA) workflow immediately.
+SEA Workbench is a local-first research workbench for **Strong Electrostatic Adsorption (SEA)** catalyst preparation, oxide/carbon Point of Zero Charge (PZC) characterization, equilibrium pH and uptake survey recording, analytical chemistry measurement management, curated SEA literature comparison, and A4 laboratory report generation.
 
-- **Important:** Demonstration experiments (`EXP-2026-001` through `EXP-2026-003`), synthetic survey curves, and synthetic ICP-OES/AAS sessions are **illustrative software verification fixtures**. They must never be cited or interpreted as empirical literature catalyst data.
-- Every workspace, figure studio, research matrix, report, and ZIP export package displays explicit provenance badges (`Synthetic Demo`, `User Entered`, `Imported`, `Calculated`) so synthetic and user-entered research records are never conflated.
-
-### 1.2 Creating a Research Project and a New Blank Experiment
-1. Open **Experiment Library** from the left navigation sidebar.
-2. Under **Research Projects**, create or select a project container (defining the research objective, catalyst system, and lead investigator).
-3. Click **New Experiment** in the top bar.
-4. Enter an **Experiment ID** (e.g., `EXP-2026-004`), title, researcher name, project assignment, and synthesis mode (`Batch Synthesis`, `Uptake Survey`, `PZC Determination`, or `Combined Study`).
-5. New blank experiments initialize with zero fabricated numerical measurements and `user_entered` provenance.
-
----
-
-## 2. Material Databases & Immutable Material Snapshots
-
-### 2.1 Managing Oxide Supports & Metal Precursors
-Navigate to **Material Databases** to maintain reference records for:
-- **Oxide Supports:** Support name, phase/polymorph, specific surface area ($S_{BET}$ in $\text{m}^2/\text{g}$), nominal Point of Zero Charge ($\text{PZC}$), surface hydroxyl site density ($\text{sites/nm}^2$), and provenance notes.
-- **Metal Precursors:** Compound formula, metal element, molecular weight ($\text{g/mol}$), metal mass fraction, coordination complex charge/type (anionic vs. cationic), and optimal pH window.
-
-### 2.2 Immutable Material Snapshots
-When you assign a support or precursor to an experiment in **Batch Synthesis**, SEA Workbench captures an **immutable material snapshot** (`SupportSnapshot` / `PrecursorSnapshot`) bound to that experiment.
-- Subsequent edits to the global **Material Databases** will **never** retroactively alter historical experiments or invalidate their surface-loading calculations.
-- If a global material record is updated later, **Batch Synthesis** notifies you and allows you to keep the historical snapshot or explicitly refresh to the updated material definition.
+### Implemented Calculations vs. Deferred Scientific Models
+- **Implemented (`CALC_ENGINE_VERSION = 1.0.0-rc.4`):**
+  - Survey pH shift ($\Delta\text{pH} = \text{pH}_f - \text{pH}_i$) and replicate group descriptive statistics ($n$, mean, SD, SEM, %RSD, Type 7 quartiles, IQR, unscaled $\text{MAD} = \operatorname{median}(|x_i - \tilde{x}|)$, and Tukey $1.5 \times \text{IQR}$ flag-only outlier bounds).
+  - Survey-to-analytical concentration linkage and tolerance comparison (`resolveSurveyAnalyticalLinks`) plus preview-first batch concentration synchronization ($C_0$, $C_f$).
+  - Exploratory ordinary least squares (OLS) linear calibration regression ($y = mx + b$, $R^2$, RSS, TSS, SEE, and point residuals $e_i = y_i - \hat{y}_i$) and analytical replicate summaries.
+  - Cross-experiment ID-aligned paired differences ($d_i = y_i - x_i$), exploratory Pearson $r$ and Spearman rank $\rho$ correlations, and GUM first-order linear/multiplicative uncertainty propagation.
+- **Explicitly Deferred (`pending_scientific_review`):**
+  - Batch synthesis stoichiometric precursor dosing, surface loading ($SL$) calculations, and monolayer capacity bounds.
+  - Automated derivation of surface-normalized metal uptake ($q$, $\mu\text{mol/m}^2$) from raw initial/final concentrations ($C_0, C_f$), support mass, solution volume, and BET surface area (`recordedUptakeUmolM2` is a researcher-entered or imported field).
+  - Automated PZC zero-crossing interpolation or plateau extraction (PZC plots render discrete $\text{pH}_f$ vs. $\text{pH}_i$ or $\Delta\text{pH}$ vs. $\text{pH}_i$ points with optional geometric reference lines $y = x$ and $\Delta\text{pH} = 0$).
+  - Calibration back-calculation of unknown sample concentrations from raw signal, standard `% Recovery`, blank subtraction, and automated MDL/LOD/LOQ estimation.
+  - Langmuir/Freundlich isotherm fitting and Revised Physical Adsorption (RPA) modeling.
 
 ---
 
-## 3. Research Data Management, Imports & Analytical Qualifiers
+## 2. Simplified Data-First Navigation
 
-### 3.1 Uptake & PZC Survey Datasets
-In **Uptake & PZC Survey**:
-- Create multiple independent survey datasets per experiment (`Metal Uptake Survey` or `PZC / ΔpH Survey`).
-- Import CSV, TSV, or clipboard tabular datasets using the **Import Survey CSV** modal with column mapping, unit validation, and row-by-row diagnostic preview.
-- Group replicate vials into explicit **Replicate Groups** to compute group size ($n$), sample mean, sample standard deviation ($s$), standard error of the mean ($\text{SEM}$), and percent relative standard deviation ($\text{\%RSD}$).
+The sidebar provides **7 primary workspaces**:
 
-### 3.2 Analytical Chemistry & Instrument Sessions (ICP-OES / AAS)
-In **Analytical & Standards**:
-- Create independent analytical sessions for **ICP-OES**, **Flame AAS**, **Graphite Furnace AAS**, or **UV-Vis**.
-- Configure multi-point linear calibration standards ($y = mx + b$), inspect calibration $R^2$, residual standard error, and back-calculated standard recovery.
-- Record gravimetric or volumetric dilution factors and link analytical sample measurements directly to Uptake Survey rows.
-- **Explicit Linking Rule:** Linking an analytical sample to a survey row flags any concentration discrepancy for review and **never overwrites** the survey measurement without explicit researcher confirmation.
+1. **Experiments:** Browse, filter, create, duplicate, or import experiments. Selecting or creating an experiment opens directly into **Survey Data** so you can enter measurements immediately.
+2. **Planning:** Record hypothesis, planned vs. actual synthesis parameters, immutable support/precursor material snapshots, milestones, protocol deviations, and persistent wall-clock timers.
+3. **Survey Data:** Primary spreadsheet workspace for Uptake Survey and PZC Determination datasets, live derived numerical summaries, analytical synchronization, dataset comparison, and the SVG/PNG Figure Studio.
+4. **Analytical Data:** Multi-session instrument measurement tables (ICP-OES, AAS, ICP-MS, UV-Vis), 9-state measurement qualifiers, OLS calibration standards & regression plots, dilution tracking, CSV/TSV import wizard, and analytical-to-survey concentration synchronization.
+5. **Analytics:** Portfolio-wide research matrix, cross-experiment comparison series, paired difference & correlation analysis, GUM uncertainty propagation, and side-by-side **Published Literature** comparison.
+6. **Reports:** Live A4 research report generator with customizable section ordering, figure deduplication, literature citation selection, print/PDF output, and immutable **Finalized Report** snapshots.
+7. **Materials:** Precursor chemicals, catalyst supports (with study-specific literature PZC/BET adoption), and the curated **SEA Literature Database**.
 
-### 3.3 Explicit Measurement Qualifiers
-SEA Workbench preserves nine distinct measurement qualifiers across imports, edits, statistics, figures, reports, and exports:
-
-| Qualifier | Meaning | Statistical Treatment |
-| :--- | :--- | :--- |
-| `valid_numeric` | Finite measured numeric value | Included in parametric & non-parametric statistics |
-| `valid_zero` | True measured zero (`0` or `0.0`) | Included as numeric `0` (never treated as missing) |
-| `missing` | Blank or unrecorded value | Excluded; counted in excluded/missing tally |
-| `not_measured` | Scheduled assay not yet performed | Excluded; preserved as `Not Measured` |
-| `not_detected` | Analyte not detected (`ND`) | Excluded from numeric mean; never converted to `0` |
-| `below_lod` | Below limit of detection (`<LOD`) | Excluded from numeric mean; preserves external `limitValue` & `limitUnit` |
-| `below_loq` | Below limit of quantification (`<LOQ`) | Excluded from numeric mean; preserves external `limitValue` & `limitUnit` |
-| `instrument_invalid` | Hardware fault or failed QC check | Excluded from statistics; flagged for quality review |
-| `excluded_by_user` | Researcher-flagged outlier | Excluded when `excludeFlagged` is enabled (with audit note) |
+### On-Demand Secondary Drawers
+To keep the primary workspace clean and data-first:
+- **Snapshots & Revisions**, **Sample Registry**, **Review Center**, and **Timeline** open from the top header bar whenever an experiment is active.
+- **Characterization Refs** opens as a slide-over drawer inside `Survey Data` when inspecting support PZC reference markers or replicate group metadata.
 
 ---
 
-## 4. Scientific Figures, Research Analytics & Uncertainty Propagation
+## 3. Spreadsheet Keyboard, Clipboard & Undo/Redo Engine
 
-### 4.1 Publication-Grade Figure Studios
-Both **Uptake & PZC Survey** and **Analytical & Standards** include dedicated vector SVG Figure Studios:
-- Customize figure title, subtitle, axis labels, axis bounds, gridlines, replicate error bars ($s$ vs. $\text{SEM}$), reference PZC markers, and caption metadata.
-- Save named figure presets and export standalone, publication-ready vector **SVG** files containing metadata headers and captions.
+Both the **Survey Data** measurement table and the **Analytical Data → Sample Measurements** table share an Excel-style interaction engine:
 
-### 4.2 Research Analytics & Cross-Experiment Comparison
-Open **Research Analytics** to:
-- Filter across projects, experiments, supports, precursors, techniques, and provenance (`Exclude Synthetic Demo Records` toggle).
-- Compute advanced descriptive statistics including **Type 7 (R-7)** quartiles ($Q_1$, Median $Q_2$, $Q_3$), $\text{IQR}$, Median Absolute Deviation ($\text{MAD}$ and normal-consistent $1.4826 \times \text{MAD}$), 5th/10th/90th/95th percentiles, and box-plot Tukey fences ($1.5 \times \text{IQR}$).
-- Run ID-paired difference analysis (`alignPairedObservationsById`) and exploratory Pearson $r$ / Spearman rank $\rho$ correlations.
-- Record and propagate measurement uncertainty using first-order Taylor series linear ($Y = a_0 + \sum a_i X_i$) and multiplicative ($Y = k \prod X_i^{p_i}$) propagation with explicit correlation coefficients $r_{ij} \in [-1, 1]$.
+- **Navigation:** Arrow keys move between cells; `Tab` / `Shift+Tab` moves horizontally; `Enter` / `Shift+Enter` commits and moves vertically; `Home` / `End` jumps to the first or last column in the row.
+- **Direct Typing & In-Cell Editing:** Typing on any selected editable cell replaces its value immediately; pressing `F2` or double-clicking places the cursor inside the cell; pressing `Escape` cancels uncommitted edits.
+- **Strict Clear (`Delete` / `Backspace`):** Clearing a numeric cell or range resets values to `null` (`—`), never `0`.
+- **Rectangular Range Selection & Fill Down:** Hold `Shift` and click (or drag) across cells to select a rectangle. Press `Ctrl/Cmd+D` (or click **Fill Down**) to copy the top cell of each selected column down the selection.
+- **Clipboard Copy & Validated TSV Paste:** Press `Ctrl/Cmd+C` to copy selected cells as tab-separated values for Excel. Press `Ctrl/Cmd+V` (or click **Paste TSV**) to paste rectangular blocks from Excel; if any cell contains invalid tokens (e.g., `pH > 14`, negative concentrations, or non-numeric text), a **Paste Validation Preview** modal shows exact cell warnings before you apply valid cells.
+- **Atomic Undo / Redo (`Ctrl/Cmd+Z` / `Ctrl/Cmd+Y`):** Up to 50 bounded history steps per active table restore multi-cell pastes, batch clears, fill-down actions, and analytical concentration synchronizations in a single step.
 
 ---
 
-## 5. Snapshots, Finalized A4 Reports & Reproducible Exports
+## 4. Analytical-to-Survey Synchronization & Live Summaries
 
-### 5.1 Experiment Snapshots & Finalized Reports
-1. In **Experiment Overview → Snapshots & Revisions** (or **Lab Report (A4)**), create an immutable **Experiment Snapshot** (`v1`, `v2`, ...) with a researcher summary and change notes.
-2. In **Lab Report (A4)**, configure sections and click **Finalize & Lock Report** to bind a permanent report record to a specific immutable snapshot.
-3. Viewing a finalized report renders exclusively from the bound snapshot payload and isolates the report from subsequent live workspace edits.
+- **Honest Linkage Statuses:** Linked sample rows display `Aligned`, `Discrepancy`, `Awaiting Survey Entry`, `Analytical Value Missing`, `Stage Mismatch`, `Unit Mismatch`, `Unlinked`, or `Ambiguous Match`.
+- **Preview-First Concentration Sync:** Click **Sync Analytical** in `Survey Data` or **Sync to Survey** in `Analytical Data` to preview all eligible `valid_numeric` / `valid_zero` initial ($C_0$) and final ($C_f$) concentrations before applying them to Survey rows.
+- **Bidirectional Jump Navigation:** Click any linkage pill in `Survey Data` or `Analytical Data` to jump directly to the linked record in the counterpart workspace with automatic row highlighting.
+- **Live Derived Summary Strips:** Compact header strips in `Survey Data` and `Analytical Data` summarize $\Delta\text{pH}$, replicate group statistics, OLS calibration parameters ($y = mx + b$, $R^2$, SEE), and sync readiness in real time.
 
-### 5.2 Backups, CSV Exports & ZIP Research Packages
-- **JSON Workspace Backup (`Load Run` / `Save Run`):** Exports the complete workspace state (`schemaVersion: '6.0.0'`) to a portable `.json` file that can be validated and restored on any machine.
-- **CSV Table Exports:** All CSV exports automatically neutralize spreadsheet formula-injection payloads (`=`, `+`, `-`, `@` on non-numeric strings) while preserving signed numeric values (`-0.42`, `+1.25e-3`) and analytical qualifiers (`<LOD`).
-- **Consolidated ZIP Research Package:** Bundles `manifest.json`, `README.md`, `experiment_metadata.json`, survey and analytical CSVs, advanced statistics and uncertainty CSVs, sample registry, timeline, and vector SVG figures into a standards-compliant PKZIP archive with verified IEEE 802.3 CRC-32 checksums.
+---
+
+## 5. Curated SEA Literature Database & Evidence Quality
+
+Navigate to **Materials → Literature** (or press `Ctrl/Cmd+K` for global search) to inspect the curated Strong Electrostatic Adsorption literature collection (`CURATED_LITERATURE_SEED_VERSION = 2026.12-phase9.3`):
+
+- **Corpus Baseline:** **18 DOI-verified publications** (1978–2026), **14 study/lot-specific material records**, **38 observations**, and **19 author-attributed research findings**.
+- **4-Dimension Evidence Classification:**
+  1. **Bibliographic Verification:** `DOI Metadata Verified` (confirmed against Crossref/OpenAlex) vs. `URL Verified` vs. `Unverified`.
+  2. **Full-Text Access:** `Open-Access Full Text (Inspected)` (3 primary OA papers verified verbatim via Europe PMC XML: van de Poll et al. 2025, Matsuo & Urakawa 2025, Lipp et al. 2026) vs. `Abstract & Metadata Only` (15 foundational subscription/closed papers).
+  3. **Extraction Method:** `Directly reported value` vs. `Abstract / secondary summary (verify PDF)` vs. `Approximate figure-digitized value` vs. `Qualitative author statement`. Also explicitly labels author-cited literature reference values (such as ST-01 $\text{TiO}_2$ PZC = 6.3 pH cited in Matsuo & Urakawa 2025) and supplier specifications so cited values are never mistaken for primary experimental titrations.
+  4. **Observation Verification Status:** `Source checked` (`25` OA full-text observations), `Needs review` (`12` abstract/secondary summary observations), and `Source unavailable` (`1` explicit `null` gap marker where full-text tables were not opened).
+- **Non-Pooled Side-by-Side Comparison (`Analytics → Published Literature`):** Compare your experimental uptake ($\mu\text{mol/m}^2$), metal loading ($\text{wt\%}$), equilibrium pH, or support PZC side-by-side against published records. Published and experimental values are **never statistically pooled**.
+- **Support Property Adoption (`Materials → Supports`):** Adopt a study- or lot-specific literature PZC or BET value onto a Support record with full DOI, locator, and material-context provenance without altering historical experiment `MaterialSnapshot` records.
+- **Immutable Report Citation Snapshots (`Reports`):** Attach curated or user-added literature citations (with usage notes and selected observations) to an experiment report. When you click **Finalize Report Snapshot**, the selected bibliography and cited observations are frozen into `literatureCitationsSnapshot`.
+
+---
+
+## 6. Local-First Persistence, Demo Separation & Backups
+
+- **Demonstration Fixtures:** The default workspace includes two clearly badged synthetic experiments (`SEA-DEMO-001` and `SEA-DEMO-002`). Synthetic demonstration records are excluded from portfolio analytics by default unless explicitly toggled on.
+- **Full Workspace Backup & Restore:** Use **Export JSON Backup** and **Import / Restore** in the bottom sidebar footer to save or restore a complete, checksum-validated workspace archive (`.json`) containing all experiments, survey datasets, analytical sessions, snapshots, finalized reports, and literature records.

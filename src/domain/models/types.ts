@@ -1,7 +1,7 @@
-export const APP_VERSION = '1.0.0-rc.3';
+export const APP_VERSION = '1.0.0-rc.4';
 export const WORKSPACE_SCHEMA_VERSION = '6.0.0';
 export const EXPERIMENT_DATA_VERSION = '6.0.0';
-export const CALC_ENGINE_VERSION = '1.0.0-rc.2-release-candidate';
+export const CALC_ENGINE_VERSION = '1.0.0-rc.4';
 
 export type ActiveModule =
   | 'library'
@@ -105,6 +105,8 @@ export interface ReferenceProperty<T = number | null> {
   uncertainty?: number | null;
   measurementDate?: string | null;
   referenceIds?: string[];
+  /** Phase 9.2 explicit study-specific literature observation attribution when adopted as a reference */
+  literatureRef?: MaterialLiteratureReference | null;
 }
 
 export interface ScientificReference {
@@ -132,13 +134,31 @@ export type PrecursorChargeClass =
   | 'Amphoteric'
   | 'Unspecified';
 
+export type PrecursorMetalFamily =
+  | 'Platinum Group Metals'
+  | 'Other Noble Metals'
+  | 'Transition Metals'
+  | 'Other Catalyst Metals';
+
+export type SupportMaterialFamily =
+  | 'Silica-Based'
+  | 'Alumina-Based'
+  | 'Carbon-Based'
+  | 'Metal Oxide'
+  | 'Porous & Composite'
+  | 'Battery-Derived';
+
 export interface Precursor {
   id: string;
   name: string;
   formula: string;
   metalIdentity: string;
+  metalFamily?: PrecursorMetalFamily;
   chargeClassification: PrecursorChargeClass;
   casNumber: string;
+  hydrationState?: string;
+  ionicCharacterNote?: string;
+  alternativeNames?: string[];
   molarMass: ReferenceProperty<number | null>;
   metalWeightFraction: ReferenceProperty<number | null>;
   purity: ReferenceProperty<number | null>;
@@ -146,7 +166,12 @@ export interface Precursor {
   verificationStatus: VerificationStatus;
   provenance: DataProvenance;
   references: ScientificReference[];
+  /** Phase 9.2 study-specific literature publication IDs associated with this precursor */
+  linkedLiteratureIds?: string[];
   notes: string;
+  isCuratedSeed?: boolean;
+  curatedSeedVersion?: string;
+  userModified?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -155,16 +180,29 @@ export interface Support {
   id: string;
   name: string;
   composition: string;
+  materialFamily?: SupportMaterialFamily;
+  crystalPhase?: string;
+  manufacturer?: string;
+  commercialGrade?: string;
+  materialHistory?: string;
+  alternativeNames?: string[];
   supplierOrGrade: string;
   betSurfaceArea: ReferenceProperty<number | null>;
   pzc: ReferenceProperty<number | null>;
   poreVolume: ReferenceProperty<number | null>;
+  poreDiameter?: ReferenceProperty<number | null>;
   particleSizeRange: string;
   measurementConditions: string;
+  surfaceCharacterizationNotes?: string;
   verificationStatus: VerificationStatus;
   provenance: DataProvenance;
   references: ScientificReference[];
+  /** Phase 9.2 study-specific literature publication IDs associated with this support */
+  linkedLiteratureIds?: string[];
   notes: string;
+  isCuratedSeed?: boolean;
+  curatedSeedVersion?: string;
+  userModified?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -188,6 +226,139 @@ export interface ResearchProject {
   isDemonstration: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export type PrecursorPhysicalForm =
+  | 'solid_salt'
+  | 'stock_solution'
+  | 'unspecified';
+
+export type SynthesisWorksheetViewTab =
+  | 'materials'
+  | 'plan'
+  | 'trials'
+  | 'results';
+
+export type SynthesisTrialStatus = 'Active' | 'Archived';
+
+export interface ElementReferenceRecord {
+  symbol: string;
+  name: string;
+  atomicNumber: number;
+  iupacAtomicWeightGPerMol: number;
+  metalFamily: PrecursorMetalFamily;
+  commonOxidationStates: string;
+}
+
+export interface SupportBatchInstanceRecord {
+  /** Physical batch or lot number (distinguished from general Support catalog identity) */
+  batchNo: string;
+  commercialGradeNote: string;
+  lotHistoryOrPretreatment: string;
+  /** Researcher-measured lot-specific characterization properties (never silently overwritten by catalog updates) */
+  measuredBetSurfaceAreaM2G: number | null;
+  measuredPzcPh: number | null;
+  measuredPoreVolumeCm3G: number | null;
+  measurementConditions: string;
+  provenance: DataProvenance;
+  verificationStatus: VerificationStatus;
+  notes: string;
+}
+
+export interface SynthesisMetalComponentRecord {
+  /** Stable internal component UUID */
+  id: string;
+  /** 1-based component index (1 = primary / reference metal M1) */
+  componentOrder: number;
+  /** Display role ('primary' | 'co_adsorbate' | 'promoter') */
+  role: 'primary' | 'co_adsorbate' | 'promoter';
+  /** Authoritative element symbol (e.g., 'Co', 'Cu', 'Pt', 'Pd') */
+  elementSymbol: string;
+  /** Authoritative element name (e.g., 'Cobalt', 'Copper', 'Platinum') */
+  elementName: string;
+  /** Authoritative IUPAC atomic weight (g/mol) */
+  atomicWeightGPerMol: number | null;
+  /** Reference to Precursor.id in the curated/user Materials catalog */
+  precursorId: string | null;
+  /** Immutable material snapshot captured at precursor assignment */
+  precursorSnapshot: MaterialSnapshot | null;
+  /** Physical form used in preparation (replaces duplicate Soln vs Solid Excel tables) */
+  precursorForm: PrecursorPhysicalForm;
+  /** Optional stock solution concentration (ppm) when precursorForm === 'stock_solution' */
+  stockSolutionConcPpm: number | null;
+  /** Researcher-supplied target molar or atomic ratio relative to M1 */
+  targetRatioWrtM1: number | null;
+  /** Planned and recorded component quantities */
+  plannedSurfaceDensityUmolM2: number | null;
+  recordedSurfaceDensityUmolM2: number | null;
+  plannedMetalLoadingWtPct: number | null;
+  recordedMetalLoadingWtPct: number | null;
+  plannedPrecursorMassG: number | null;
+  recordedPrecursorMassG: number | null;
+  plannedInitialConcPpm: number | null;
+  recordedInitialConcPpm: number | null;
+  provenance: DataProvenance;
+  verificationStatus: VerificationStatus;
+  notes: string;
+}
+
+export interface SynthesisTrialComponentRecord {
+  /** Stable reference to SynthesisMetalComponentRecord.id */
+  componentId: string;
+  /** Element symbol mirror for quick display */
+  elementSymbol: string;
+  /** Authoritative references to Initial stage InstrumentMeasurement.id records in AnalyticalSession */
+  initialMeasurementIds: string[];
+  /** Authoritative references to Final stage InstrumentMeasurement.id records in AnalyticalSession */
+  finalMeasurementIds: string[];
+  /** Optional reference to an existing SurveyMeasurement.id in SurveyDataset */
+  linkedSurveyMeasurementId: string | null;
+  /** Researcher-supplied / externally calculated result quantities (explicitly distinguished from live derived replicate statistics) */
+  recordedDepositionMg: number | null;
+  recordedSurfaceDensityUmolM2: number | null;
+  recordedWeightLoadingWtPct: number | null;
+  recordedCompositionRatio: number | null;
+  recordedRatioBasisLabel: string;
+  provenance: DataProvenance;
+  notes: string;
+}
+
+export interface SynthesisTrialRecord {
+  /** Stable internal trial UUID */
+  id: string;
+  /** 1-based trial sequence number */
+  trialNumber: number;
+  /** Researcher-editable trial label (e.g., 'Trial 1', 'T1 — Scaled 900 mL Run') */
+  trialLabel: string;
+  status: SynthesisTrialStatus;
+  executedAt: string;
+  /** Trial-specific physical support mass (g) — distinct from calculation basis support mass */
+  supportMassG: number | null;
+  /** Trial-specific physical solution volume (mL) — distinct from calculation basis volume */
+  solutionVolumeMl: number | null;
+  initialPh: number | null;
+  finalPh: number | null;
+  /** Associated sample identifiers from Survey Data / Sample Registry */
+  associatedSampleIds: string[];
+  /** Per-component measurement associations and recorded results */
+  componentRecords: SynthesisTrialComponentRecord[];
+  /** Post-synthesis timestamps and observations */
+  postSynthesisTimestamp: string;
+  observations: string;
+  deviationNotes: string;
+}
+
+export interface SynthesisPostProcessingRecord {
+  ambientDryingDescription: string;
+  ambientDryingTimestamp: string;
+  ovenDryingTempC: number | null;
+  ovenDryingDurationHours: number | null;
+  ovenDryingTimestamp: string;
+  reductionGasComposition: string;
+  reductionHeatingRateCPerMin: number | null;
+  reductionTempC: number | null;
+  reductionDurationHours: number | null;
+  reductionTimestamp: string;
 }
 
 export interface BatchConfiguration {
@@ -214,6 +385,17 @@ export interface BatchConfiguration {
   filtrationNotes: string;
   dryingNotes: string;
   dataProvenance: DataProvenance;
+  /** Phase 10.1 optional Unified Synthesis Worksheet extensions (schema 6.0.0 compatible) */
+  customCatalystShorthand?: string;
+  catalystCode?: string;
+  batchNumber?: string;
+  setNumber?: string;
+  shakingSpeedRpm?: number | null;
+  analysisAliquotVolumeMl?: number | null;
+  supportBatchInstance?: SupportBatchInstanceRecord;
+  metalComponents?: SynthesisMetalComponentRecord[];
+  trials?: SynthesisTrialRecord[];
+  postProcessing?: SynthesisPostProcessingRecord;
 }
 
 export type SurveyMode = 'uptake' | 'pzc';
@@ -1040,6 +1222,8 @@ export interface ReportConfiguration {
   selectedAnalyticalSessionIds?: string[];
   /** Selected saved analytical figure IDs to include in report */
   selectedAnalyticalFigureIds?: string[];
+  /** Phase 9.2 selected curated/imported SEA literature citations for this report */
+  selectedLiteratureCitations?: ExperimentLiteratureCitation[];
   institutionHeader: string;
   reportFooterNote: string;
 }
@@ -1244,6 +1428,7 @@ export type WorkspaceSearchCategory =
   | 'experiment'
   | 'support'
   | 'precursor'
+  | 'literature'
   | 'survey_dataset'
   | 'analytical_session'
   | 'sample'
@@ -1312,6 +1497,11 @@ export interface FinalizedReport {
    * even if live workspace experiments are later edited or deleted.
    */
   crossExperimentSnapshots?: ExperimentSnapshot[];
+  /**
+   * Phase 9.2 immutable snapshot of selected literature citations & source-traced
+   * observations frozen at report finalization time.
+   */
+  literatureCitationsSnapshot?: FinalizedLiteratureCitationSnapshot[];
 }
 
 export interface ResearchExportManifestFile {
@@ -1424,6 +1614,10 @@ export interface WorkspaceStateData {
   researchMatrixConfigs?: ResearchMatrixConfiguration[];
   /** Phase 6 saved reproducible research analysis snapshots */
   researchAnalysisSnapshots?: ResearchAnalysisSnapshot[];
+  /** Phase 9.2 curated & user-maintained SEA literature database (kept strictly separate from experimental records) */
+  literatureDatabase?: LiteratureDatabaseState;
+  /** Independent curated materials catalog seed version */
+  curatedMaterialsSeedVersion?: string;
   preferences: UserPreferences;
   hasInitializedDemo: boolean;
   lastSavedAt: string | null;
@@ -1436,3 +1630,231 @@ export interface WorkspaceBackupEnvelope {
   exportedAt: string;
   workspace: WorkspaceStateData;
 }
+
+// ============================================================================
+// Phase 9.2 — SEA Literature & Historical Research Database Types
+// ============================================================================
+
+export type LiteraturePublicationType =
+  | 'primary_experimental'
+  | 'review'
+  | 'methods_standard'
+  | 'reference_compilation'
+  | 'modeling_study';
+
+export type LiteratureFullTextAccess =
+  | 'open_access_full_text'
+  | 'institutional_or_subscription_pdf'
+  | 'abstract_and_secondary_metadata'
+  | 'abstract_only'
+  | 'unavailable';
+
+export type LiteratureVerificationStatus =
+  | 'unreviewed'
+  | 'source_checked'
+  | 'needs_review'
+  | 'source_unavailable'
+  | 'corrected_or_superseded';
+
+export type LiteratureBibliographicStatus =
+  | 'doi_metadata_verified'
+  | 'url_verified'
+  | 'unverified';
+
+export type LiteratureExtractionMethod =
+  | 'direct_reported_value'
+  | 'published_supplementary_data'
+  | 'figure_digitized_approximate'
+  | 'qualitative_author_statement'
+  | 'abstract_or_secondary_summary'
+  | 'externally_supplied_record';
+
+export type LiteratureSourceLocationType =
+  | 'page'
+  | 'section'
+  | 'table'
+  | 'figure'
+  | 'supplementary_file'
+  | 'supplementary_table'
+  | 'public_dataset'
+  | 'abstract'
+  | 'unspecified';
+
+export interface LiteratureSourceLocation {
+  locationType: LiteratureSourceLocationType;
+  locator: string;
+  pageOrRange?: string;
+  note?: string;
+}
+
+export interface LiteratureRevisionEntry {
+  timestamp: string;
+  editor: string;
+  field: string;
+  previousSummary: string;
+  newSummary: string;
+  reason: string;
+}
+
+export interface LiteraturePublication {
+  id: string;
+  citationKey: string;
+  title: string;
+  authors: string[];
+  year: number | null;
+  journal: string;
+  volume?: string;
+  issue?: string;
+  pages?: string;
+  doi: string;
+  authoritativeUrl: string;
+  publicationType: LiteraturePublicationType;
+  topicTags: string[];
+  fullTextAccess: LiteratureFullTextAccess;
+  bibliographicStatus: LiteratureBibliographicStatus;
+  verificationStatus: LiteratureVerificationStatus;
+  researchRelevance: string;
+  sourceAccessDate: string;
+  accessLimitations: string;
+  isCuratedSeed: boolean;
+  revisionHistory?: LiteratureRevisionEntry[];
+}
+
+export type LiteratureMaterialCategory =
+  | 'support'
+  | 'precursor'
+  | 'catalyst'
+  | 'reference_oxide';
+
+export interface LiteratureMaterialRecord {
+  id: string;
+  publicationId: string;
+  reportedMaterialIdentity: string;
+  materialCategory: LiteratureMaterialCategory;
+  chemicalComposition: string;
+  reportedBetSurfaceArea: number | null;
+  reportedBetUnit: string;
+  reportedPzc: number | null;
+  reportedPzcMethod: string;
+  otherCharacterization: string;
+  sourceLocation: LiteratureSourceLocation;
+  measurementContext: string;
+  extractionMethod: LiteratureExtractionMethod;
+  verificationStatus: LiteratureVerificationStatus;
+  notes: string;
+  isCuratedSeed: boolean;
+  revisionHistory?: LiteratureRevisionEntry[];
+}
+
+export type LiteratureQuantityKey =
+  | 'pzc'
+  | 'bet_surface_area'
+  | 'max_metal_uptake'
+  | 'metal_uptake'
+  | 'particle_size'
+  | 'final_ph'
+  | 'delta_ph'
+  | 'metal_loading'
+  | 'other';
+
+export interface LiteratureObservation {
+  id: string;
+  publicationId: string;
+  materialRecordId: string | null;
+  materialLabel: string;
+  metalIdentity: string;
+  scientificQuantity: LiteratureQuantityKey;
+  quantityLabel: string;
+  reportedValue: number | null;
+  reportedValueRange?: string | null;
+  originalUnit: string;
+  reportedUncertainty: number | null;
+  uncertaintyUnit?: string | null;
+  measurementMethod: string;
+  measurementContext: string;
+  sourceLocation: LiteratureSourceLocation;
+  extractionMethod: LiteratureExtractionMethod;
+  isApproximate: boolean;
+  verificationStatus: LiteratureVerificationStatus;
+  researcherNotes: string;
+  isCuratedSeed: boolean;
+  revisionHistory?: LiteratureRevisionEntry[];
+}
+
+export type LiteratureFindingEvidenceType =
+  | 'primary_experimental'
+  | 'modeling_or_mechanistic'
+  | 'review_synthesis'
+  | 'methodological';
+
+export interface LiteratureResearchFinding {
+  id: string;
+  publicationId: string;
+  paraphrasedFinding: string;
+  researchTopic: string;
+  supportingSourceLocation: LiteratureSourceLocation;
+  authorStatedLimitations: string;
+  evidenceType: LiteratureFindingEvidenceType;
+  verificationStatus: LiteratureVerificationStatus;
+  isCuratedSeed: boolean;
+}
+
+export interface LiteratureDatabaseState {
+  curatedSeedVersion: string;
+  publications: LiteraturePublication[];
+  materials: LiteratureMaterialRecord[];
+  observations: LiteratureObservation[];
+  findings: LiteratureResearchFinding[];
+  lastUpdatedAt: string | null;
+}
+
+export interface MaterialLiteratureReference {
+  publicationId: string;
+  observationId?: string | null;
+  citationLabel: string;
+  doi: string;
+  authoritativeUrl: string;
+  reportedValue: number | null;
+  originalUnit: string;
+  measurementContext: string;
+  sourceLocation: string;
+  verificationStatus: LiteratureVerificationStatus;
+  adoptedAt: string;
+}
+
+export interface ExperimentLiteratureCitation {
+  publicationId: string;
+  observationIds?: string[];
+  usageNote?: string;
+  addedAt: string;
+}
+
+export interface FinalizedLiteratureCitationSnapshot {
+  publicationId: string;
+  citationKey: string;
+  authorYear: string;
+  formattedReference: string;
+  title: string;
+  authors: string[];
+  year: number | null;
+  journal: string;
+  doi: string;
+  authoritativeUrl: string;
+  publicationType: LiteraturePublicationType;
+  bibliographicStatus: LiteratureBibliographicStatus;
+  verificationStatus: LiteratureVerificationStatus;
+  usageNote?: string;
+  citedObservations: Array<{
+    observationId: string;
+    materialLabel: string;
+    quantityLabel: string;
+    reportedValue: number | null;
+    reportedValueRange?: string | null;
+    originalUnit: string;
+    sourceLocation: string;
+    extractionMethod: LiteratureExtractionMethod;
+    isApproximate: boolean;
+    verificationStatus: LiteratureVerificationStatus;
+  }>;
+}
+

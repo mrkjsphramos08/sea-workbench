@@ -42,6 +42,7 @@ const CATEGORY_FILTERS: Array<{
   { id: 'measurement', label: 'Measurements' },
   { id: 'support', label: 'Supports' },
   { id: 'precursor', label: 'Precursors' },
+  { id: 'literature', label: 'Literature' },
   { id: 'reference', label: 'References' },
   { id: 'observation', label: 'Observations' },
   { id: 'interpretation', label: 'Interpretations' },
@@ -63,6 +64,7 @@ export function WorkspaceSearchModal({
   const projects = useWorkbenchStore((s) => s.projects);
   const supports = useWorkbenchStore((s) => s.supports);
   const precursors = useWorkbenchStore((s) => s.precursors);
+  const literatureDatabase = useWorkbenchStore((s) => s.literatureDatabase);
 
   const [query, setQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<
@@ -96,7 +98,14 @@ export function WorkspaceSearchModal({
   const workspace = useMemo(
     () => getSerializableWorkspace(),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [experiments, projects, supports, precursors, getSerializableWorkspace]
+    [
+      experiments,
+      projects,
+      supports,
+      precursors,
+      literatureDatabase,
+      getSerializableWorkspace,
+    ]
   );
 
   const results = useMemo(() => {
@@ -144,6 +153,14 @@ export function WorkspaceSearchModal({
           : res.category === 'measurement' && res.targetModule === 'analytical'
             ? 'samples'
             : undefined,
+      databasesTab:
+        res.category === 'literature'
+          ? 'literature'
+          : res.category === 'support'
+            ? 'supports'
+            : res.category === 'precursor'
+              ? 'precursors'
+              : undefined,
       highlightRecordId: res.targetRecordId ?? undefined,
     });
     onClose();
@@ -158,6 +175,8 @@ export function WorkspaceSearchModal({
       case 'support':
       case 'precursor':
         return <Database className="w-4 h-4 text-[#4B5563]" />;
+      case 'literature':
+        return <BookOpen className="w-4 h-4 text-[#0F52BA]" />;
       case 'survey_dataset':
       case 'figure':
         return <LineChart className="w-4 h-4 text-[#0F52BA]" />;
@@ -197,7 +216,7 @@ export function WorkspaceSearchModal({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search projects, experiments, samples (UPT-05, ICP-BLK-02), supports, precursors, references, observations, snapshots..."
+            placeholder="Search projects, experiments, samples (UPT-05), supports, precursors, SEA literature (DOI, author, PZC), snapshots..."
             className="w-full bg-transparent text-sm text-[#111827] placeholder:text-[#6B7280] rounded-[4px]"
             aria-label="Workspace search query"
           />
@@ -355,7 +374,7 @@ export function WorkspaceSearchModal({
           <span className="inline-flex items-center gap-1.5">
             <CheckCircle2 className="w-3.5 h-3.5 text-[#15803D]" />
             Showing {results.length} live workspace match
-            {results.length === 1 ? '' : 'es'} across 14 entity categories
+            {results.length === 1 ? '' : 'es'} across 15 entity categories
           </span>
           <span className="font-mono">Shortcut: Ctrl+K / Cmd+K · Esc to close</span>
         </div>

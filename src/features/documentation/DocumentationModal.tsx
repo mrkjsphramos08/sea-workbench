@@ -179,43 +179,43 @@ export function DocumentationModal({
                     Creating Projects &amp; Blank Experiments
                   </div>
                   <p className="text-[12px] text-[#4B5563]">
-                    Use <strong>Experiment Library</strong> to organize studies into Research Projects, or click <strong>New Experiment</strong> in the top bar to initialize a clean, zero-fabricated-value experiment record with a permanent UUID and human-readable Experiment ID (e.g. <span className="font-mono">EXP-2026-004</span>).
+                    Use <strong>Experiments</strong> to organize studies into Research Projects, or click <strong>New Experiment</strong> in the top bar to initialize a clean, zero-fabricated-value experiment record that opens directly into <strong>Survey Data</strong>.
                   </p>
                 </div>
 
                 <div className="p-3.5 border border-[#E5E7EB] rounded-[6px] bg-[#F8F9FA] space-y-1.5">
                   <div className="font-semibold text-[#111827] flex items-center gap-1.5">
                     <Database className="w-3.5 h-3.5 text-[#0F52BA]" />
-                    Material Databases &amp; Immutable Snapshots
+                    Materials, Immutable Snapshots &amp; Curated Literature
                   </div>
                   <p className="text-[12px] text-[#4B5563]">
-                    Assign supports (oxide surface area, PZC, site density) and metal precursors in <strong>Batch Synthesis</strong>. SEA Workbench captures an immutable material snapshot at assignment time so later edits to the global <strong>Material Databases</strong> never silently alter historical experiments.
+                    Assign supports and metal precursors in <strong>Planning</strong> or the experiment header. SEA Workbench captures an immutable material snapshot at assignment time so later edits or literature PZC/BET adoptions in <strong>Materials</strong> never silently alter historical experiments.
                   </p>
                 </div>
               </div>
 
               <div className="border border-[#E5E7EB] rounded-[6px] p-4 space-y-2">
                 <div className="font-semibold text-[#111827]">
-                  End-to-End Research Workflow
+                  End-to-End Research Workflow (7 Core Workspaces)
                 </div>
                 <ol className="list-decimal list-inside space-y-1.5 text-[12px] text-[#4B5563]">
                   <li>
-                    <strong>Experiment Overview &amp; Planning:</strong> Define synthesis objectives, hypotheses, sample naming conventions, and planned milestones.
+                    <strong>Experiments &amp; Planning:</strong> Create or select an experiment, record hypotheses, bind immutable support/precursor snapshots, and log planned vs. actual synthesis parameters; automated stoichiometry, surface loading, and electrostatic charging calculations remain deferred pending independent scientific review.
                   </li>
                   <li>
-                    <strong>Batch Synthesis:</strong> Bind support and precursor snapshots, verify surface loading (<span className="font-mono">m²/L</span>), and evaluate theoretical monolayer boundaries when user-supplied parameters exist.
+                    <strong>Survey Data:</strong> Create, paste, or import pH and concentration survey datasets with Excel-familiar keyboard/clipboard navigation, atomic Undo/Redo, inline live derived summaries (<span className="font-mono">n</span>, <span className="font-mono">ΔpH</span>, replicate groups), and publication-grade SVG/PNG figures.
                   </li>
                   <li>
-                    <strong>Uptake &amp; PZC Survey:</strong> Create or import pH and concentration survey datasets, assign replicate groups, inspect descriptive statistics, and configure publication-grade SVG figures.
+                    <strong>Analytical Data:</strong> Manage ICP-OES / AAS sessions, exploratory OLS calibration curves, dilution records, 9-state measurement qualifiers, inline live calibration/replicate summaries, bidirectional Survey ↔ Analytical row navigation, and preview-first batch concentration synchronization (<span className="font-mono">C₀, Cf</span>).
                   </li>
                   <li>
-                    <strong>Analytical &amp; Standards:</strong> Manage ICP-OES / AAS sessions, linear calibration curves, gravimetric/volumetric dilutions, and link analytical measurements to survey rows with explicit confirmation.
+                    <strong>Materials &amp; SEA Literature Database:</strong> Browse 18 DOI-verified SEA and PZC publications (38 value-level observations across 4 evidence dimensions), export BibTeX/RIS citations, and adopt study/lot-specific literature PZC or BET values onto Support records with full provenance.
                   </li>
                   <li>
-                    <strong>Research Analytics:</strong> Compare datasets across experiments, evaluate Type 7 quartiles/IQR/MAD, inspect ID-paired differences, and propagate measurement uncertainty.
+                    <strong>Analytics:</strong> Compare datasets across experiments, evaluate Type 7 quartiles/IQR/unscaled MAD, inspect ID-paired differences, propagate measurement uncertainty, and compare experimental results side-by-side with published literature without statistical pooling.
                   </li>
                   <li>
-                    <strong>Snapshots, A4 Lab Reports &amp; ZIP Packages:</strong> Capture immutable experiment snapshots, lock finalized A4 reports, and export self-documenting ZIP research archives.
+                    <strong>Reports, Snapshots &amp; ZIP Packages:</strong> Capture immutable experiment snapshots (via the top-bar <strong>Snapshots</strong> drawer), attach literature citations, lock finalized A4 reports with frozen <span className="font-mono">literatureCitationsSnapshot</span> records, and export self-documenting ZIP or JSON archives.
                   </li>
                 </ol>
               </div>
@@ -274,11 +274,53 @@ export function DocumentationModal({
 
                 <div className="p-3.5 border border-[#E5E7EB] rounded-[6px] space-y-1.5">
                   <div className="font-semibold text-[#111827]">
-                    Explicit Survey–Analytical Linking
+                    Explicit Survey–Analytical Linking &amp; Sync
                   </div>
                   <p className="text-[12px] text-[#4B5563]">
-                    Linking an ICP-OES or AAS sample measurement to an Uptake Survey row compares the recorded survey concentration against the dilution-corrected analytical concentration. Discrepancies are flagged for review, and survey values are never overwritten without explicit researcher confirmation.
+                    Linking an ICP-OES or AAS sample measurement to a Survey Data row compares the recorded survey concentration against the analytical concentration (<span className="font-mono">Aligned</span>, <span className="font-mono">Discrepancy</span>, <span className="font-mono">Awaiting Survey Entry</span>, <span className="font-mono">Analytical Value Missing</span>). Preview-first batch sync (<span className="font-mono">Sync Analytical</span>) updates linked survey rows with full atomic Undo/Redo support.
                   </p>
+                </div>
+              </div>
+
+              <div className="p-3.5 border border-[#E5E7EB] rounded-[6px] space-y-2">
+                <div className="font-semibold text-[#111827]">
+                  Spreadsheet Keyboard Shortcuts &amp; Clipboard Safety
+                </div>
+                <p className="text-[12px] text-[#4B5563]">
+                  Both the <strong>Survey Data</strong> and <strong>Analytical Data</strong> tables share Excel-familiar navigation, rectangular selection, validated clipboard paste, Fill Down, and bounded session-local Undo/Redo (cleared when switching datasets, sessions, or restoring a workspace).
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 pt-0.5 text-[11.5px]">
+                  <div className="p-2 border border-[#E5E7EB] rounded bg-[#F8F9FA]">
+                    <span className="font-mono font-semibold text-[#111827]">Arrow Keys</span> · Move active cell
+                  </div>
+                  <div className="p-2 border border-[#E5E7EB] rounded bg-[#F8F9FA]">
+                    <span className="font-mono font-semibold text-[#111827]">Tab / Shift+Tab</span> · Next / previous editable cell
+                  </div>
+                  <div className="p-2 border border-[#E5E7EB] rounded bg-[#F8F9FA]">
+                    <span className="font-mono font-semibold text-[#111827]">Enter / Shift+Enter</span> · Commit &amp; move down / up
+                  </div>
+                  <div className="p-2 border border-[#E5E7EB] rounded bg-[#F8F9FA]">
+                    <span className="font-mono font-semibold text-[#111827]">F2 / Double-click / Type</span> · Enter edit mode
+                  </div>
+                  <div className="p-2 border border-[#E5E7EB] rounded bg-[#F8F9FA]">
+                    <span className="font-mono font-semibold text-[#111827]">Escape</span> · Cancel edit or clear selection
+                  </div>
+                  <div className="p-2 border border-[#E5E7EB] rounded bg-[#F8F9FA]">
+                    <span className="font-mono font-semibold text-[#111827]">Shift+Click / Shift+Arrow / Drag</span> · Rectangular range
+                  </div>
+                  <div className="p-2 border border-[#E5E7EB] rounded bg-[#F8F9FA]">
+                    <span className="font-mono font-semibold text-[#111827]">Ctrl/Cmd+C</span> · Copy selected range as TSV
+                  </div>
+                  <div className="p-2 border border-[#E5E7EB] rounded bg-[#F8F9FA]">
+                    <span className="font-mono font-semibold text-[#111827]">Ctrl/Cmd+V</span> · Validated paste from Excel/Sheets
+                  </div>
+                  <div className="p-2 border border-[#E5E7EB] rounded bg-[#F8F9FA]">
+                    <span className="font-mono font-semibold text-[#111827]">Ctrl/Cmd+D</span> · Fill Down (editable columns only)
+                  </div>
+                  <div className="p-2 border border-[#E5E7EB] rounded bg-[#F8F9FA] sm:col-span-2 lg:col-span-3">
+                    <span className="font-mono font-semibold text-[#111827]">Ctrl/Cmd+Z</span> /{' '}
+                    <span className="font-mono font-semibold text-[#111827]">Ctrl/Cmd+Shift+Z</span> · Undo / Redo single edits, multi-cell pastes, Fill Down, and analytical sync atomically. Read-only cells, formulas (<span className="font-mono">=...</span>), incompatible units, and mismatched calibrations are blocked before commit.
+                  </div>
                 </div>
               </div>
             </div>
@@ -293,7 +335,7 @@ export function DocumentationModal({
                     Experiment Snapshots
                   </div>
                   <p className="text-[12px] text-[#4B5563]">
-                    Capture immutable point-in-time snapshots in <strong>Experiment Overview → Snapshots &amp; Revisions</strong> or before finalizing reports. Snapshots deep-clone all batch, survey, analytical, and observation payloads.
+                    Capture immutable point-in-time snapshots via the top-bar <strong>Snapshots</strong> drawer or before finalizing reports. Snapshots deep-clone all planning, survey, analytical, and observation payloads and preserve their original calculation engine version.
                   </p>
                 </div>
 
@@ -303,7 +345,7 @@ export function DocumentationModal({
                     Finalized A4 Lab Reports
                   </div>
                   <p className="text-[12px] text-[#4B5563]">
-                    Finalized reports bind permanently to a specific immutable snapshot ID and calculation engine version. Subsequent edits to live workspace experiments never alter a finalized historical report.
+                    Finalized reports bind permanently to a specific immutable snapshot ID, calculation engine version, and frozen <span className="font-mono">literatureCitationsSnapshot</span>. Subsequent edits to live experiments or the literature database never alter a finalized historical report.
                   </p>
                 </div>
 
@@ -313,9 +355,18 @@ export function DocumentationModal({
                     ZIP Research Packages &amp; Backups
                   </div>
                   <p className="text-[12px] text-[#4B5563]">
-                    Export complete JSON workspace backups via <strong>Load Run</strong>, or export a self-documenting PKZIP archive containing <span className="font-mono">manifest.json</span>, <span className="font-mono">README.md</span>, CSV datasets, JSON metadata, and vector SVG figures.
+                    Export complete JSON workspace backups via the sidebar footer (<strong>Export JSON Backup</strong> / <strong>Import / Restore</strong>), or export a self-documenting PKZIP archive containing <span className="font-mono">manifest.json</span>, <span className="font-mono">README.md</span>, CSV datasets, JSON metadata, and vector SVG figures.
                   </p>
                 </div>
+              </div>
+
+              <div className="p-3.5 border border-[#E5E7EB] rounded-[6px] space-y-1.5">
+                <div className="font-semibold text-[#111827]">
+                  Curated SEA Literature Evidence Governance
+                </div>
+                <p className="text-[12px] text-[#4B5563]">
+                  Every record in <strong>Materials → Literature</strong> (seed <span className="font-mono">2026.12-phase9.3</span>: 18 publications, 14 study/lot-specific materials, 38 observations, 19 findings) separates bibliographic DOI confirmation (<span className="font-mono">doi_metadata_verified</span>), full-text inspection (<span className="font-mono">open_access_full_text</span> vs. <span className="font-mono">abstract_and_secondary_metadata</span>), extraction method (<span className="font-mono">direct_reported_value</span> vs. <span className="font-mono">abstract_or_secondary_summary</span>), and observation verification (<span className="font-mono">25 source_checked</span>, <span className="font-mono">12 needs_review</span>, <span className="font-mono">1 source_unavailable</span> null gap marker). Author-cited reference values inside primary papers are explicitly distinguished from primary experimental measurements.
+                </p>
               </div>
 
               <div className="p-3.5 border border-[#E5E7EB] rounded-[6px] space-y-1.5">
@@ -341,13 +392,13 @@ export function DocumentationModal({
                     <strong>Sample vs. Population Spread:</strong> Sample standard deviation (<span className="font-mono">s</span>, denominator <span className="font-mono">n - 1</span>, requires <span className="font-mono">n ≥ 2</span>) and standard error of the mean (<span className="font-mono">SEM = s / √n</span>) are always labeled distinctly from population SD (<span className="font-mono">σ</span>, denominator <span className="font-mono">n</span>).
                   </li>
                   <li>
-                    <strong>Quartiles &amp; Non-Parametric Summaries:</strong> Quartiles (<span className="font-mono">Q1, Median Q2, Q3</span>), interquartile range (<span className="font-mono">IQR = Q3 - Q1</span>), median absolute deviation (<span className="font-mono">MAD</span>, unscaled and normal-consistent <span className="font-mono">1.4826 × MAD</span>), and percentiles use the explicit <strong>Type 7 (R-7 / NumPy / Excel PERCENTILE.INC)</strong> linear interpolation convention: <span className="font-mono">h = p(n - 1) + 1</span>.
+                    <strong>Quartiles &amp; Non-Parametric Summaries:</strong> Quartiles (<span className="font-mono">Q1, Median Q2, Q3</span>), interquartile range (<span className="font-mono">IQR = Q3 - Q1</span>), unscaled median absolute deviation (<span className="font-mono">MAD = median(|xᵢ − x̃|)</span>; normal-consistent <span className="font-mono">1.4826 × MAD</span> scaling is not applied), and percentiles use the explicit <strong>Type 7 (R-7 / NumPy / Excel PERCENTILE.INC)</strong> linear interpolation convention: <span className="font-mono">h = p(n - 1) + 1</span>.
                   </li>
                   <li>
                     <strong>Exploratory Correlation &amp; Paired Differences:</strong> Paired analyses align observations by explicit measurement IDs (<span className="font-mono">alignPairedObservationsById</span>) and exclude incomplete pairs transparently. Pearson <span className="font-mono">r</span> and Spearman rank <span className="font-mono">ρ</span> are provided as exploratory descriptive indicators without automated p-value significance claims.
                   </li>
                   <li>
-                    <strong>First-Order Uncertainty Propagation:</strong> Linear (<span className="font-mono">Y = a₀ + Σ aᵢXᵢ</span>) and multiplicative (<span className="font-mono">Y = k · Π Xᵢ^pᵢ</span>) uncertainty calculators propagate first-order Taylor series standard uncertainties with user-specified correlation coefficients <span className="font-mono">rᵢⱼ ∈ [-1, 1]</span>. Propagated values are clearly distinguished from formal ISO/IEC 17025 or GUM laboratory accreditation.
+                    <strong>First-Order Uncertainty Propagation:</strong> Linear (<span className="font-mono">Y = Σ cᵢXᵢ</span>) and multiplicative (<span className="font-mono">Y = k · Π Xᵢ^pᵢ</span>) uncertainty calculators propagate first-order Taylor series standard uncertainties with user-specified correlation coefficients <span className="font-mono">rᵢⱼ ∈ [-1, 1]</span> validated for symmetric positive semi-definiteness (PSD). Propagated values are clearly distinguished from formal ISO/IEC 17025 or GUM laboratory accreditation.
                   </li>
                 </ul>
               </div>
@@ -363,30 +414,27 @@ export function DocumentationModal({
                     Release Classification: Release Candidate v{APP_VERSION} (Schema {WORKSPACE_SCHEMA_VERSION} · Calc Engine {CALC_ENGINE_VERSION})
                   </div>
                   <p>
-                    Verified across 67 automated unit, numerical reference, edge-case, migration, security sanitization, ZIP integrity, finalized cross-experiment reproducibility, and 22-step synthetic researcher journey tests, plus multi-viewport browser UI/UX verification.
+                    Consolidates Phases 8 through 9.3 across automated unit, numerical reference, edge-case, migration, security sanitization, ZIP integrity, finalized cross-experiment reproducibility, spreadsheet integrity, literature evidence governance, and 12-workflow integrated researcher verification tests.
                   </p>
                 </div>
               </div>
 
               <div className="border border-[#E5E7EB] rounded-[6px] p-4 space-y-2">
                 <div className="font-semibold text-[#111827]">
-                  Release Notes &amp; Changelog — v1.0.0-rc.3
+                  Release Notes &amp; Changelog — v1.0.0-rc.4
                 </div>
                 <ul className="list-disc list-inside space-y-1 text-[12px] text-[#4B5563]">
                   <li>
-                    <strong>Global Shell &amp; Responsive Navigation:</strong> Added mobile and tablet slide-over navigation drawer with Escape/backdrop dismissal, adaptive TopBar action collapsing, Experiment Switcher dropdown, single landmark discipline, skip-to-content link, and cross-platform <span className="font-mono">Ctrl+K</span> search hint.
+                    <strong>Simplified Data-First Interface (Phases 8 &amp; 8.1):</strong> Consolidated navigation to 7 primary workspaces (<span className="font-mono">Experiments</span>, <span className="font-mono">Planning</span>, <span className="font-mono">Survey Data</span>, <span className="font-mono">Analytical Data</span>, <span className="font-mono">Analytics</span>, <span className="font-mono">Reports</span>, <span className="font-mono">Materials</span>), opening experiments directly into <span className="font-mono">Survey Data</span> and relocating Snapshots, Sample Registry, Review Center, and Timeline into on-demand drawers.
                   </li>
                   <li>
-                    <strong>Scientific Typography &amp; Table Casing:</strong> Removed CSS <span className="font-mono">uppercase</span> transformations from all data and A4 report table headers so SI units (<span className="font-mono">µmol/m²</span>, <span className="font-mono">mL</span>, <span className="font-mono">m²/L</span>, <span className="font-mono">pHi</span>, <span className="font-mono">pHf</span>, <span className="font-mono">ΔpH</span>, <span className="font-mono">ppm</span>) preserve exact casing, and standardized keyboard-scrollable table regions with <span className="font-mono">scope=&quot;col&quot;</span>.
+                    <strong>Spreadsheet Interaction &amp; Atomic Undo/Redo Engine (Phases 8.2 &amp; 9.0):</strong> Added Excel-style keyboard navigation, rectangular selection, <span className="font-mono">Ctrl/Cmd+D</span> Fill Down, TSV clipboard copy, validated paste preview modal, physical domain bounds (<span className="font-mono">pH ∈ [0, 14]</span>, non-negative quantities, positive dilution factors), and 50-step atomic Undo/Redo (<span className="font-mono">Ctrl/Cmd+Z</span> / <span className="font-mono">Ctrl/Cmd+Y</span>).
                   </li>
                   <li>
-                    <strong>Accessibility &amp; Contrast Hardening:</strong> Wired explicit <span className="font-mono">htmlFor</span>/<span className="font-mono">id</span> or <span className="font-mono">aria-label</span> associations across inputs/selects, added <span className="font-mono">ArrowLeft</span>/<span className="font-mono">ArrowRight</span>/<span className="font-mono">Home</span>/<span className="font-mono">End</span> keyboard navigation across tablists, replaced low-contrast <span className="font-mono">#9CA3AF</span> text with <span className="font-mono">#6B7280</span>, and replaced raw internal enum strings with human-readable labels.
+                    <strong>Scientific Workflow Integration &amp; Live Summaries (Phase 9.1):</strong> Added preview-first individual and batch synchronization of eligible analytical concentrations (<span className="font-mono">C₀, Cf</span>) into linked Survey Data rows, collapsible live derived summary strips, and one-click bidirectional row navigation.
                   </li>
                   <li>
-                    <strong>Research Analytics Polish:</strong> Fixed demo-only false trigger of the Mixed Provenance banner, disambiguated box-plot dataset labels, improved Uncertainty propagation table spacing and HTML subscripts, centered empty Matrix states, and made Matrix record IDs sticky on horizontal scroll.
-                  </li>
-                  <li>
-                    <strong>A4 Lab Report Presentation:</strong> Wired dynamic section ordering and numbering in the rendered report body, deduplicated identical default vs. saved figures while preserving distinct figures, and collapsed advanced report customization controls into a toggleable drawer to bring the A4 document preview above the fold.
+                    <strong>Curated SEA Literature Database &amp; Evidence Quality (Phases 9.2 &amp; 9.3):</strong> Added curated corpus (<span className="font-mono">2026.12-phase9.3</span>: 18 DOI-verified publications, 14 study/lot-specific materials, 38 observations, 19 findings) with 4-dimension evidence classification (<span className="font-mono">25 source_checked</span> from open-access Europe PMC full-text XML, <span className="font-mono">12 needs_review</span>, <span className="font-mono">1 source_unavailable</span> null gap marker), explicit distinction of author-cited reference values vs. primary measurements, non-pooled side-by-side comparison, support property adoption, BibTeX/RIS export, and frozen <span className="font-mono">literatureCitationsSnapshot</span> records in finalized reports.
                   </li>
                 </ul>
               </div>
@@ -412,32 +460,32 @@ export function DocumentationModal({
                         Electrostatic Adsorption Modeling
                       </td>
                       <td className="py-1.5 px-2.5 text-[#4B5563]">
-                        Empirical uptake (<span className="font-mono">µmol/m²</span>), ΔpH survey curves, and user-parameterized monolayer capacity checks.
+                        Recorded empirical uptake (<span className="font-mono">µmol/m²</span> or row-recorded unit), calculated <span className="font-mono">ΔpH = pHf − pHi</span>, and replicate-group summaries. Automated uptake derivation, PZC zero-crossing interpolation, surface loading, and monolayer bounds remain deferred pending independent scientific review.
                       </td>
                       <td className="py-1.5 px-2.5 text-[#4B5563]">
-                        Full Gouy-Chapman-Stern / triple-layer speciation solvers require external thermodynamic equilibrium validation.
+                        Full Gouy-Chapman-Stern / RPA triple-layer speciation solvers require external thermodynamic equilibrium validation.
                       </td>
                     </tr>
                     <tr>
                       <td className="py-1.5 px-2.5 font-medium text-[#111827]">
-                        Censored Data (&lt;LOD / &lt;LOQ)
+                        Analytical Calibration &amp; Censored Data (&lt;LOD / &lt;LOQ)
                       </td>
                       <td className="py-1.5 px-2.5 text-[#4B5563]">
-                        Preserves exact qualifiers and externally supplied detection limits; excludes censored tokens from parametric means.
+                        Exploratory OLS calibration regression (<span className="font-mono">y = mx + b, R², SEE, residuals</span>); preserves exact 9-state qualifiers and externally supplied detection limits; excludes censored tokens from parametric means.
                       </td>
                       <td className="py-1.5 px-2.5 text-[#4B5563]">
-                        Kaplan-Meier / Tobit maximum-likelihood imputation for left-censored environmental/analytical data is deferred.
+                        Unknown sample back-calculation, standard <span className="font-mono">% Recovery</span>, blank subtraction, automated MDL/LOD/LOQ estimation, and Kaplan-Meier/Tobit imputation are deferred.
                       </td>
                     </tr>
                     <tr>
                       <td className="py-1.5 px-2.5 font-medium text-[#111827]">
-                        Hypothesis Testing &amp; P-Values
+                        Hypothesis Testing &amp; Literature Comparison
                       </td>
                       <td className="py-1.5 px-2.5 text-[#4B5563]">
-                        Descriptive statistics, Type 7 quartiles, OLS linear fits, and exploratory Pearson/Spearman correlation.
+                        Descriptive statistics, Type 7 quartiles, unscaled MAD, exploratory Pearson/Spearman correlation, and non-pooled side-by-side literature comparison.
                       </td>
                       <td className="py-1.5 px-2.5 text-[#4B5563]">
-                        Automated NHST p-values, ANOVA, and non-linear isotherm solvers (Langmuir/Freundlich iterative fits) are deferred.
+                        Automated NHST p-values, ANOVA, statistical pooling of experimental and literature values, and non-linear isotherm solvers (Langmuir/Freundlich iterative fits) are deferred.
                       </td>
                     </tr>
                     <tr>
@@ -461,7 +509,7 @@ export function DocumentationModal({
         {/* Modal Footer */}
         <div className="px-5 py-3 border-t border-[#E5E7EB] bg-[#F8F9FA] flex items-center justify-between gap-3">
           <span className="text-[11px] text-[#6B7280] font-mono">
-            Full reference docs: /docs/USER_GUIDE.md · /docs/RELEASE_NOTES_v1.0.0-rc.3.md
+            Full reference docs: /docs/USER_GUIDE.md · /docs/RELEASE_NOTES_v1.0.0-rc.4.md
           </span>
           <Button variant="primary" size="sm" onClick={onClose}>
             Close Guide

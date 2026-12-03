@@ -46,6 +46,13 @@ import {
   duplicateAnalyticalSessionRecord,
   generateUniqueSessionId,
 } from './analyticalFixtures';
+import { createInitialCuratedLiteratureDatabase } from '../literature/curatedSeaLiterature';
+import {
+  CURATED_MATERIALS_SEED_VERSION,
+  createInitialCuratedSupports,
+} from '../materials/curatedSupportsCatalog';
+import { createInitialCuratedPrecursors } from '../materials/curatedPrecursorsCatalog';
+import { ensureNormalizedSynthesisRecords } from '../../domain/synthesis/synthesisWorksheetEngine';
 
 export {
   createBlankAnalyticalSession,
@@ -851,6 +858,7 @@ export function createBlankExperiment(params: {
       selectedFigureIds: [],
       selectedAnalyticalSessionIds: [],
       selectedAnalyticalFigureIds: [],
+      selectedLiteratureCitations: [],
       institutionHeader: 'SEA Workbench Laboratory Record',
       reportFooterNote:
         'Numerical analysis is exploratory; domain-specific SEA calculation models and analytical method validation remain pending independent scientific review.',
@@ -1125,213 +1133,8 @@ export function createInitialDemoWorkspace(): WorkspaceStateData {
   const demoCreatedAt = '2026-11-18T09:00:00.000Z';
   const demoUpdatedAt = '2026-11-22T14:30:00.000Z';
 
-  const demoPrecursors: Precursor[] = [
-    {
-      id: 'prec-demo-pta',
-      name: 'Tetraammineplatinum(II) Nitrate (Demo Fixture)',
-      formula: '[Pt(NH3)4](NO3)2',
-      metalIdentity: 'Pt',
-      chargeClassification: 'Cationic',
-      casNumber: '20634-12-2',
-      molarMass: {
-        value: 387.21,
-        unit: 'g/mol',
-        source: 'Demonstration fixture (unverified placeholder)',
-        conditions: 'Anhydrous nominal formula',
-        verificationStatus: 'synthetic_fixture',
-        provenance: 'synthetic_demo',
-        notes: 'Verify against supplier Certificate of Analysis before lab use.',
-      },
-      metalWeightFraction: {
-        value: 50.38,
-        unit: 'wt% Pt',
-        source: 'Demonstration fixture (unverified placeholder)',
-        conditions: 'Nominal stoichiometric estimate',
-        verificationStatus: 'synthetic_fixture',
-        provenance: 'synthetic_demo',
-        notes: 'Requires COA confirmation per lot.',
-      },
-      purity: {
-        value: 99.9,
-        unit: '%',
-        source: 'Demonstration fixture',
-        conditions: 'Metals basis placeholder',
-        verificationStatus: 'synthetic_fixture',
-        provenance: 'synthetic_demo',
-        notes: 'Not an operational specification.',
-      },
-      solubilityNotes:
-        'Placeholder fixture — consult reagent datasheet prior to solution preparation.',
-      verificationStatus: 'synthetic_fixture',
-      provenance: 'synthetic_demo',
-      references: [
-        {
-          id: 'ref-demo-1',
-          title:
-            'Demonstration Placeholder — Replace with verified Certificate of Analysis or literature source',
-          authorOrOrganization: 'Synthetic Demonstration Fixture',
-          year: 2026,
-          doiOrUrl: '',
-          sourceType: 'synthetic_demo_fixture',
-          relevantProperty: 'Molar Mass & Metal wt%',
-          measurementConditions: 'Nominal anhydrous placeholder',
-          dateAccessed: '2026-11-18',
-          verificationStatus: 'synthetic_fixture',
-          reviewerNotes:
-            'Synthetic fixture entry created solely to demonstrate structured reference tracking.',
-        },
-      ],
-      notes:
-        'Synthetic demonstration precursor record for illustrating SEA Workbench workflows.',
-      createdAt: demoCreatedAt,
-      updatedAt: demoUpdatedAt,
-    },
-    {
-      id: 'prec-demo-cpa',
-      name: 'Hexachloroplatinic Acid Hydrate (Demo Fixture)',
-      formula: 'H2PtCl6·xH2O',
-      metalIdentity: 'Pt',
-      chargeClassification: 'Anionic',
-      casNumber: '16941-12-1',
-      molarMass: {
-        value: null,
-        unit: 'g/mol',
-        source: 'Lot-dependent hydration',
-        conditions: 'Requires ICP assay or COA hydration determination',
-        verificationStatus: 'unverified',
-        provenance: 'unavailable',
-        notes: 'Left blank intentionally to demonstrate missing-value handling.',
-      },
-      metalWeightFraction: {
-        value: 38.0,
-        unit: 'wt% Pt',
-        source: 'Demonstration fixture (nominal placeholder)',
-        conditions: 'Approximate hydrated basis',
-        verificationStatus: 'synthetic_fixture',
-        provenance: 'synthetic_demo',
-        notes: 'Confirm exact Pt wt% by analytical assay.',
-      },
-      purity: {
-        value: null,
-        unit: '%',
-        source: 'Not recorded',
-        conditions: 'Pending COA entry',
-        verificationStatus: 'unverified',
-        provenance: 'unavailable',
-        notes: '',
-      },
-      solubilityNotes: 'Placeholder fixture — enter verified datasheet notes.',
-      verificationStatus: 'synthetic_fixture',
-      provenance: 'synthetic_demo',
-      references: [],
-      notes:
-        'Anionic demonstration complex record with intentionally incomplete molar mass to verify null handling.',
-      createdAt: demoCreatedAt,
-      updatedAt: demoUpdatedAt,
-    },
-  ];
-
-  const demoSupports: Support[] = [
-    {
-      id: 'supp-demo-sio2',
-      name: 'Amorphous Silica — Grade S-300 (Demo Fixture)',
-      composition: 'SiO2',
-      supplierOrGrade: 'Synthetic Demo Lot A',
-      betSurfaceArea: {
-        value: 300.0,
-        unit: 'm²/g',
-        source: 'Demonstration fixture (synthetic)',
-        conditions: 'N2 physisorption at 77 K (placeholder)',
-        verificationStatus: 'synthetic_fixture',
-        provenance: 'synthetic_demo',
-        notes: 'Replace with measured multipoint BET report.',
-      },
-      pzc: {
-        value: 3.8,
-        unit: 'pH',
-        source: 'Demonstration fixture (synthetic)',
-        conditions: 'Illustrative pH shift baseline',
-        verificationStatus: 'synthetic_fixture',
-        provenance: 'synthetic_demo',
-        notes: 'Synthetic illustrative value; not validated.',
-      },
-      poreVolume: {
-        value: 1.15,
-        unit: 'cm³/g',
-        source: 'Demonstration fixture (synthetic)',
-        conditions: 'BJH desorption placeholder',
-        verificationStatus: 'synthetic_fixture',
-        provenance: 'synthetic_demo',
-        notes: '',
-      },
-      particleSizeRange: '75–150 µm (placeholder)',
-      measurementConditions:
-        'Synthetic fixture — verify degas temperature and electrolyte ionic strength.',
-      verificationStatus: 'synthetic_fixture',
-      provenance: 'synthetic_demo',
-      references: [
-        {
-          id: 'ref-supp-1',
-          title:
-            'Demonstration Placeholder — Attach internal BET/PZC characterization report',
-          authorOrOrganization: 'Synthetic Demonstration Fixture',
-          year: 2026,
-          doiOrUrl: '',
-          sourceType: 'synthetic_demo_fixture',
-          relevantProperty: 'BET Surface Area & PZC',
-          measurementConditions: 'Illustrative placeholder conditions',
-          dateAccessed: '2026-11-18',
-          verificationStatus: 'synthetic_fixture',
-          reviewerNotes: 'Replace with verified laboratory characterization record.',
-        },
-      ],
-      notes:
-        'Low-PZC demonstration support for testing material snapshots and batch selection.',
-      createdAt: demoCreatedAt,
-      updatedAt: demoUpdatedAt,
-    },
-    {
-      id: 'supp-demo-al2o3',
-      name: 'Gamma-Alumina — Grade A-180 (Demo Fixture)',
-      composition: 'γ-Al2O3',
-      supplierOrGrade: 'Synthetic Demo Lot B',
-      betSurfaceArea: {
-        value: 185.0,
-        unit: 'm²/g',
-        source: 'Demonstration fixture (synthetic)',
-        conditions: 'N2 physisorption placeholder',
-        verificationStatus: 'synthetic_fixture',
-        provenance: 'synthetic_demo',
-        notes: '',
-      },
-      pzc: {
-        value: 8.2,
-        unit: 'pH',
-        source: 'Demonstration fixture (synthetic)',
-        conditions: 'Illustrative pH shift baseline',
-        verificationStatus: 'synthetic_fixture',
-        provenance: 'synthetic_demo',
-        notes: 'Verify experimentally for specific calcination lot.',
-      },
-      poreVolume: {
-        value: null,
-        unit: 'cm³/g',
-        source: 'Not recorded',
-        conditions: 'Pending characterization',
-        verificationStatus: 'unverified',
-        provenance: 'unavailable',
-        notes: 'Intentionally blank.',
-      },
-      particleSizeRange: '100–200 µm (placeholder)',
-      measurementConditions: 'Synthetic fixture.',
-      verificationStatus: 'synthetic_fixture',
-      provenance: 'synthetic_demo',
-      references: [],
-      notes: 'High-PZC demonstration oxide support fixture.',
-      createdAt: demoCreatedAt,
-      updatedAt: demoUpdatedAt,
-    },
-  ];
+  const demoPrecursors: Precursor[] = createInitialCuratedPrecursors();
+  const demoSupports: Support[] = createInitialCuratedSupports();
 
   const demoProject: ResearchProject = {
     id: 'prj-demo-01',
@@ -2749,6 +2552,10 @@ export function createInitialDemoWorkspace(): WorkspaceStateData {
 
   const demoExperiment: Experiment = {
     ...demoExperimentBase,
+    batch: ensureNormalizedSynthesisRecords(
+      demoExperimentBase.batch,
+      demoPrecursors
+    ),
     snapshots: [snap1, snap2],
     finalizedReports: [demoFinalizedReport],
     activityEvents: [
@@ -2806,23 +2613,26 @@ export function createInitialDemoWorkspace(): WorkspaceStateData {
   demoBatchExp.scientificReviewStatus = 'Demonstration Fixture';
   demoBatchExp.createdAt = '2026-11-22T08:00:00.000Z';
   demoBatchExp.updatedAt = demoUpdatedAt;
-  demoBatchExp.batch = {
-    ...demoBatchExp.batch,
-    supportId: demoSupports[1].id,
-    precursorId: demoPrecursors[1].id,
-    supportSnapshot: demoAl2O3Snapshot,
-    precursorSnapshot: createPrecursorSnapshot(demoPrecursors[1]),
-    plannedSupportMassG: 2.0,
-    plannedSolutionVolumeMl: 100.0,
-    plannedSurfaceLoadingM2L: 4200,
-    plannedTargetMetalLoadingWtPct: 1.0,
-    plannedInitialPh: 3.2,
-    plannedPrecursorConcPpm: 200.0,
-    contactTimeMin: 60,
-    temperatureC: 22.0,
-    agitationMode: 'Overhead stirring, 200 rpm (planned demo note)',
-    dataProvenance: 'synthetic_demo',
-  };
+  demoBatchExp.batch = ensureNormalizedSynthesisRecords(
+    {
+      ...demoBatchExp.batch,
+      supportId: demoSupports[1].id,
+      precursorId: demoPrecursors[1].id,
+      supportSnapshot: demoAl2O3Snapshot,
+      precursorSnapshot: createPrecursorSnapshot(demoPrecursors[1]),
+      plannedSupportMassG: 2.0,
+      plannedSolutionVolumeMl: 100.0,
+      plannedSurfaceLoadingM2L: 4200,
+      plannedTargetMetalLoadingWtPct: 1.0,
+      plannedInitialPh: 3.2,
+      plannedPrecursorConcPpm: 200.0,
+      contactTimeMin: 60,
+      temperatureC: 22.0,
+      agitationMode: 'Overhead stirring, 200 rpm (planned demo note)',
+      dataProvenance: 'synthetic_demo',
+    },
+    demoPrecursors
+  );
   demoBatchExp.researchPlan = {
     researchQuestions: [
       'Does acidic-regime anionic PtCl6²⁻ adsorption on γ-Al2O3 achieve consistent supernatant depletion in a 100 mL synthetic batch plan?',
@@ -3043,6 +2853,8 @@ export function createInitialDemoWorkspace(): WorkspaceStateData {
     researchComparisonConfigs: [defaultComparisonConfig],
     researchMatrixConfigs: [defaultMatrixConfig],
     researchAnalysisSnapshots: [defaultAnalysisSnapshot],
+    literatureDatabase: createInitialCuratedLiteratureDatabase(),
+    curatedMaterialsSeedVersion: CURATED_MATERIALS_SEED_VERSION,
     preferences: {
       sidebarCollapsed: false,
       defaultResearcher: 'Research Scientist',

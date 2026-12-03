@@ -1,27 +1,42 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpDown,
+  ArrowUpRight,
+  ChevronDown,
+  ChevronRight,
+  ClipboardCopy,
+  ClipboardPaste,
   Columns3,
   Copy,
   Download,
   Link2,
   Plus,
+  Redo2,
+  RefreshCw,
   Search,
   Trash2,
+  Undo2,
   Upload,
 } from 'lucide-react';
 import {
+  ActiveModule,
+  AnalyticalWorkspaceTab,
   DataProvenance,
   Experiment,
+  InstrumentMeasurement,
   MeasurementQualityStatus,
+  ResearchAnalyticsTab,
   SurveyDataset,
   SurveyMeasurement,
+  SurveyWorkspaceTab,
 } from '../../domain/models/types';
 import {
+  analyzeSurveyDataset,
   formatScientificNumber,
+  planSurveyAnalyticalConcentrationSync,
   resolveSurveyAnalyticalLinks,
 } from '../../domain/calculations/seaMath';
 import {
@@ -33,7 +48,6 @@ import {
   ConfirmDialog,
   FieldLabel,
   Modal,
-  NumericInput,
   PROVENANCE_LABELS,
   Panel,
   compactCellInputClass,
@@ -41,6 +55,18 @@ import {
   inputBaseClass,
 } from '../../components/ui/Primitives';
 import { CsvImportModal } from './CsvImportModal';
+import { generateUuid } from '../../data/demo/demoWorkspace';
+import { isCellInNormalizedSelection } from '../../domain/spreadsheet/spreadsheetEngine';
+import {
+  SurveyAdapterContext,
+  buildVisibleSurveyGridColumns,
+} from '../../domain/spreadsheet/tableAdapters';
+import { useSpreadsheetGrid } from '../../components/spreadsheet/useSpreadsheetGrid';
+import { SpreadsheetCell } from '../../components/spreadsheet/SpreadsheetCell';
+import {
+  ManualPasteDialog,
+  PastePreviewModal,
+} from '../../components/spreadsheet/PastePreviewModal';
 
 type SortKey =
   | 'none'
@@ -160,24 +186,67 @@ const QUALITY_OPTIONS: { value: MeasurementQualityStatus; label: string }[] = [
 export function MeasurementDataTab({
   experiment,
   dataset,
+  highlightRecordId,
+  navigationNonce,
+  onNavigateToContext,
+  onSwitchSurveyTab,
   onAddRow,
   onAddRowsBulk,
   onDuplicateRows,
   onUpdateRow,
+  onApplyRowPatches,
   onDeleteRow,
   onDeleteRowsBulk,
 }: {
   experiment: Experiment;
   dataset: SurveyDataset;
+  highlightRecordId?: string | null;
+  navigationNonce?: number;
+  onNavigateToContext?: (target: {
+    module: ActiveModule;
+    surveyDatasetId?: string;
+    analyticalSessionId?: string;
+    surveyTab?: SurveyWorkspaceTab;
+    analyticalTab?: AnalyticalWorkspaceTab;
+    analyticsTab?: ResearchAnalyticsTab;
+    highlightRecordId?: string | null;
+  }) => void;
+  onSwitchSurveyTab?: (tab: SurveyWorkspaceTab) => void;
   onAddRow: () => void;
   onAddRowsBulk: (rows: SurveyMeasurement[]) => void;
   onDuplicateRows: (rowIds: string[]) => void;
   onUpdateRow: (rowId: string, patch: Partial<SurveyMeasurement>) => void;
+  onApplyRowPatches: (
+    patches: Array<{ rowId: string; patch: Partial<SurveyMeasurement> }>
+  ) => void;
   onDeleteRow: (rowId: string) => void;
   onDeleteRowsBulk: (rowIds: string[]) => void;
 }) {
   const rows = dataset.measurements;
-  const instrumentMeasurements = experiment.instrumentMeasurements;
+  const allAnalyticalRecords = useMemo(() => {
+    const byId = new Map<string, InstrumentMeasurement>();
+    for (const s of experiment.analyticalSessions ?? []) {
+      for (const m of s.sampleMeasurements) {
+        if (!byId.has(m.id)) byId.set(m.id, m);
+      }
+    }
+    for (const m of experiment.instrumentMeasurements) {
+      if (!byId.has(m.id)) byId.set(m.id, m);
+    }
+    return Array.from(byId.values());
+  }, [experiment.analyticalSessions, experiment.instrumentMeasurements]);
+
+  const analyticalSessionByRecordId = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const s of experiment.analyticalSessions ?? []) {
+      for (const m of s.sampleMeasurements) {
+        map.set(m.id, s.id);
+      }
+    }
+    return map;
+  }, [experiment.analyticalSessions]);
+
+  const instrumentMeasurements = allAnalyticalRecords;
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -192,6 +261,8 @@ export function MeasurementDataTab({
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [bulkDeleteConfirmOpen, setBulkDeleteConfirmOpen] = useState(false);
   const [linkModalRowId, setLinkModalRowId] = useState<string | null>(null);
+  const [syncModalOpen, setSyncModalOpen] = useState(false);
+  const [showReplicatesDrawer, setShowReplicatesDrawer] = useState(false);
   const [exclusionModalRowId, setExclusionModalRowId] = useState<string | null>(
     null
   );
@@ -270,6 +341,50 @@ export function MeasurementDataTab({
     }
     return { discrepancies, unavailable, reviewOrIncompatible };
   }, [rows, analyticalLinks]);
+
+  const liveAnalysis = useMemo(
+    () =>
+      analyzeSurveyDataset(rows, {
+        excludeFlagged: dataset.analysisConfig.excludeFlaggedInStats,
+      }),
+    [rows, dataset.analysisConfig.excludeFlaggedInStats]
+  );
+
+  const syncPlan = useMemo(
+    () =>
+      planSurveyAnalyticalConcentrationSync(
+        rows,
+        instrumentMeasurements,
+        dataset.analysisConfig.discrepancyTolerancePpm
+      ),
+    [
+      rows,
+      instrumentMeasurements,
+      dataset.analysisConfig.discrepancyTolerancePpm,
+    ]
+  );
+
+  const handleJumpToAnalyticalRecord = useCallback(
+    (measurementId: string) => {
+      if (!onNavigateToContext) return;
+      const targetSessionId =
+        analyticalSessionByRecordId.get(measurementId) ??
+        experiment.activeAnalyticalSessionId ??
+        undefined;
+      setLinkModalRowId(null);
+      onNavigateToContext({
+        module: 'analytical',
+        analyticalSessionId: targetSessionId,
+        analyticalTab: 'samples',
+        highlightRecordId: measurementId,
+      });
+    },
+    [
+      onNavigateToContext,
+      analyticalSessionByRecordId,
+      experiment.activeAnalyticalSessionId,
+    ]
+  );
 
   const distinctGroups = useMemo(() => {
     const s = new Set<string>();
@@ -403,27 +518,131 @@ export function MeasurementDataTab({
     );
   };
 
-  // Keyboard navigation: Enter moves down one row in the same cell column
-  const handleTableKeyDown = (e: React.KeyboardEvent<HTMLTableSectionElement>) => {
-    if (e.key !== 'Enter') return;
-    const target = e.target as HTMLElement | null;
-    if (!target || (target.tagName !== 'INPUT' && target.tagName !== 'SELECT'))
-      return;
-    const td = target.closest('td');
-    const tr = target.closest('tr');
-    if (!td || !tr) return;
-    const colIndex = Array.from(tr.children).indexOf(td);
-    const nextRow = tr.nextElementSibling as HTMLTableRowElement | null;
-    if (!nextRow) return;
-    const nextCell = nextRow.children[colIndex];
-    const nextInput = nextCell?.querySelector('input, select') as
-      | HTMLElement
-      | null;
-    if (nextInput) {
-      e.preventDefault();
-      nextInput.focus();
-    }
-  };
+  const isPzc = dataset.mode === 'pzc';
+  const gridPanelRef = useRef<HTMLDivElement | null>(null);
+  const gridContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!highlightRecordId || !gridContainerRef.current) return;
+    const raf = window.requestAnimationFrame(() => {
+      const container = gridContainerRef.current;
+      if (!container) return;
+      const tr = container.querySelector<HTMLElement>(
+        `tr[data-row-id="${CSS.escape(highlightRecordId)}"]`
+      );
+      tr?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [highlightRecordId, navigationNonce]);
+
+  const visibleGridColumns = useMemo(
+    () =>
+      buildVisibleSurveyGridColumns({
+        isPzc,
+        visibleCols,
+        uptakeHeaderUnit: uptakeUnitInfo.headerUnit,
+      }),
+    [isPzc, visibleCols, uptakeUnitInfo.headerUnit]
+  );
+
+  const colIndexMap = useMemo(() => {
+    const map = new Map<string, number>();
+    visibleGridColumns.forEach((c, idx) => map.set(c.colId, idx));
+    return map;
+  }, [visibleGridColumns]);
+
+  const surveyAdapterContext = useMemo<SurveyAdapterContext>(
+    () => ({
+      isPzc,
+      uptakeHeaderUnit: uptakeUnitInfo.headerUnit,
+      analyticalLinks,
+    }),
+    [isPzc, uptakeUnitInfo.headerUnit, analyticalLinks]
+  );
+
+  const handleCreateRowsForPaste = useCallback(
+    (count: number): SurveyMeasurement[] => {
+      const prefix = isPzc ? 'PZC' : 'UPT';
+      const today = new Date().toISOString().slice(0, 10);
+      const created: SurveyMeasurement[] = [];
+      for (let i = 0; i < count; i += 1) {
+        const seq = rows.length + i + 1;
+        const sampleId = `${prefix}-${String(seq).padStart(2, '0')}`;
+        created.push({
+          id: generateUuid('sm'),
+          sampleId,
+          sampleGroupId: `GRP-${sampleId}`,
+          replicateId: 'R1',
+          targetInitialPh: null,
+          measuredInitialPh: null,
+          measuredFinalPh: null,
+          initialConcPpm: null,
+          finalConcPpm: null,
+          supportMassMg: null,
+          solutionVolumeMl: null,
+          recordedUptakeUmolM2: null,
+          uptakeUnit:
+            uptakeUnitInfo.headerUnit === 'per-row unit'
+              ? 'µmol/m²'
+              : uptakeUnitInfo.headerUnit,
+          concUnit: 'ppm',
+          provenance: 'user_entered',
+          qualityStatus: 'pending',
+          linkedInitialMeasurementId: null,
+          linkedFinalMeasurementId: null,
+          measurementDate: today,
+          notes: '',
+        });
+      }
+      onAddRowsBulk(created);
+      return created;
+    },
+    [isPzc, rows.length, uptakeUnitInfo.headerUnit, onAddRowsBulk]
+  );
+
+  const grid = useSpreadsheetGrid<SurveyMeasurement, SurveyAdapterContext>({
+    contextKey: `${experiment.uuid}:${dataset.id}`,
+    allRows: rows,
+    visibleRows: pagedRows,
+    visibleColumns: visibleGridColumns,
+    context: surveyAdapterContext,
+    getRowLabel: (r) => r.sampleId || r.id,
+    onApplyPatches: onApplyRowPatches,
+    onCreateRowsForPaste: handleCreateRowsForPaste,
+    containerRef: gridContainerRef,
+    onAfterCellEdit: (rowId, colId, patch) => {
+      if (colId === 'quality') {
+        const next = patch.qualityStatus;
+        const target = rows.find((r) => r.id === rowId);
+        if (
+          (next === 'excluded_by_user' || next === 'flagged') &&
+          target &&
+          !target.exclusionReason
+        ) {
+          setExclusionModalRowId(rowId);
+          setExclusionReasonDraft(target.exclusionReason ?? '');
+        }
+      }
+    },
+  });
+
+  // Clear grid selection when clicking outside the table panel (without clearing while modal is open)
+  useEffect(() => {
+    const onDocMouseDown = (e: MouseEvent) => {
+      if (grid.pendingPaste || grid.manualPasteOpen) return;
+      if (
+        gridPanelRef.current &&
+        !gridPanelRef.current.contains(e.target as Node)
+      ) {
+        if (grid.editingCell) {
+          grid.commitEdit('stay');
+        }
+        grid.clearSelection();
+      }
+    };
+    document.addEventListener('mousedown', onDocMouseDown);
+    return () => document.removeEventListener('mousedown', onDocMouseDown);
+  }, [grid]);
 
   const activeLinkRow = linkModalRowId
     ? rows.find((r) => r.id === linkModalRowId) ?? null
@@ -450,10 +669,8 @@ export function MeasurementDataTab({
     ? rows.find((r) => r.id === exclusionModalRowId) ?? null
     : null;
 
-  const isPzc = dataset.mode === 'pzc';
-
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-2.5" ref={gridPanelRef}>
       <Panel>
         {/* Single Excel-Style Action & Filter Toolbar */}
         <div className="px-2.5 py-1.5 border-b border-[#E5E7EB] bg-[#F8F9FA] flex flex-wrap items-center justify-between gap-2">
@@ -606,6 +823,21 @@ export function MeasurementDataTab({
               )}
             </div>
 
+            {/* Contextual Batch Sync Button — shown only when linked numeric updates are available */}
+            {!isPzc && syncPlan.syncableSlotCount > 0 && (
+              <Button
+                variant="secondary"
+                size="sm"
+                data-testid="sync-analytical-btn"
+                onClick={() => setSyncModalOpen(true)}
+                title={`Preview and copy ${syncPlan.syncableSlotCount} linked numeric analytical concentration value(s) into Survey Data (full Undo/Redo)`}
+                className="border-[#BFDBFE] bg-[#EFF6FF] text-[#0F52BA] hover:bg-[#DBEAFE]"
+              >
+                <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.75} />
+                <span>Sync Analytical ({syncPlan.syncableSlotCount})</span>
+              </Button>
+            )}
+
             {/* Compact Inline Analytical Linkage Alert Chip */}
             {(linkAlerts.discrepancies > 0 ||
               linkAlerts.unavailable > 0 ||
@@ -626,6 +858,79 @@ export function MeasurementDataTab({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
+            {grid.normalizedSelection &&
+              grid.normalizedSelection.cellCount > 1 && (
+                <span
+                  data-testid="survey-selection-count"
+                  className="text-[11px] font-mono text-[#0F52BA] px-1.5 py-0.5 bg-[#EFF6FF] border border-[#BFDBFE] rounded-[4px] whitespace-nowrap"
+                >
+                  {grid.normalizedSelection.rowCount}×
+                  {grid.normalizedSelection.colCount} (
+                  {grid.normalizedSelection.cellCount} cells)
+                </span>
+              )}
+
+            {/* Compact Spreadsheet Controls: Undo, Redo, Copy, Paste */}
+            <div
+              className="inline-flex items-center gap-0.5"
+              role="group"
+              aria-label="Grid clipboard and history controls"
+            >
+              <Button
+                variant="secondary"
+                size="sm"
+                className="px-1.5"
+                disabled={!grid.canUndo}
+                ariaLabel="Undo grid edit"
+                title={
+                  grid.undoLabel
+                    ? `Undo: ${grid.undoLabel} (Ctrl+Z)`
+                    : 'Undo (Ctrl+Z)'
+                }
+                onClick={grid.triggerUndo}
+              >
+                <Undo2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="px-1.5"
+                disabled={!grid.canRedo}
+                ariaLabel="Redo grid edit"
+                title={
+                  grid.redoLabel
+                    ? `Redo: ${grid.redoLabel} (Ctrl+Shift+Z)`
+                    : 'Redo (Ctrl+Shift+Z)'
+                }
+                onClick={grid.triggerRedo}
+              >
+                <Redo2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="px-1.5"
+                disabled={!grid.activeCell && !grid.normalizedSelection}
+                ariaLabel="Copy selected cells"
+                title="Copy selected cells as TSV (Ctrl+C)"
+                onClick={() => void grid.copySelection()}
+              >
+                <ClipboardCopy className="w-3.5 h-3.5" strokeWidth={1.75} />
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="px-1.5"
+                ariaLabel="Paste cells"
+                title="Paste spreadsheet cells at active cell (Ctrl+V)"
+                onClick={() => void grid.triggerToolbarPaste()}
+              >
+                <ClipboardPaste className="w-3.5 h-3.5" strokeWidth={1.75} />
+              </Button>
+            </div>
+
+            <span className="h-4 w-px bg-[#E5E7EB]" aria-hidden="true" />
+
             {validSelectedIds.length > 0 && (
               <>
                 <span className="text-[11px] font-mono text-[#0F52BA]">
@@ -678,11 +983,342 @@ export function MeasurementDataTab({
           </div>
         </div>
 
+        {/* Live Verified Numerical Summary Strip (reuses verified analyzeSurveyDataset — strictly read-only) */}
+        <div
+          data-testid="survey-live-summary-strip"
+          className="px-2.5 py-1.5 bg-[#F8F9FA] border-b border-[#E5E7EB] flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11.5px]"
+        >
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
+            <span className="inline-flex items-center px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.04em] bg-white border border-[#D1D5DB] rounded-[3px] text-[#374151] shrink-0">
+              Derived (Live)
+            </span>
+            <span className="font-mono tabular-nums text-[#374151]">
+              <span className="text-[#6B7280]">n</span>{' '}
+              <strong className="font-semibold text-[#111827]">
+                {liveAnalysis.includedRows}
+              </strong>
+              /{liveAnalysis.totalRows}
+            </span>
+            {isPzc ? (
+              <>
+                {liveAnalysis.initialPhStats.value &&
+                  liveAnalysis.initialPhStats.value.validCount > 0 && (
+                    <span className="font-mono tabular-nums text-[#374151]">
+                      <span className="text-[#6B7280]">pHi</span>{' '}
+                      {formatScientificNumber(
+                        liveAnalysis.initialPhStats.value.min,
+                        2
+                      )}
+                      –
+                      {formatScientificNumber(
+                        liveAnalysis.initialPhStats.value.max,
+                        2
+                      )}
+                    </span>
+                  )}
+                {liveAnalysis.finalPhStats.value &&
+                  liveAnalysis.finalPhStats.value.validCount > 0 && (
+                    <span className="font-mono tabular-nums text-[#374151]">
+                      <span className="text-[#6B7280]">pHf</span>{' '}
+                      {formatScientificNumber(
+                        liveAnalysis.finalPhStats.value.min,
+                        2
+                      )}
+                      –
+                      {formatScientificNumber(
+                        liveAnalysis.finalPhStats.value.max,
+                        2
+                      )}
+                    </span>
+                  )}
+                {liveAnalysis.deltaPhStats.value &&
+                  liveAnalysis.deltaPhStats.value.validCount > 0 && (
+                    <span className="font-mono tabular-nums text-[#374151]">
+                      <span className="text-[#6B7280]">ΔpH (calc.)</span>{' '}
+                      {liveAnalysis.deltaPhStats.value.mean !== null &&
+                      liveAnalysis.deltaPhStats.value.mean >= 0
+                        ? '+'
+                        : ''}
+                      {formatScientificNumber(
+                        liveAnalysis.deltaPhStats.value.mean,
+                        2
+                      )}
+                      {liveAnalysis.deltaPhStats.value.sampleStdDev !== null &&
+                        ` ± ${formatScientificNumber(
+                          liveAnalysis.deltaPhStats.value.sampleStdDev,
+                          2
+                        )}`}
+                    </span>
+                  )}
+              </>
+            ) : (
+              <>
+                {liveAnalysis.finalPhStats.value &&
+                  liveAnalysis.finalPhStats.value.validCount > 0 && (
+                    <span className="font-mono tabular-nums text-[#374151]">
+                      <span className="text-[#6B7280]">pHf</span>{' '}
+                      {formatScientificNumber(
+                        liveAnalysis.finalPhStats.value.min,
+                        2
+                      )}
+                      –
+                      {formatScientificNumber(
+                        liveAnalysis.finalPhStats.value.max,
+                        2
+                      )}
+                    </span>
+                  )}
+                {liveAnalysis.deltaPhStats.value &&
+                  liveAnalysis.deltaPhStats.value.validCount > 0 && (
+                    <span className="font-mono tabular-nums text-[#374151]">
+                      <span className="text-[#6B7280]">ΔpH (calc.)</span>{' '}
+                      {liveAnalysis.deltaPhStats.value.mean !== null &&
+                      liveAnalysis.deltaPhStats.value.mean >= 0
+                        ? '+'
+                        : ''}
+                      {formatScientificNumber(
+                        liveAnalysis.deltaPhStats.value.mean,
+                        2
+                      )}
+                    </span>
+                  )}
+                {liveAnalysis.uptakeStats.status === 'incompatible_units' ? (
+                  <span className="font-mono text-[#92400E] bg-[#FFFBEB] border border-[#FDE68A] px-1.5 py-0.5 rounded-[3px]">
+                    Uptake: Mixed units — blocked
+                  </span>
+                ) : (
+                  liveAnalysis.uptakeStats.value &&
+                  liveAnalysis.uptakeStats.value.validCount > 0 && (
+                    <span
+                      data-testid="survey-live-uptake-mean"
+                      className="font-mono tabular-nums text-[#374151]"
+                    >
+                      <span className="text-[#6B7280]">Uptake</span>{' '}
+                      <strong className="font-semibold text-[#111827]">
+                        {formatScientificNumber(
+                          liveAnalysis.uptakeStats.value.mean,
+                          2
+                        )}
+                      </strong>
+                      {liveAnalysis.uptakeStats.value.sampleStdDev !== null &&
+                        ` ± ${formatScientificNumber(
+                          liveAnalysis.uptakeStats.value.sampleStdDev,
+                          2
+                        )}`}{' '}
+                      <span className="text-[#6B7280]">
+                        {liveAnalysis.uptakeStats.unit}
+                      </span>
+                    </span>
+                  )
+                )}
+              </>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {liveAnalysis.replicateGroups.length > 0 && (
+              <button
+                type="button"
+                data-testid="survey-replicates-toggle"
+                aria-expanded={showReplicatesDrawer}
+                onClick={() => setShowReplicatesDrawer((v) => !v)}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border border-[#D1D5DB] bg-white text-[11px] font-medium text-[#374151] hover:text-[#111827] hover:border-[#9CA3AF] cursor-pointer"
+              >
+                {showReplicatesDrawer ? (
+                  <ChevronDown className="w-3 h-3" strokeWidth={1.75} />
+                ) : (
+                  <ChevronRight className="w-3 h-3" strokeWidth={1.75} />
+                )}
+                <span>Replicates ({liveAnalysis.replicateGroups.length})</span>
+              </button>
+            )}
+            {onSwitchSurveyTab && (
+              <div className="inline-flex items-center gap-2 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => onSwitchSurveyTab('figures')}
+                  className="text-[#0F52BA] hover:underline cursor-pointer"
+                >
+                  Figure
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSwitchSurveyTab('analysis')}
+                  className="text-[#0F52BA] hover:underline cursor-pointer"
+                >
+                  Stats
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSwitchSurveyTab('interpretation')}
+                  className="text-[#0F52BA] hover:underline cursor-pointer"
+                >
+                  Notes
+                </button>
+              </div>
+            )}
+            {onNavigateToContext &&
+              (experiment.uncertaintyRecords?.length ?? 0) > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onNavigateToContext({
+                      module: 'research-analytics',
+                      analyticsTab: 'uncertainty',
+                    })
+                  }
+                  className="inline-flex items-center gap-0.5 text-[11px] text-[#0F52BA] hover:underline cursor-pointer"
+                >
+                  <span>
+                    Uncertainty ({experiment.uncertaintyRecords?.length ?? 0})
+                  </span>
+                  <ArrowUpRight className="w-3 h-3" strokeWidth={1.75} />
+                </button>
+              )}
+          </div>
+        </div>
+
+        {/* Expandable Inline Replicate Group Summary Drawer (Read-Only Derived Values) */}
+        {showReplicatesDrawer && liveAnalysis.replicateGroups.length > 0 && (
+          <div
+            data-testid="survey-replicates-drawer"
+            className="border-b border-[#E5E7EB] bg-white px-3 py-2 overflow-x-auto"
+          >
+            <table className="w-full text-[11.5px] border-collapse">
+              <thead>
+                <tr className="text-left text-[10.5px] font-semibold text-[#6B7280] border-b border-[#E5E7EB]">
+                  <th className="py-1 pr-3">Group</th>
+                  <th className="py-1 px-2 text-right">n</th>
+                  {isPzc && <th className="py-1 px-2 text-right">Mean pHi</th>}
+                  <th className="py-1 px-2 text-right">Mean pHf</th>
+                  <th className="py-1 px-2 text-right">Mean ΔpH (calc.)</th>
+                  {!isPzc && (
+                    <>
+                      <th className="py-1 px-2 text-right">
+                        Mean Uptake ± SD
+                      </th>
+                      <th className="py-1 pl-2 text-right">%RSD</th>
+                    </>
+                  )}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F3F4F6] font-mono tabular-nums text-[#374151]">
+                {liveAnalysis.replicateGroups.map((g) => (
+                  <tr key={g.sampleGroupId}>
+                    <td className="py-1 pr-3 font-medium text-[#111827]">
+                      {g.sampleGroupId}
+                    </td>
+                    <td className="py-1 px-2 text-right">
+                      {g.memberRowIds.length}
+                    </td>
+                    {isPzc && (
+                      <td className="py-1 px-2 text-right">
+                        {formatScientificNumber(g.initialPhStats.value?.mean, 2)}
+                      </td>
+                    )}
+                    <td className="py-1 px-2 text-right">
+                      {formatScientificNumber(g.finalPhStats.value?.mean, 2)}
+                    </td>
+                    <td className="py-1 px-2 text-right">
+                      {g.deltaPhStats.value?.mean !== null &&
+                      g.deltaPhStats.value?.mean !== undefined
+                        ? `${g.deltaPhStats.value.mean >= 0 ? '+' : ''}${formatScientificNumber(
+                            g.deltaPhStats.value.mean,
+                            2
+                          )}${
+                            isPzc && g.deltaPhStats.value.sampleStdDev !== null
+                              ? ` ± ${formatScientificNumber(
+                                  g.deltaPhStats.value.sampleStdDev,
+                                  2
+                                )}`
+                              : ''
+                          }`
+                        : '—'}
+                    </td>
+                    {!isPzc && (
+                      <>
+                        <td className="py-1 px-2 text-right">
+                          {g.uptakeStats.status === 'incompatible_units' ? (
+                            <span className="text-[#92400E]">Mixed units</span>
+                          ) : g.uptakeStats.value?.mean !== null &&
+                            g.uptakeStats.value?.mean !== undefined ? (
+                            `${formatScientificNumber(g.uptakeStats.value.mean, 2)}${
+                              g.uptakeStats.value.sampleStdDev !== null
+                                ? ` ± ${formatScientificNumber(
+                                    g.uptakeStats.value.sampleStdDev,
+                                    2
+                                  )}`
+                                : ''
+                            } ${g.uptakeStats.unit}`
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                        <td className="py-1 pl-2 text-right">
+                          {g.uptakeStats.value?.rsdPercent !== null &&
+                          g.uptakeStats.value?.rsdPercent !== undefined
+                            ? `${formatScientificNumber(
+                                g.uptakeStats.value.rsdPercent,
+                                1
+                              )}%`
+                            : '—'}
+                        </td>
+                      </>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* Transient Compact Grid Feedback Bar */}
+        {grid.feedback && (
+          <div
+            role={grid.feedback.tone === 'error' ? 'alert' : 'status'}
+            className={`px-3 py-1.5 border-b text-[11.5px] flex items-center justify-between gap-2 ${
+              grid.feedback.tone === 'error'
+                ? 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
+                : grid.feedback.tone === 'warning'
+                  ? 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]'
+                  : 'bg-[#EFF6FF] border-[#BFDBFE] text-[#1E3A8A]'
+            }`}
+          >
+            <span>{grid.feedback.message}</span>
+            <div className="flex items-center gap-2 shrink-0">
+              {grid.feedback.canUndo && grid.canUndo && (
+                <button
+                  type="button"
+                  onClick={grid.triggerUndo}
+                  className="font-medium underline cursor-pointer"
+                >
+                  Undo
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={grid.dismissFeedback}
+                className="text-[11px] opacity-80 hover:opacity-100 cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Accessible Screen-Reader Announcements for Range Selection & Clipboard */}
+        <div className="sr-only" aria-live="polite" aria-atomic="true">
+          {grid.liveAnnouncement}
+        </div>
+
         {/* Scrollable Scientific Table with Sticky Header and Sticky Sample ID */}
         <div
-          tabIndex={0}
+          ref={gridContainerRef}
           role="region"
           aria-label="Survey measurement data table"
+          onKeyDown={grid.handleGridKeyDown}
+          onCopy={grid.handleGridCopy}
+          onPaste={grid.handleGridPaste}
           className="overflow-x-auto max-h-[calc(100vh-195px)] min-h-[380px] overflow-y-auto"
         >
           <table className="w-full text-left border-collapse text-[12px]">
@@ -830,10 +1466,7 @@ export function MeasurementDataTab({
                 <th scope="col" className="py-2 px-2 w-9" aria-label="Row actions" />
               </tr>
             </thead>
-            <tbody
-              className="divide-y divide-[#E5E7EB]"
-              onKeyDown={handleTableKeyDown}
-            >
+            <tbody className="divide-y divide-[#E5E7EB]">
               {pagedRows.length === 0 ? (
                 <tr>
                   <td
@@ -846,7 +1479,7 @@ export function MeasurementDataTab({
                   </td>
                 </tr>
               ) : (
-                pagedRows.map((row) => {
+                pagedRows.map((row, rowIndex) => {
                   const link = analyticalLinks[row.id];
                   const linkedSlots = [link?.initial, link?.final].filter(
                     (s): s is NonNullable<typeof s> =>
@@ -925,10 +1558,101 @@ export function MeasurementDataTab({
                       ? 'bg-[#FFFDF5]'
                       : 'bg-white';
 
+                  const cellState = (colId: string) => {
+                    const colIdx = colIndexMap.get(colId) ?? -1;
+                    const isActive =
+                      grid.activeCell?.rowId === row.id &&
+                      grid.activeCell?.colId === colId;
+                    const isSelected = isCellInNormalizedSelection(
+                      rowIndex,
+                      colIdx,
+                      grid.normalizedSelection
+                    );
+                    const isEditing =
+                      grid.editingCell?.rowId === row.id &&
+                      grid.editingCell?.colId === colId;
+                    return { isActive, isSelected, isEditing };
+                  };
+
+                  const renderEditableValueCell = (opts: {
+                    colId: string;
+                    ariaLabel: string;
+                    value: string | number | null;
+                    align?: 'left' | 'right';
+                    mono?: boolean;
+                    bold?: boolean;
+                    stickyLeftClass?: string;
+                    suffix?: React.ReactNode;
+                    inputMode?: 'text' | 'decimal';
+                  }) => {
+                    const st = cellState(opts.colId);
+                    const display =
+                      opts.value === null ||
+                      opts.value === undefined ||
+                      opts.value === ''
+                        ? null
+                        : String(opts.value);
+                    return (
+                      <SpreadsheetCell
+                        rowId={row.id}
+                        colId={opts.colId}
+                        ariaLabel={opts.ariaLabel}
+                        isActive={st.isActive}
+                        isSelected={st.isSelected}
+                        isEditing={st.isEditing}
+                        align={opts.align}
+                        mono={opts.mono}
+                        stickyLeftClass={opts.stickyLeftClass}
+                        editDraft={grid.editDraft}
+                        editError={grid.editError}
+                        editInputMode={opts.inputMode ?? 'text'}
+                        onEditDraftChange={grid.setEditDraft}
+                        onCommitEdit={() => grid.commitEdit('stay')}
+                        onMouseDown={grid.startPointerSelection}
+                        onMouseEnter={grid.extendPointerSelection}
+                        onDoubleClick={(c) => grid.beginEdit(c)}
+                      >
+                        <div
+                          className={`h-7 px-1.5 flex items-center gap-1 rounded-[4px] cursor-cell ${
+                            opts.align === 'right'
+                              ? 'justify-end text-right'
+                              : 'justify-start text-left'
+                          } ${opts.mono ? 'font-mono tabular-nums' : ''} ${
+                            opts.bold ? 'font-medium' : ''
+                          } ${display === null ? 'text-[#9CA3AF]' : 'text-[#111827]'}`}
+                        >
+                          <span className="truncate">
+                            {display === null ? '—' : display}
+                          </span>
+                          {opts.suffix}
+                        </div>
+                      </SpreadsheetCell>
+                    );
+                  };
+
+                  const deltaSt = cellState('deltaPh');
+                  const linkSt = cellState('analyticalLink');
+                  const qualSt = cellState('quality');
+                  const provSt = cellState('provenance');
+
+                  const isHighlighted = Boolean(
+                    highlightRecordId && row.id === highlightRecordId
+                  );
+
                   return (
-                    <tr key={row.id} className={rowBg}>
+                    <tr
+                      key={row.id}
+                      data-row-id={row.id}
+                      className={
+                        isHighlighted
+                          ? 'bg-[#EFF6FF] ring-1 ring-inset ring-[#93C5FD]'
+                          : rowBg
+                      }
+                    >
                       <td
-                        className={`py-1 px-2 sticky left-0 z-10 ${stickyBg}`}
+                        className={`py-1 px-2 sticky left-0 z-10 ${
+                          isHighlighted ? 'bg-[#EFF6FF]' : stickyBg
+                        }`}
                       >
                         <input
                           type="checkbox"
@@ -938,171 +1662,141 @@ export function MeasurementDataTab({
                           className="accent-[#0F52BA]"
                         />
                       </td>
-                      <td
-                        className={`py-1 px-2 sticky left-8 z-10 border-r border-[#E5E7EB] ${stickyBg}`}
-                      >
-                        <input
-                          type="text"
-                          aria-label={`Sample ID for ${row.sampleId}`}
-                          value={row.sampleId}
-                          onChange={(e) =>
-                            onUpdateRow(row.id, { sampleId: e.target.value })
-                          }
-                          className={`${compactCellInputClass} font-mono font-medium`}
-                        />
-                      </td>
-                      {visibleCols.group && (
-                        <td className="py-1 px-2">
-                          <input
-                            type="text"
-                            aria-label={`Group ID for ${row.sampleId}`}
-                            value={row.sampleGroupId}
-                            onChange={(e) =>
-                              onUpdateRow(row.id, {
-                                sampleGroupId: e.target.value,
-                              })
-                            }
-                            className={`${compactCellInputClass} font-mono`}
-                          />
-                        </td>
-                      )}
-                      {visibleCols.replicate && (
-                        <td className="py-1 px-2">
-                          <input
-                            type="text"
-                            aria-label={`Replicate for ${row.sampleId}`}
-                            value={row.replicateId}
-                            onChange={(e) =>
-                              onUpdateRow(row.id, {
-                                replicateId: e.target.value,
-                              })
-                            }
-                            className={`${compactCellInputClass} font-mono`}
-                          />
-                        </td>
-                      )}
-                      {visibleCols.targetPh && (
-                        <td className="py-1 px-2">
-                          <NumericInput
-                            compact
-                            ariaLabel={`Target initial pH for ${row.sampleId}`}
-                            value={row.targetInitialPh}
-                            onChange={(v) =>
-                              onUpdateRow(row.id, { targetInitialPh: v })
-                            }
-                            min={-1}
-                            max={15}
-                          />
-                        </td>
-                      )}
-                      {visibleCols.initialPh && (
-                        <td className="py-1 px-2">
-                          <NumericInput
-                            compact
-                            ariaLabel={`Measured initial pH for ${row.sampleId}`}
-                            value={row.measuredInitialPh}
-                            onChange={(v) =>
-                              onUpdateRow(row.id, { measuredInitialPh: v })
-                            }
-                            min={-1}
-                            max={15}
-                          />
-                        </td>
-                      )}
-                      {visibleCols.finalPh && (
-                        <td className="py-1 px-2">
-                          <NumericInput
-                            compact
-                            ariaLabel={`Measured final pH for ${row.sampleId}`}
-                            value={row.measuredFinalPh}
-                            onChange={(v) =>
-                              onUpdateRow(row.id, { measuredFinalPh: v })
-                            }
-                            min={-1}
-                            max={15}
-                          />
-                        </td>
-                      )}
+                      {renderEditableValueCell({
+                        colId: 'sampleId',
+                        ariaLabel: `Sample ID for ${row.sampleId}`,
+                        value: row.sampleId,
+                        mono: true,
+                        bold: true,
+                        stickyLeftClass: `sticky left-8 z-10 border-r border-[#E5E7EB] ${stickyBg}`,
+                      })}
+                      {visibleCols.group &&
+                        renderEditableValueCell({
+                          colId: 'group',
+                          ariaLabel: `Group ID for ${row.sampleId}`,
+                          value: row.sampleGroupId,
+                          mono: true,
+                        })}
+                      {visibleCols.replicate &&
+                        renderEditableValueCell({
+                          colId: 'replicate',
+                          ariaLabel: `Replicate for ${row.sampleId}`,
+                          value: row.replicateId,
+                          mono: true,
+                        })}
+                      {visibleCols.targetPh &&
+                        renderEditableValueCell({
+                          colId: 'targetPh',
+                          ariaLabel: `Target initial pH for ${row.sampleId}`,
+                          value: row.targetInitialPh,
+                          align: 'right',
+                          mono: true,
+                          inputMode: 'decimal',
+                        })}
+                      {visibleCols.initialPh &&
+                        renderEditableValueCell({
+                          colId: 'initialPh',
+                          ariaLabel: `Measured initial pH for ${row.sampleId}`,
+                          value: row.measuredInitialPh,
+                          align: 'right',
+                          mono: true,
+                          inputMode: 'decimal',
+                        })}
+                      {visibleCols.finalPh &&
+                        renderEditableValueCell({
+                          colId: 'finalPh',
+                          ariaLabel: `Measured final pH for ${row.sampleId}`,
+                          value: row.measuredFinalPh,
+                          align: 'right',
+                          mono: true,
+                          inputMode: 'decimal',
+                        })}
                       {visibleCols.deltaPh && (
-                        <td className="py-1 px-2 text-right font-mono tabular-nums text-[#4B5563]">
-                          {deltaPh !== null
-                            ? `${deltaPh >= 0 ? '+' : ''}${deltaPh.toFixed(2)}`
-                            : '—'}
-                        </td>
-                      )}
-                      {!isPzc && visibleCols.initialConc && (
-                        <td className="py-1 px-2">
-                          <NumericInput
-                            compact
-                            ariaLabel={`Initial concentration for ${row.sampleId}`}
-                            value={row.initialConcPpm}
-                            onChange={(v) =>
-                              onUpdateRow(row.id, { initialConcPpm: v })
-                            }
-                            min={0}
-                          />
-                        </td>
-                      )}
-                      {!isPzc && visibleCols.finalConc && (
-                        <td className="py-1 px-2">
-                          <NumericInput
-                            compact
-                            ariaLabel={`Final concentration for ${row.sampleId}`}
-                            value={row.finalConcPpm}
-                            onChange={(v) =>
-                              onUpdateRow(row.id, { finalConcPpm: v })
-                            }
-                            min={0}
-                          />
-                        </td>
-                      )}
-                      {visibleCols.mass && (
-                        <td className="py-1 px-2">
-                          <NumericInput
-                            compact
-                            ariaLabel={`Support mass for ${row.sampleId}`}
-                            value={row.supportMassMg}
-                            onChange={(v) =>
-                              onUpdateRow(row.id, { supportMassMg: v })
-                            }
-                            min={0}
-                          />
-                        </td>
-                      )}
-                      {visibleCols.volume && (
-                        <td className="py-1 px-2">
-                          <NumericInput
-                            compact
-                            ariaLabel={`Solution volume for ${row.sampleId}`}
-                            value={row.solutionVolumeMl}
-                            onChange={(v) =>
-                              onUpdateRow(row.id, { solutionVolumeMl: v })
-                            }
-                            min={0}
-                          />
-                        </td>
-                      )}
-                      {!isPzc && visibleCols.uptake && (
-                        <td className="py-1 px-2">
-                          <div className="flex items-center gap-1">
-                            <NumericInput
-                              compact
-                              ariaLabel={`Recorded uptake for ${row.sampleId}`}
-                              value={row.recordedUptakeUmolM2}
-                              onChange={(v) =>
-                                onUpdateRow(row.id, { recordedUptakeUmolM2: v })
-                              }
-                            />
-                            {uptakeUnitInfo.isMixed && (
-                              <span className="font-mono text-[10px] text-[#6B7280] shrink-0">
-                                {row.uptakeUnit || 'µmol/m²'}
-                              </span>
-                            )}
+                        <SpreadsheetCell
+                          rowId={row.id}
+                          colId="deltaPh"
+                          ariaLabel={`Calculated delta pH for ${row.sampleId}`}
+                          isActive={deltaSt.isActive}
+                          isSelected={deltaSt.isSelected}
+                          isEditing={false}
+                          isReadOnly
+                          align="right"
+                          mono
+                          onMouseDown={grid.startPointerSelection}
+                          onMouseEnter={grid.extendPointerSelection}
+                        >
+                          <div className="h-7 px-1.5 flex items-center justify-end font-mono tabular-nums text-[#4B5563]">
+                            {deltaPh !== null
+                              ? `${deltaPh >= 0 ? '+' : ''}${deltaPh.toFixed(2)}`
+                              : '—'}
                           </div>
-                        </td>
+                        </SpreadsheetCell>
                       )}
+                      {!isPzc &&
+                        visibleCols.initialConc &&
+                        renderEditableValueCell({
+                          colId: 'initialConc',
+                          ariaLabel: `Initial concentration for ${row.sampleId}`,
+                          value: row.initialConcPpm,
+                          align: 'right',
+                          mono: true,
+                          inputMode: 'decimal',
+                        })}
+                      {!isPzc &&
+                        visibleCols.finalConc &&
+                        renderEditableValueCell({
+                          colId: 'finalConc',
+                          ariaLabel: `Final concentration for ${row.sampleId}`,
+                          value: row.finalConcPpm,
+                          align: 'right',
+                          mono: true,
+                          inputMode: 'decimal',
+                        })}
+                      {visibleCols.mass &&
+                        renderEditableValueCell({
+                          colId: 'mass',
+                          ariaLabel: `Support mass for ${row.sampleId}`,
+                          value: row.supportMassMg,
+                          align: 'right',
+                          mono: true,
+                          inputMode: 'decimal',
+                        })}
+                      {visibleCols.volume &&
+                        renderEditableValueCell({
+                          colId: 'volume',
+                          ariaLabel: `Solution volume for ${row.sampleId}`,
+                          value: row.solutionVolumeMl,
+                          align: 'right',
+                          mono: true,
+                          inputMode: 'decimal',
+                        })}
+                      {!isPzc &&
+                        visibleCols.uptake &&
+                        renderEditableValueCell({
+                          colId: 'uptake',
+                          ariaLabel: `Recorded uptake for ${row.sampleId}`,
+                          value: row.recordedUptakeUmolM2,
+                          align: 'right',
+                          mono: true,
+                          inputMode: 'decimal',
+                          suffix: uptakeUnitInfo.isMixed ? (
+                            <span className="font-mono text-[10px] text-[#6B7280] shrink-0">
+                              {row.uptakeUnit || 'µmol/m²'}
+                            </span>
+                          ) : undefined,
+                        })}
                       {!isPzc && visibleCols.analyticalLink && (
-                        <td className="py-1 px-2">
+                        <SpreadsheetCell
+                          rowId={row.id}
+                          colId="analyticalLink"
+                          ariaLabel={`Analytical link for ${row.sampleId}`}
+                          isActive={linkSt.isActive}
+                          isSelected={linkSt.isSelected}
+                          isEditing={false}
+                          isReadOnly
+                          onMouseDown={grid.startPointerSelection}
+                          onMouseEnter={grid.extendPointerSelection}
+                        >
                           <button
                             type="button"
                             title={linkRowSummary.title}
@@ -1120,28 +1814,35 @@ export function MeasurementDataTab({
                             <Link2 className="w-3 h-3 shrink-0" strokeWidth={1.75} />
                             <span>{linkRowSummary.label}</span>
                           </button>
-                        </td>
+                        </SpreadsheetCell>
                       )}
                       {visibleCols.quality && (
-                        <td className="py-1 px-2">
+                        <SpreadsheetCell
+                          rowId={row.id}
+                          colId="quality"
+                          ariaLabel={`Quality status for ${row.sampleId}`}
+                          isActive={qualSt.isActive}
+                          isSelected={qualSt.isSelected}
+                          isEditing={false}
+                          onMouseDown={grid.startPointerSelection}
+                          onMouseEnter={grid.extendPointerSelection}
+                        >
                           <div className="flex items-center gap-1">
                             <select
                               aria-label={`Quality status for ${row.sampleId}`}
                               value={row.qualityStatus}
+                              onFocus={() =>
+                                grid.selectCell({
+                                  rowId: row.id,
+                                  colId: 'quality',
+                                })
+                              }
                               onChange={(e) => {
-                                const next = e.target
-                                  .value as MeasurementQualityStatus;
-                                onUpdateRow(row.id, { qualityStatus: next });
-                                if (
-                                  (next === 'excluded_by_user' ||
-                                    next === 'flagged') &&
-                                  !row.exclusionReason
-                                ) {
-                                  setExclusionModalRowId(row.id);
-                                  setExclusionReasonDraft(
-                                    row.exclusionReason ?? ''
-                                  );
-                                }
+                                grid.commitDirectFieldChange(
+                                  row.id,
+                                  'quality',
+                                  e.target.value
+                                );
                               }}
                               className={`${compactCellInputClass} min-w-[88px] text-[11.5px]`}
                             >
@@ -1170,17 +1871,34 @@ export function MeasurementDataTab({
                               </button>
                             )}
                           </div>
-                        </td>
+                        </SpreadsheetCell>
                       )}
                       {visibleCols.provenance && (
-                        <td className="py-1 px-2">
+                        <SpreadsheetCell
+                          rowId={row.id}
+                          colId="provenance"
+                          ariaLabel={`Provenance for ${row.sampleId}`}
+                          isActive={provSt.isActive}
+                          isSelected={provSt.isSelected}
+                          isEditing={false}
+                          onMouseDown={grid.startPointerSelection}
+                          onMouseEnter={grid.extendPointerSelection}
+                        >
                           <select
                             aria-label={`Provenance for ${row.sampleId}`}
                             value={row.provenance}
-                            onChange={(e) =>
-                              onUpdateRow(row.id, {
-                                provenance: e.target.value as DataProvenance,
+                            onFocus={() =>
+                              grid.selectCell({
+                                rowId: row.id,
+                                colId: 'provenance',
                               })
+                            }
+                            onChange={(e) =>
+                              grid.commitDirectFieldChange(
+                                row.id,
+                                'provenance',
+                                e.target.value
+                              )
                             }
                             className={`${compactCellInputClass} text-[11.5px]`}
                           >
@@ -1190,22 +1908,14 @@ export function MeasurementDataTab({
                               </option>
                             ))}
                           </select>
-                        </td>
+                        </SpreadsheetCell>
                       )}
-                      {visibleCols.notes && (
-                        <td className="py-1 px-2">
-                          <input
-                            type="text"
-                            aria-label={`Notes for ${row.sampleId}`}
-                            value={row.notes}
-                            onChange={(e) =>
-                              onUpdateRow(row.id, { notes: e.target.value })
-                            }
-                            placeholder="—"
-                            className={compactCellInputClass}
-                          />
-                        </td>
-                      )}
+                      {visibleCols.notes &&
+                        renderEditableValueCell({
+                          colId: 'notes',
+                          ariaLabel: `Notes for ${row.sampleId}`,
+                          value: row.notes,
+                        })}
                       <td className="py-1 px-2 text-right">
                         <button
                           type="button"
@@ -1455,33 +2165,76 @@ export function MeasurementDataTab({
                   )}
 
                 {status.linkedRecord && (
-                  <div className="text-[11.5px] bg-[#F8F9FA] border border-[#E5E7EB] rounded-[4px] p-2.5 flex flex-wrap items-center justify-between gap-2">
-                    <div className="font-mono text-[#374151]">
-                      Dilution-adjusted analytical value:{' '}
-                      <strong>
-                        {formatScientificNumber(
-                          status.linkedEffectiveConcPpm,
-                          2
-                        )}{' '}
-                        ppm
-                      </strong>
-                    </div>
-                    {status.linkedEffectiveConcPpm !== null && (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() =>
-                          onUpdateRow(activeLinkRow.id, {
-                            [concField]: Number(
-                              (status.linkedEffectiveConcPpm as number).toFixed(
-                                3
+                  <div className="text-[11.5px] bg-[#F8F9FA] border border-[#E5E7EB] rounded-[4px] p-2.5 space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="font-mono text-[#374151]">
+                        Dilution-adjusted analytical value:{' '}
+                        <strong>
+                          {formatScientificNumber(
+                            status.linkedEffectiveConcPpm,
+                            2
+                          )}{' '}
+                          ppm
+                        </strong>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {onNavigateToContext && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() =>
+                              handleJumpToAnalyticalRecord(
+                                status.linkedRecord!.id
                               )
-                            ),
-                          })
-                        }
-                      >
-                        Explicitly Copy Value to Survey
-                      </Button>
+                            }
+                          >
+                            <span>View in Analytical</span>
+                            <ArrowUpRight
+                              className="w-3 h-3"
+                              strokeWidth={1.75}
+                            />
+                          </Button>
+                        )}
+                        {status.linkedEffectiveConcPpm !== null &&
+                          status.status !== 'incompatible_measurements' &&
+                          status.status !== 'review_required' && (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => {
+                                const proposed =
+                                  Math.abs(status.linkedEffectiveConcPpm!) <
+                                  1e-12
+                                    ? 0
+                                    : Number(
+                                        status.linkedEffectiveConcPpm!.toPrecision(
+                                          10
+                                        )
+                                      );
+                                grid.commitCustomRowPatch({
+                                  rowId: activeLinkRow.id,
+                                  colId:
+                                    stage === 'Initial'
+                                      ? 'initialConc'
+                                      : 'finalConc',
+                                  label: `Copy ${stage} Analytical Concentration`,
+                                  patch: { [concField]: proposed },
+                                  previous: {
+                                    [concField]: activeLinkRow[concField],
+                                  },
+                                  feedbackMessage: `Copied ${stage} concentration (${proposed} ppm) from ${status.linkedRecord!.sampleId}.`,
+                                });
+                              }}
+                            >
+                              Explicitly Copy Value to Survey
+                            </Button>
+                          )}
+                      </div>
+                    </div>
+                    {status.conversionAssumptionNote && (
+                      <p className="text-[11px] text-[#4B5563]">
+                        {status.conversionAssumptionNote}
+                      </p>
                     )}
                   </div>
                 )}
@@ -1509,6 +2262,121 @@ export function MeasurementDataTab({
           </div>
         )}
       </Modal>
+
+      {/* Batch Sync Analytical Concentrations Preview Modal (Undoable Atomic Transaction) */}
+      <Modal
+        open={syncModalOpen}
+        onClose={() => setSyncModalOpen(false)}
+        title={`Sync Linked Analytical Concentrations (${syncPlan.syncableSlotCount})`}
+        description="Review proposed updates from linked, unit-compatible numeric analytical records. Qualified (<LOD/<LOQ/ND), flagged, excluded, and unit-incompatible records are automatically skipped."
+        maxWidthClass="max-w-2xl"
+      >
+        <div className="space-y-3 text-[12px]">
+          {syncPlan.assumptionNotes.length > 0 && (
+            <div className="p-2.5 bg-[#EFF6FF] border border-[#BFDBFE] rounded-[5px] text-[11.5px] text-[#1E3A8A] space-y-1">
+              {syncPlan.assumptionNotes.map((note, idx) => (
+                <p key={idx}>{note}</p>
+              ))}
+            </div>
+          )}
+
+          {syncPlan.blockedOrReviewCount > 0 && (
+            <p className="text-[11.5px] text-[#92400E] bg-[#FFFBEB] border border-[#FDE68A] rounded-[5px] px-2.5 py-1.5">
+              {syncPlan.blockedOrReviewCount} linked slot
+              {syncPlan.blockedOrReviewCount === 1 ? '' : 's'} require manual
+              review or have incompatible units and will not be overwritten.
+            </p>
+          )}
+
+          <div className="max-h-64 overflow-y-auto border border-[#E5E7EB] rounded-[5px]">
+            <table className="w-full text-[11.5px] border-collapse">
+              <thead className="bg-[#F8F9FA] sticky top-0 border-b border-[#E5E7EB]">
+                <tr className="text-left text-[10.5px] font-semibold text-[#4B5563]">
+                  <th className="py-1.5 px-2.5">Survey Sample</th>
+                  <th className="py-1.5 px-2">Slot</th>
+                  <th className="py-1.5 px-2 text-right">Current (ppm)</th>
+                  <th className="py-1.5 px-2 text-right">Analytical (ppm)</th>
+                  <th className="py-1.5 px-2.5">Source Record</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F3F4F6] font-mono tabular-nums">
+                {syncPlan.items.map((item) => (
+                  <tr key={`${item.surveyRowId}-${item.field}`}>
+                    <td className="py-1.5 px-2.5 font-medium text-[#111827]">
+                      {item.surveySampleId}
+                    </td>
+                    <td className="py-1.5 px-2 text-[#4B5563]">
+                      {item.stage === 'Initial' ? 'C₀' : 'Cf'}
+                    </td>
+                    <td className="py-1.5 px-2 text-right text-[#6B7280]">
+                      {item.previousValue !== null
+                        ? formatScientificNumber(item.previousValue, 3)
+                        : '—'}
+                    </td>
+                    <td className="py-1.5 px-2 text-right font-semibold text-[#0F52BA]">
+                      {formatScientificNumber(item.proposedValue, 3)}
+                    </td>
+                    <td className="py-1.5 px-2.5 text-[#4B5563]">
+                      {item.linkedSampleId} ({item.linkedAnalyte})
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <span className="text-[11px] text-[#6B7280]">
+              Applied as one atomic edit (reversible with Undo / Ctrl+Z).
+            </span>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="secondary"
+                onClick={() => setSyncModalOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                data-testid="confirm-sync-analytical-btn"
+                disabled={syncPlan.rowPatches.length === 0}
+                onClick={() => {
+                  const applied = grid.commitCustomBatchPatch({
+                    label: `Sync ${syncPlan.syncableSlotCount} Analytical Concentration(s)`,
+                    entries: syncPlan.rowPatches,
+                    feedbackMessage: `Synced ${syncPlan.syncableSlotCount} analytical concentration${
+                      syncPlan.syncableSlotCount === 1 ? '' : 's'
+                    } across ${syncPlan.affectedRowCount} row${
+                      syncPlan.affectedRowCount === 1 ? '' : 's'
+                    }.`,
+                  });
+                  if (applied) {
+                    setSyncModalOpen(false);
+                  }
+                }}
+              >
+                Apply {syncPlan.syncableSlotCount} Update
+                {syncPlan.syncableSlotCount === 1 ? '' : 's'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Paste Validation & Preview Modal */}
+      <PastePreviewModal
+        preview={grid.pendingPaste}
+        canAppendRows
+        onConfirm={grid.confirmPendingPaste}
+        onCancel={grid.cancelPendingPaste}
+      />
+
+      {/* Fallback Manual Paste Dialog (when programmatic clipboard read is restricted) */}
+      <ManualPasteDialog
+        open={grid.manualPasteOpen}
+        onSubmit={grid.handlePasteText}
+        onClose={grid.closeManualPaste}
+      />
     </div>
   );
 }

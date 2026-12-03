@@ -305,6 +305,60 @@ export function analyzeSurveyDataset(
       : null
   );
 
+  const distinctUptakeUnits = Array.from(
+    new Set(
+      included
+        .filter(
+          (r) =>
+            typeof r.recordedUptakeUmolM2 === 'number' &&
+            Number.isFinite(r.recordedUptakeUmolM2)
+        )
+        .map((r) => (r.uptakeUnit || 'µmol/m²').trim() || 'µmol/m²')
+    )
+  );
+
+  const uptakeStats: CalculationResult<DescriptiveStatsData> =
+    distinctUptakeUnits.length > 1
+      ? {
+          calculationId: 'survey-uptake-stats',
+          calculationVersion: CALC_ENGINE_VERSION,
+          inputRefs,
+          value: {
+            validCount: 0,
+            missingCount: included.filter((r) => r.recordedUptakeUmolM2 === null)
+              .length,
+            invalidCount: 0,
+            mean: null,
+            median: null,
+            min: null,
+            max: null,
+            range: null,
+            sampleVariance: null,
+            sampleStdDev: null,
+            sem: null,
+            rsdPercent: null,
+          },
+          unit: 'mixed',
+          status: 'incompatible_units',
+          provenance: 'unavailable',
+          assumptions: [
+            'Dataset-level uptake descriptive statistics require homogeneous uptake units across all included rows.',
+          ],
+          validationMessages: [
+            `Mixed uptake units detected (${distinctUptakeUnits.join(' vs. ')}); dataset-level aggregation blocked to prevent unit mixing.`,
+          ],
+          reviewStatus: 'general_numerical',
+        }
+      : computeDescriptiveStatistics(
+          included.map((r) => r.recordedUptakeUmolM2),
+          {
+            calculationId: 'survey-uptake-stats',
+            unit: distinctUptakeUnits[0] || 'µmol/m²',
+            inputRefs,
+            containsSynthetic,
+          }
+        );
+
   return {
     engineVersion: CALC_ENGINE_VERSION,
     containsSynthetic,
@@ -337,15 +391,7 @@ export function analyzeSurveyDataset(
       inputRefs,
       containsSynthetic,
     }),
-    uptakeStats: computeDescriptiveStatistics(
-      included.map((r) => r.recordedUptakeUmolM2),
-      {
-        calculationId: 'survey-uptake-stats',
-        unit: 'µmol/m²',
-        inputRefs,
-        containsSynthetic,
-      }
-    ),
+    uptakeStats,
     replicateGroups: computeSurveyReplicateGroups(rows, { excludeFlagged }),
   };
 }

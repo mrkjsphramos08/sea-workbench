@@ -30,7 +30,7 @@ const UNIT_REGISTRY: Record<string, UnitDefinition> = {
   uL: { symbol: 'µL', canonicalSymbol: 'L', quantityType: 'volume', ...LINEAR(1e-6) },
   'µL': { symbol: 'µL', canonicalSymbol: 'L', quantityType: 'volume', ...LINEAR(1e-6) },
 
-  // Concentration (canonical: mg/L, equivalent to ppm in dilute aqueous media — noted explicitly)
+  // Concentration (canonical: mg/L; mass-fraction ppm/ppb <-> mass/volume mg/L requires dilute aqueous density assumption)
   'mg/L': { symbol: 'mg/L', canonicalSymbol: 'mg/L', quantityType: 'concentration', ...LINEAR(1) },
   ppm: { symbol: 'ppm', canonicalSymbol: 'mg/L', quantityType: 'concentration', ...LINEAR(1) },
   'mg/L (ppm)': {
@@ -41,6 +41,7 @@ const UNIT_REGISTRY: Record<string, UnitDefinition> = {
   },
   ppb: { symbol: 'ppb', canonicalSymbol: 'mg/L', quantityType: 'concentration', ...LINEAR(1e-3) },
   'µg/L': { symbol: 'µg/L', canonicalSymbol: 'mg/L', quantityType: 'concentration', ...LINEAR(1e-3) },
+  'ug/L': { symbol: 'µg/L', canonicalSymbol: 'mg/L', quantityType: 'concentration', ...LINEAR(1e-3) },
   'g/L': { symbol: 'g/L', canonicalSymbol: 'mg/L', quantityType: 'concentration', ...LINEAR(1e3) },
 
   // Specific surface area (canonical: m²/g)
@@ -92,12 +93,35 @@ const UNIT_REGISTRY: Record<string, UnitDefinition> = {
   'g/mol': { symbol: 'g/mol', canonicalSymbol: 'g/mol', quantityType: 'molar_mass', ...LINEAR(1) },
 };
 
+const MASS_FRACTION_CONC_SYMBOLS = new Set(['ppm', 'ppb']);
+const MASS_PER_VOLUME_CONC_SYMBOLS = new Set(['mg/L', 'µg/L', 'g/L']);
+
+export const DILUTE_AQUEOUS_DENSITY_ASSUMPTION =
+  'Assumes dilute aqueous solution density (ρ ≈ 1.000 g/mL; 1 ppm ≈ 1 mg/L, 1 ppb ≈ 1 µg/L).';
+
+function resolveConversionAssumptionNote(
+  fromSymbol: string,
+  toSymbol: string
+): string | null {
+  if (fromSymbol === toSymbol) return null;
+  const crossesBasis =
+    (MASS_FRACTION_CONC_SYMBOLS.has(fromSymbol) &&
+      MASS_PER_VOLUME_CONC_SYMBOLS.has(toSymbol)) ||
+    (MASS_PER_VOLUME_CONC_SYMBOLS.has(fromSymbol) &&
+      MASS_FRACTION_CONC_SYMBOLS.has(toSymbol)) ||
+    fromSymbol === 'mg/L (ppm)' ||
+    toSymbol === 'mg/L (ppm)';
+  return crossesBasis ? DILUTE_AQUEOUS_DENSITY_ASSUMPTION : null;
+}
+
 export interface UnitConversionResult {
   ok: boolean;
   value: number | null;
   fromUnit: string;
   toUnit: string;
   error: string | null;
+  /** Explicit physical assumption required for the conversion (e.g., dilute aqueous density for ppm <-> mg/L). */
+  assumptionNote: string | null;
 }
 
 export function getUnitDefinition(unit: string): UnitDefinition | null {
@@ -115,6 +139,7 @@ export function areUnitsCompatible(unitA: string, unitB: string): boolean {
 /**
  * Explicitly converts a finite numeric value between compatible physical units.
  * Rejects incompatible unit pairs or unknown units without silent fallback.
+ * Surfaces explicit physical assumptions (e.g., dilute aqueous density for ppm <-> mg/L).
  */
 export function convertUnit(
   value: number | null,
@@ -128,6 +153,7 @@ export function convertUnit(
       fromUnit,
       toUnit,
       error: 'Cannot convert a missing (null) value.',
+      assumptionNote: null,
     };
   }
   if (!isValidFiniteNumber(value)) {
@@ -137,6 +163,7 @@ export function convertUnit(
       fromUnit,
       toUnit,
       error: 'Cannot convert a non-finite numeric value.',
+      assumptionNote: null,
     };
   }
 
@@ -149,6 +176,7 @@ export function convertUnit(
       fromUnit,
       toUnit,
       error: `Unrecognized source unit "${fromUnit}".`,
+      assumptionNote: null,
     };
   }
   if (!defTo) {
@@ -158,6 +186,7 @@ export function convertUnit(
       fromUnit,
       toUnit,
       error: `Unrecognized target unit "${toUnit}".`,
+      assumptionNote: null,
     };
   }
   if (defFrom.quantityType !== defTo.quantityType) {
@@ -167,11 +196,19 @@ export function convertUnit(
       fromUnit,
       toUnit,
       error: `Incompatible units: cannot convert ${defFrom.quantityType} ("${fromUnit}") to ${defTo.quantityType} ("${toUnit}").`,
+      assumptionNote: null,
     };
   }
 
   if (defFrom.symbol === defTo.symbol) {
-    return { ok: true, value, fromUnit: defFrom.symbol, toUnit: defTo.symbol, error: null };
+    return {
+      ok: true,
+      value,
+      fromUnit: defFrom.symbol,
+      toUnit: defTo.symbol,
+      error: null,
+      assumptionNote: null,
+    };
   }
 
   const canonical = defFrom.toCanonical(value);
@@ -182,5 +219,6 @@ export function convertUnit(
     fromUnit: defFrom.symbol,
     toUnit: defTo.symbol,
     error: null,
+    assumptionNote: resolveConversionAssumptionNote(defFrom.symbol, defTo.symbol),
   };
 }

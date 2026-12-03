@@ -35,6 +35,9 @@ import {
   InstrumentImportRecord,
   InstrumentMeasurement,
   InstrumentType,
+  LiteratureDatabaseState,
+  LiteratureObservation,
+  LiteraturePublication,
   MeasurementUncertaintyRecord,
   OverviewWorkspaceTab,
   Precursor,
@@ -61,6 +64,15 @@ import {
   WorkspaceStateData,
 } from '../domain/models/types';
 import { projectExperimentCompatibilityMirrors } from '../domain/models/projections';
+import {
+  LiteratureImportValidationResult,
+  buildFinalizedLiteratureCitationSnapshots,
+  formatAuthorYearCitation,
+  formatSourceLocation,
+  mergeCuratedLiteratureSeed,
+  updateLiteratureObservationWithHistory,
+} from '../domain/literature/literatureEngine';
+import { createInitialCuratedLiteratureDatabase } from '../data/literature/curatedSeaLiterature';
 import {
   buildAnalyticalAnalysisProvenance,
   buildSurveyAnalysisProvenance,
@@ -93,6 +105,7 @@ import {
   loadWorkspaceFromStorage,
   saveWorkspaceToStorage,
 } from '../services/persistence/storage';
+import { applyBatchConfigurationPatch } from '../domain/synthesis/synthesisWorksheetEngine';
 
 export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 
@@ -101,6 +114,7 @@ export interface NavigationContextState {
   surveyTab: string | null;
   analyticalTab: string | null;
   analyticsTab: ResearchAnalyticsTab;
+  databasesTab: 'supports' | 'precursors' | 'literature' | null;
   highlightRecordId: string | null;
   navigationNonce: number;
 }
@@ -128,6 +142,7 @@ export interface WorkbenchStore extends WorkspaceStateData {
     surveyTab?: string;
     analyticalTab?: string;
     analyticsTab?: ResearchAnalyticsTab;
+    databasesTab?: 'supports' | 'precursors' | 'literature';
     highlightRecordId?: string;
   }) => void;
   setOverviewTab: (tab: OverviewWorkspaceTab) => void;
@@ -247,6 +262,10 @@ export interface WorkbenchStore extends WorkspaceStateData {
     uuid: string,
     rowId: string,
     patch: Partial<SurveyMeasurement>
+  ) => void;
+  applySurveyMeasurementPatches: (
+    uuid: string,
+    patches: Array<{ rowId: string; patch: Partial<SurveyMeasurement> }>
   ) => void;
   deleteSurveyMeasurement: (uuid: string, rowId: string) => void;
   deleteSurveyMeasurementsBulk: (uuid: string, rowIds: string[]) => void;
@@ -435,6 +454,10 @@ export interface WorkbenchStore extends WorkspaceStateData {
     uuid: string,
     rowIds: string[],
     patch: Partial<InstrumentMeasurement>
+  ) => void;
+  applyAnalyticalSamplePatches: (
+    uuid: string,
+    patches: Array<{ rowId: string; patch: Partial<InstrumentMeasurement> }>
   ) => void;
   deleteAnalyticalSamplesBulk: (uuid: string, rowIds: string[]) => void;
 
@@ -707,6 +730,70 @@ export interface WorkbenchStore extends WorkspaceStateData {
   ) => ResearchAnalysisSnapshot;
   deleteResearchAnalysisSnapshot: (snapshotId: string) => void;
 
+  // Phase 9.2 Curated & User-Imported SEA Literature Database
+  addLiteraturePublication: (
+    pub: Omit<LiteraturePublication, 'id' | 'isCuratedSeed' | 'revisionHistory'> & {
+      id?: string;
+    }
+  ) => LiteraturePublication;
+  updateLiteraturePublication: (
+    publicationId: string,
+    patch: Partial<
+      Pick<
+        LiteraturePublication,
+        | 'title'
+        | 'authors'
+        | 'year'
+        | 'journal'
+        | 'volume'
+        | 'issue'
+        | 'pages'
+        | 'doi'
+        | 'authoritativeUrl'
+        | 'publicationType'
+        | 'topicTags'
+        | 'fullTextAccess'
+        | 'bibliographicStatus'
+        | 'verificationStatus'
+        | 'researchRelevance'
+        | 'accessLimitations'
+      >
+    >,
+    reason?: string
+  ) => void;
+  deleteLiteraturePublication: (publicationId: string) => void;
+  addLiteratureObservation: (
+    obs: Omit<LiteratureObservation, 'id' | 'isCuratedSeed' | 'revisionHistory'> & {
+      id?: string;
+    }
+  ) => LiteratureObservation;
+  updateLiteratureObservation: (
+    observationId: string,
+    patch: Partial<
+      Pick<
+        LiteratureObservation,
+        | 'reportedValue'
+        | 'reportedValueRange'
+        | 'originalUnit'
+        | 'reportedUncertainty'
+        | 'measurementMethod'
+        | 'measurementContext'
+        | 'sourceLocation'
+        | 'extractionMethod'
+        | 'isApproximate'
+        | 'verificationStatus'
+        | 'researcherNotes'
+      >
+    >,
+    reason?: string
+  ) => void;
+  importLiteratureRecords: (result: LiteratureImportValidationResult) => void;
+  adoptLiteratureReferenceForSupport: (params: {
+    supportId: string;
+    field: 'betSurfaceArea' | 'pzc';
+    observationId: string;
+  }) => void;
+
   // Workspace Import / Reset
   replaceWorkspace: (workspace: WorkspaceStateData) => void;
   getSerializableWorkspace: () => WorkspaceStateData;
@@ -726,6 +813,8 @@ function extractWorkspaceData(state: WorkbenchStore): WorkspaceStateData {
     researchComparisonConfigs: state.researchComparisonConfigs ?? [],
     researchMatrixConfigs: state.researchMatrixConfigs ?? [],
     researchAnalysisSnapshots: state.researchAnalysisSnapshots ?? [],
+    literatureDatabase:
+      state.literatureDatabase ?? createInitialCuratedLiteratureDatabase(),
     preferences: state.preferences,
     hasInitializedDemo: state.hasInitializedDemo,
     lastSavedAt: state.lastSavedAt,
@@ -863,6 +952,7 @@ const initialBlankState: WorkspaceStateData = {
   researchComparisonConfigs: [],
   researchMatrixConfigs: [],
   researchAnalysisSnapshots: [],
+  literatureDatabase: createInitialCuratedLiteratureDatabase(),
   preferences: {
     sidebarCollapsed: false,
     defaultResearcher: 'Research Scientist',
@@ -901,6 +991,7 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
     surveyTab: null,
     analyticalTab: null,
     analyticsTab: 'comparison',
+    databasesTab: null,
     highlightRecordId: null,
     navigationNonce: 0,
   },
@@ -959,6 +1050,8 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
             target.analyticalTab ?? state.navigationContext.analyticalTab,
           analyticsTab:
             target.analyticsTab ?? state.navigationContext.analyticsTab,
+          databasesTab:
+            target.databasesTab ?? state.navigationContext.databasesTab,
           highlightRecordId: target.highlightRecordId ?? null,
           navigationNonce: state.navigationContext.navigationNonce + 1,
         },
@@ -1030,6 +1123,9 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
           loaded.data.experimentTemplates.length > 0
             ? loaded.data.experimentTemplates
             : createDefaultExperimentTemplates(),
+        literatureDatabase: mergeCuratedLiteratureSeed(
+          loaded.data.literatureDatabase
+        ),
       };
 
       set({
@@ -1255,10 +1351,11 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
   },
 
   updateBatchConfig: (uuid, patch) => {
+    const precursors = get().precursors;
     set((state) => ({
       experiments: updateExperimentInList(state.experiments, uuid, (exp) => ({
         ...exp,
-        batch: { ...exp.batch, ...patch },
+        batch: applyBatchConfigurationPatch(exp.batch, patch, precursors),
       })),
     }));
     schedulePersist(get, set);
@@ -1268,16 +1365,20 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
     const support = supportId
       ? get().supports.find((s) => s.id === supportId) ?? null
       : null;
+    const precursors = get().precursors;
     set((state) => ({
       experiments: updateExperimentInList(state.experiments, uuid, (exp) => {
         const snap = support ? createSupportSnapshot(support) : null;
         return {
           ...exp,
-          batch: {
-            ...exp.batch,
-            supportId: support ? support.id : null,
-            supportSnapshot: snap,
-          },
+          batch: applyBatchConfigurationPatch(
+            exp.batch,
+            {
+              supportId: support ? support.id : null,
+              supportSnapshot: snap,
+            },
+            precursors
+          ),
         };
       }),
     }));
@@ -1288,16 +1389,20 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
     const precursor = precursorId
       ? get().precursors.find((p) => p.id === precursorId) ?? null
       : null;
+    const precursors = get().precursors;
     set((state) => ({
       experiments: updateExperimentInList(state.experiments, uuid, (exp) => {
         const snap = precursor ? createPrecursorSnapshot(precursor) : null;
         return {
           ...exp,
-          batch: {
-            ...exp.batch,
-            precursorId: precursor ? precursor.id : null,
-            precursorSnapshot: snap,
-          },
+          batch: applyBatchConfigurationPatch(
+            exp.batch,
+            {
+              precursorId: precursor ? precursor.id : null,
+              precursorSnapshot: snap,
+            },
+            precursors
+          ),
         };
       }),
     }));
@@ -1315,10 +1420,13 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
       set((prev) => ({
         experiments: updateExperimentInList(prev.experiments, uuid, (e) => ({
           ...e,
-          batch: {
-            ...e.batch,
-            supportSnapshot: createSupportSnapshot(support),
-          },
+          batch: applyBatchConfigurationPatch(
+            e.batch,
+            {
+              supportSnapshot: createSupportSnapshot(support),
+            },
+            prev.precursors
+          ),
         })),
       }));
       schedulePersist(get, set);
@@ -1332,10 +1440,13 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
       set((prev) => ({
         experiments: updateExperimentInList(prev.experiments, uuid, (e) => ({
           ...e,
-          batch: {
-            ...e.batch,
-            precursorSnapshot: createPrecursorSnapshot(precursor),
-          },
+          batch: applyBatchConfigurationPatch(
+            e.batch,
+            {
+              precursorSnapshot: createPrecursorSnapshot(precursor),
+            },
+            prev.precursors
+          ),
         })),
       }));
       schedulePersist(get, set);
@@ -1641,6 +1752,30 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
           measurements: ds.measurements.map((r) =>
             r.id === rowId ? { ...r, ...patch } : r
           ),
+        }))
+      ),
+    }));
+    schedulePersist(get, set);
+  },
+
+  applySurveyMeasurementPatches: (uuid, patches) => {
+    if (patches.length === 0) return;
+    const patchMap = new Map<string, Partial<SurveyMeasurement>>();
+    for (const item of patches) {
+      const existing = patchMap.get(item.rowId);
+      patchMap.set(
+        item.rowId,
+        existing ? { ...existing, ...item.patch } : item.patch
+      );
+    }
+    set((state) => ({
+      experiments: updateExperimentInList(state.experiments, uuid, (exp) =>
+        updateActiveSurveyDataset(exp, (ds) => ({
+          ...ds,
+          measurements: ds.measurements.map((r) => {
+            const p = patchMap.get(r.id);
+            return p ? { ...r, ...p } : r;
+          }),
         }))
       ),
     }));
@@ -2537,6 +2672,30 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
     schedulePersist(get, set);
   },
 
+  applyAnalyticalSamplePatches: (uuid, patches) => {
+    if (patches.length === 0) return;
+    const patchMap = new Map<string, Partial<InstrumentMeasurement>>();
+    for (const item of patches) {
+      const existing = patchMap.get(item.rowId);
+      patchMap.set(
+        item.rowId,
+        existing ? { ...existing, ...item.patch } : item.patch
+      );
+    }
+    set((state) => ({
+      experiments: updateExperimentInList(state.experiments, uuid, (exp) =>
+        updateActiveAnalyticalSession(exp, (sess) => ({
+          ...sess,
+          sampleMeasurements: sess.sampleMeasurements.map((m) => {
+            const p = patchMap.get(m.id);
+            return p ? { ...m, ...p } : m;
+          }),
+        }))
+      ),
+    }));
+    schedulePersist(get, set);
+  },
+
   deleteAnalyticalSamplesBulk: (uuid, rowIds) => {
     if (rowIds.length === 0) return;
     const idSet = new Set(rowIds);
@@ -3292,7 +3451,7 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
     const now = new Date().toISOString();
     set((state) => ({
       precursors: state.precursors.map((p) =>
-        p.id === id ? { ...p, ...patch, updatedAt: now } : p
+        p.id === id ? { ...p, ...patch, userModified: true, updatedAt: now } : p
       ),
     }));
     schedulePersist(get, set);
@@ -3322,7 +3481,7 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
     const now = new Date().toISOString();
     set((state) => ({
       supports: state.supports.map((s) =>
-        s.id === id ? { ...s, ...patch, updatedAt: now } : s
+        s.id === id ? { ...s, ...patch, userModified: true, updatedAt: now } : s
       ),
     }));
     schedulePersist(get, set);
@@ -4029,6 +4188,11 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
       }
     );
 
+    const literatureCitationsSnapshot = buildFinalizedLiteratureCitationSnapshots(
+      exp.reportConfig.selectedLiteratureCitations,
+      get().literatureDatabase
+    );
+
     const report: FinalizedReport = {
       id: generateUuid('frep'),
       versionNumber: nextVersion,
@@ -4044,6 +4208,7 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
       reportConfig: structuredClone(exp.reportConfig),
       notes: input.notes?.trim() ?? '',
       crossExperimentSnapshots,
+      literatureCitationsSnapshot,
     };
 
     set((state) => ({
@@ -4242,6 +4407,266 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
     schedulePersist(get, set);
   },
 
+  addLiteraturePublication: (input) => {
+    const now = new Date().toISOString();
+    const created: LiteraturePublication = {
+      ...input,
+      id: input.id?.trim() || generateUuid('LIT-USR'),
+      isCuratedSeed: false,
+      revisionHistory: [],
+    };
+    set((state) => {
+      const db: LiteratureDatabaseState =
+        state.literatureDatabase ?? createInitialCuratedLiteratureDatabase();
+      return {
+        literatureDatabase: {
+          ...db,
+          publications: [created, ...db.publications],
+          lastUpdatedAt: now,
+        },
+        statusBanner: {
+          type: 'success',
+          message: `Added literature publication "${formatAuthorYearCitation(created)}".`,
+        },
+      };
+    });
+    schedulePersist(get, set);
+    return created;
+  },
+
+  updateLiteraturePublication: (publicationId, patch, reason) => {
+    const now = new Date().toISOString();
+    const editor = get().preferences.defaultResearcher || 'Researcher';
+    set((state) => {
+      const db =
+        state.literatureDatabase ?? createInitialCuratedLiteratureDatabase();
+      return {
+        literatureDatabase: {
+          ...db,
+          publications: db.publications.map((p) => {
+            if (p.id !== publicationId) return p;
+            const prevSummary = `${p.verificationStatus} | ${p.fullTextAccess}`;
+            const updated: LiteraturePublication = {
+              ...p,
+              ...patch,
+            };
+            const newSummary = `${updated.verificationStatus} | ${updated.fullTextAccess}`;
+            return {
+              ...updated,
+              revisionHistory: [
+                ...(p.revisionHistory ?? []),
+                {
+                  timestamp: now,
+                  editor,
+                  field: 'publication_metadata',
+                  previousSummary: prevSummary,
+                  newSummary,
+                  reason: reason?.trim() || 'Updated publication verification/metadata',
+                },
+              ],
+            };
+          }),
+          lastUpdatedAt: now,
+        },
+      };
+    });
+    schedulePersist(get, set);
+  },
+
+  deleteLiteraturePublication: (publicationId) => {
+    const now = new Date().toISOString();
+    set((state) => {
+      const db =
+        state.literatureDatabase ?? createInitialCuratedLiteratureDatabase();
+      // Never alters historical finalized report snapshots or material snapshots.
+      return {
+        literatureDatabase: {
+          ...db,
+          publications: db.publications.filter((p) => p.id !== publicationId),
+          materials: db.materials.filter((m) => m.publicationId !== publicationId),
+          observations: db.observations.filter(
+            (o) => o.publicationId !== publicationId
+          ),
+          findings: db.findings.filter((f) => f.publicationId !== publicationId),
+          lastUpdatedAt: now,
+        },
+        statusBanner: {
+          type: 'info',
+          message:
+            'Removed literature publication from active database (historical finalized reports and material snapshots preserved).',
+        },
+      };
+    });
+    schedulePersist(get, set);
+  },
+
+  addLiteratureObservation: (input) => {
+    const now = new Date().toISOString();
+    const created: LiteratureObservation = {
+      ...input,
+      id: input.id?.trim() || generateUuid('LOBS-USR'),
+      isApproximate:
+        input.extractionMethod === 'figure_digitized_approximate'
+          ? true
+          : input.isApproximate,
+      isCuratedSeed: false,
+      revisionHistory: [],
+    };
+    set((state) => {
+      const db =
+        state.literatureDatabase ?? createInitialCuratedLiteratureDatabase();
+      return {
+        literatureDatabase: {
+          ...db,
+          observations: [created, ...db.observations],
+          lastUpdatedAt: now,
+        },
+        statusBanner: {
+          type: 'success',
+          message: `Recorded literature observation (${created.quantityLabel}).`,
+        },
+      };
+    });
+    schedulePersist(get, set);
+    return created;
+  },
+
+  updateLiteratureObservation: (observationId, patch, reason) => {
+    const now = new Date().toISOString();
+    const editor = get().preferences.defaultResearcher || 'Researcher';
+    set((state) => {
+      const db =
+        state.literatureDatabase ?? createInitialCuratedLiteratureDatabase();
+      return {
+        literatureDatabase: {
+          ...db,
+          observations: db.observations.map((o) =>
+            o.id === observationId
+              ? updateLiteratureObservationWithHistory(o, patch, {
+                  editor,
+                  reason: reason || 'Manual source verification / edit',
+                })
+              : o
+          ),
+          lastUpdatedAt: now,
+        },
+      };
+    });
+    schedulePersist(get, set);
+  },
+
+  importLiteratureRecords: (result) => {
+    if (!result.valid) return;
+    const now = new Date().toISOString();
+    set((state) => {
+      const db =
+        state.literatureDatabase ?? createInitialCuratedLiteratureDatabase();
+      return {
+        literatureDatabase: {
+          ...db,
+          publications: [...result.acceptedPublications, ...db.publications],
+          materials: [...result.acceptedMaterials, ...db.materials],
+          observations: [...result.acceptedObservations, ...db.observations],
+          findings: [...result.acceptedFindings, ...db.findings],
+          lastUpdatedAt: now,
+        },
+        statusBanner: {
+          type: 'success',
+          message: `Imported ${result.acceptedPublications.length} publication(s) and ${result.acceptedObservations.length} literature observation(s).`,
+        },
+      };
+    });
+    schedulePersist(get, set);
+  },
+
+  adoptLiteratureReferenceForSupport: ({ supportId, field, observationId }) => {
+    const state = get();
+    const db =
+      state.literatureDatabase ?? createInitialCuratedLiteratureDatabase();
+    const obs = db.observations.find((o) => o.id === observationId);
+    const pub = obs
+      ? db.publications.find((p) => p.id === obs.publicationId)
+      : undefined;
+    const support = state.supports.find((s) => s.id === supportId);
+    if (!obs || !pub || !support) return;
+
+    const now = new Date().toISOString();
+    const citationLabel = formatAuthorYearCitation(pub);
+    const locLabel = formatSourceLocation(obs.sourceLocation);
+    const literatureRef = {
+      publicationId: pub.id,
+      observationId: obs.id,
+      citationLabel,
+      doi: pub.doi,
+      reportedValue: obs.reportedValue,
+      originalUnit: obs.originalUnit,
+      measurementContext: obs.measurementContext,
+      sourceLocation: locLabel,
+      verificationStatus: obs.verificationStatus,
+      adoptedAt: now,
+    };
+
+    const existingLinkedIds = new Set(support.linkedLiteratureIds ?? []);
+    existingLinkedIds.add(pub.id);
+
+    const hasExistingRef = support.references.some(
+      (r) => r.doiOrUrl && pub.doi && r.doiOrUrl.includes(pub.doi)
+    );
+    const nextReferences = hasExistingRef
+      ? support.references
+      : [
+          ...support.references,
+          {
+            id: generateUuid('ref-lit'),
+            title: pub.title,
+            authorOrOrganization: pub.authors.join(', '),
+            year: pub.year,
+            doiOrUrl: pub.doi ? `https://doi.org/${pub.doi}` : pub.authoritativeUrl,
+            sourceType: 'peer_reviewed_publication' as const,
+            relevantProperty: obs.quantityLabel,
+            measurementConditions: obs.measurementContext || obs.measurementMethod,
+            dateAccessed: pub.sourceAccessDate,
+            verificationStatus:
+              obs.verificationStatus === 'source_checked'
+                ? ('literature_verified' as const)
+                : ('unverified' as const),
+            reviewerNotes: `Adopted study-specific literature reference from ${citationLabel} (${locLabel}).`,
+          },
+        ];
+
+    set((prev) => ({
+      supports: prev.supports.map((s) => {
+        if (s.id !== supportId) return s;
+        const currentProp = s[field];
+        return {
+          ...s,
+          [field]: {
+            ...currentProp,
+            value: obs.reportedValue,
+            unit: obs.originalUnit || currentProp.unit,
+            source: `${citationLabel} · DOI: ${pub.doi || pub.authoritativeUrl}`,
+            conditions: obs.measurementContext || obs.measurementMethod,
+            verificationStatus:
+              obs.verificationStatus === 'source_checked'
+                ? 'literature_verified'
+                : 'unverified',
+            provenance: 'literature_reference',
+            notes: `Study-specific literature reference (${locLabel}; ${obs.isApproximate ? 'approximate; ' : ''}status: ${obs.verificationStatus}).`,
+            literatureRef,
+          },
+          linkedLiteratureIds: Array.from(existingLinkedIds),
+          references: nextReferences,
+          updatedAt: now,
+        };
+      }),
+      statusBanner: {
+        type: 'success',
+        message: `Adopted study-specific ${obs.quantityLabel} reference from ${citationLabel} onto ${support.name} (existing experiment snapshots unchanged).`,
+      },
+    }));
+    schedulePersist(get, set);
+  },
+
   replaceWorkspace: (workspace) => {
     const validActive = workspace.experiments.some(
       (e) => e.uuid === workspace.activeExperimentUuid
@@ -4261,6 +4686,9 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
       researchComparisonConfigs: workspace.researchComparisonConfigs ?? [],
       researchMatrixConfigs: workspace.researchMatrixConfigs ?? [],
       researchAnalysisSnapshots: workspace.researchAnalysisSnapshots ?? [],
+      literatureDatabase: mergeCuratedLiteratureSeed(
+        workspace.literatureDatabase
+      ),
       hasInitializedDemo: true,
     };
     const saved = saveWorkspaceToStorage(normalized);

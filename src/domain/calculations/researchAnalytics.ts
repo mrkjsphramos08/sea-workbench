@@ -46,7 +46,7 @@ import {
   createCalculationResult,
 } from './calculationTypes';
 import { DescriptiveStatsData, computeDescriptiveStatistics } from './statistics';
-import { areUnitsCompatible } from './units';
+import { areUnitsCompatible, convertUnit } from './units';
 
 export interface BoxPlotSummaryData {
   min: number | null;
@@ -382,7 +382,9 @@ export function computeAdvancedDescriptiveStatistics(
       if (
         item.qualifier &&
         item.qualifier !== 'numeric' &&
-        item.qualifier !== 'valid'
+        item.qualifier !== 'valid' &&
+        item.qualifier !== 'valid_numeric' &&
+        item.qualifier !== 'valid_zero'
       ) {
         extraMissing += 1;
         numericSeries.push(null);
@@ -719,8 +721,18 @@ function computeRawPearson(xs: number[], ys: number[]): {
     denY += dy * dy;
   }
 
-  const isConstantX = denX <= 1e-15;
-  const isConstantY = denY <= 1e-15;
+  const allEqualX = xs.every((v) => v === xs[0]);
+  const allEqualY = ys.every((v) => v === ys[0]);
+  const isConstantX =
+    allEqualX ||
+    denX === 0 ||
+    !Number.isFinite(denX) ||
+    (meanX !== 0 && Math.sqrt(denX / n) <= Math.abs(meanX) * 1e-12);
+  const isConstantY =
+    allEqualY ||
+    denY === 0 ||
+    !Number.isFinite(denY) ||
+    (meanY !== 0 && Math.sqrt(denY / n) <= Math.abs(meanY) * 1e-12);
   if (isConstantX || isConstantY) {
     return { r: null, isConstantX, isConstantY };
   }
@@ -872,6 +884,151 @@ export function convertToAbsoluteUncertainty(
   return Math.abs(value) * relativeUncertainty;
 }
 
+export interface CorrelationMatrixValidationResult {
+  valid: boolean;
+  reason: string | null;
+  correlationMap: Map<string, number>;
+}
+
+/**
+ * Validates that a set of pairwise correlation coefficients r_ij defines a
+ * symmetric positive semi-definite (PSD) correlation matrix using complete
+ * diagonal-pivoted Cholesky / Schur-complement elimination.
+ *
+ * - Rejects out-of-range (|r| > 1), non-finite, conflicting duplicate pairs,
+ *   self-correlations != 1, and mathematically impossible correlation triplets
+ *   (e.g., r_12 = 0.9, r_23 = 0.9, r_13 = -0.9).
+ * - Accepts valid rank-deficient PSD matrices (e.g., r = +1 or r = -1) within
+ *   numerical tolerance (-1e-12).
+ */
+export function validateCorrelationMatrixPsd(
+  termIds: string[],
+  correlations: UncertaintyCorrelationPair[]
+): CorrelationMatrixValidationResult {
+  const corrMap = new Map<string, number>();
+  const indexById = new Map<string, number>();
+  termIds.forEach((id, idx) => {
+    if (!indexById.has(id)) indexById.set(id, idx);
+  });
+
+  const n = termIds.length;
+  const matrix: number[][] = Array.from({ length: n }, (_, i) =>
+    Array.from({ length: n }, (_, j) => (i === j ? 1 : 0))
+  );
+
+  for (const pair of correlations) {
+    const r = pair.correlationCoefficient;
+    if (!Number.isFinite(r) || r < -1 || r > 1) {
+      return {
+        valid: false,
+        reason: `Correlation coefficient between "${pair.termIdA}" and "${pair.termIdB}" (${String(r)}) is outside the valid interval [-1, 1].`,
+        correlationMap: corrMap,
+      };
+    }
+    if (pair.termIdA === pair.termIdB) {
+      if (Math.abs(r - 1) > 1e-12) {
+        return {
+          valid: false,
+          reason: `Self-correlation for term "${pair.termIdA}" must equal 1 (received ${r}).`,
+          correlationMap: corrMap,
+        };
+      }
+      continue;
+    }
+
+    const key1 = `${pair.termIdA}::${pair.termIdB}`;
+    const key2 = `${pair.termIdB}::${pair.termIdA}`;
+    const existing = corrMap.get(key1);
+    if (existing !== undefined && Math.abs(existing - r) > 1e-12) {
+      return {
+        valid: false,
+        reason: `Conflicting correlation coefficients supplied for pair (${pair.termIdA}, ${pair.termIdB}): ${existing} vs ${r}.`,
+        correlationMap: corrMap,
+      };
+    }
+    corrMap.set(key1, r);
+    corrMap.set(key2, r);
+
+    const idxA = indexById.get(pair.termIdA);
+    const idxB = indexById.get(pair.termIdB);
+    if (idxA !== undefined && idxB !== undefined) {
+      matrix[idxA][idxB] = r;
+      matrix[idxB][idxA] = r;
+    }
+  }
+
+  if (n <= 1 || correlations.length === 0) {
+    return { valid: true, reason: null, correlationMap: corrMap };
+  }
+
+  // Diagonal-pivoted Cholesky / Schur complement check for symmetric PSD
+  const NEG_TOL = -1e-12;
+  const ZERO_PIVOT_TOL = 1e-12;
+  const OFF_DIAG_TOL = 1e-9;
+
+  for (let k = 0; k < n; k += 1) {
+    // Check if any remaining diagonal is significantly negative
+    let pivotIdx = k;
+    let maxDiag = matrix[k][k];
+    for (let i = k; i < n; i += 1) {
+      if (matrix[i][i] < NEG_TOL) {
+        return {
+          valid: false,
+          reason:
+            'Supplied pairwise correlation matrix is not positive semi-definite (mathematically inconsistent correlations would permit negative variance).',
+          correlationMap: corrMap,
+        };
+      }
+      if (matrix[i][i] > maxDiag) {
+        maxDiag = matrix[i][i];
+        pivotIdx = i;
+      }
+    }
+
+    // Swap pivot row/column into position k
+    if (pivotIdx !== k) {
+      const tmpRow = matrix[k];
+      matrix[k] = matrix[pivotIdx];
+      matrix[pivotIdx] = tmpRow;
+      for (let i = 0; i < n; i += 1) {
+        const tmp = matrix[i][k];
+        matrix[i][k] = matrix[i][pivotIdx];
+        matrix[i][pivotIdx] = tmp;
+      }
+    }
+
+    const pivot = matrix[k][k];
+    if (pivot <= ZERO_PIVOT_TOL) {
+      // For a PSD matrix, if remaining max diagonal is ~0, all remaining off-diagonals must also be ~0
+      for (let i = k; i < n; i += 1) {
+        for (let j = i + 1; j < n; j += 1) {
+          if (Math.abs(matrix[i][j]) > OFF_DIAG_TOL) {
+            return {
+              valid: false,
+              reason:
+                'Supplied pairwise correlation matrix is not positive semi-definite (rank-deficient zero diagonal paired with non-zero off-diagonal covariance).',
+              correlationMap: corrMap,
+            };
+          }
+        }
+      }
+      break;
+    }
+
+    // Schur complement update on trailing submatrix
+    for (let i = k + 1; i < n; i += 1) {
+      const factor = matrix[i][k] / pivot;
+      for (let j = i; j < n; j += 1) {
+        const updated = matrix[i][j] - factor * matrix[k][j];
+        matrix[i][j] = updated;
+        matrix[j][i] = updated;
+      }
+    }
+  }
+
+  return { valid: true, reason: null, correlationMap: corrMap };
+}
+
 /**
  * General first-order linear combination uncertainty propagation:
  * y = sum(c_i * x_i)
@@ -928,6 +1085,24 @@ export function propagateLinearCombinationUncertainty(
     );
   }
 
+  const psdCheck = validateCorrelationMatrixPsd(
+    terms.map((t) => t.id),
+    correlations
+  );
+  if (!psdCheck.valid) {
+    return createCalculationResult<UncertaintyPropagationResult>({
+      calculationId: 'uncertainty-linear-combination',
+      status: 'invalid_input',
+      data: null,
+      unit: baseUnit,
+      assumptions: [
+        'Pairwise correlation matrices for GUM first-order uncertainty propagation must be symmetric and positive semi-definite (all eigenvalues ≥ 0).',
+      ],
+      warnings: [psdCheck.reason ?? 'Supplied correlation matrix is not positive semi-definite.'],
+      containsSynthetic: Boolean(options.containsSynthetic),
+    });
+  }
+
   let combinedValue = 0;
   let varianceSum = 0;
   const termVariances: number[] = [];
@@ -940,20 +1115,8 @@ export function propagateLinearCombinationUncertainty(
     varianceSum += v;
   }
 
-  // Correlation cross-terms
-  const corrMap = new Map<string, number>();
-  for (const pair of correlations) {
-    if (
-      Number.isFinite(pair.correlationCoefficient) &&
-      pair.correlationCoefficient >= -1 &&
-      pair.correlationCoefficient <= 1
-    ) {
-      const key1 = `${pair.termIdA}::${pair.termIdB}`;
-      const key2 = `${pair.termIdB}::${pair.termIdA}`;
-      corrMap.set(key1, pair.correlationCoefficient);
-      corrMap.set(key2, pair.correlationCoefficient);
-    }
-  }
+  // Correlation cross-terms (already verified PSD above)
+  const corrMap = psdCheck.correlationMap;
 
   let covarianceContribution = 0;
   for (let i = 0; i < terms.length; i += 1) {
@@ -1001,7 +1164,7 @@ export function propagateLinearCombinationUncertainty(
   const correlationAssumptions =
     correlations.length === 0
       ? 'Independent errors assumed (all pairwise correlation coefficients r_ij = 0; no covariance terms supplied).'
-      : `Included ${correlations.length} user-supplied pairwise correlation coefficient(s); remaining pairs treated as uncorrelated (r_ij = 0).`;
+      : `Included ${correlations.length} user-supplied pairwise correlation coefficient(s) verified positive semi-definite; remaining pairs treated as uncorrelated (r_ij = 0).`;
 
   return createCalculationResult<UncertaintyPropagationResult>({
     calculationId: 'uncertainty-linear-combination',
@@ -1090,6 +1253,24 @@ export function propagateMultiplicativeUncertainty(
     );
   }
 
+  const psdCheck = validateCorrelationMatrixPsd(
+    terms.map((t) => t.id),
+    correlations
+  );
+  if (!psdCheck.valid) {
+    return createCalculationResult<UncertaintyPropagationResult>({
+      calculationId: 'uncertainty-multiplicative-power-law',
+      status: 'invalid_input',
+      data: null,
+      unit: options.unit || '',
+      assumptions: [
+        'Pairwise correlation matrices for GUM first-order uncertainty propagation must be symmetric and positive semi-definite (all eigenvalues ≥ 0).',
+      ],
+      warnings: [psdCheck.reason ?? 'Supplied correlation matrix is not positive semi-definite.'],
+      containsSynthetic: Boolean(options.containsSynthetic),
+    });
+  }
+
   let combinedValue = factor;
   for (const term of terms) {
     combinedValue *= Math.pow(term.value, term.coefficientOrExponent);
@@ -1104,17 +1285,7 @@ export function propagateMultiplicativeUncertainty(
   });
   const varianceSum = termVariances.reduce((a, b) => a + b, 0);
 
-  const corrMap = new Map<string, number>();
-  for (const pair of correlations) {
-    if (
-      Number.isFinite(pair.correlationCoefficient) &&
-      pair.correlationCoefficient >= -1 &&
-      pair.correlationCoefficient <= 1
-    ) {
-      corrMap.set(`${pair.termIdA}::${pair.termIdB}`, pair.correlationCoefficient);
-      corrMap.set(`${pair.termIdB}::${pair.termIdA}`, pair.correlationCoefficient);
-    }
-  }
+  const corrMap = psdCheck.correlationMap;
 
   let covarianceContribution = 0;
   for (let i = 0; i < terms.length; i += 1) {
@@ -1545,8 +1716,8 @@ export function evaluateCrossExperimentCompatibility(
   const excludeFlagged = options.excludeFlagged ?? true;
 
   const seriesSummaries: CrossExperimentSeriesSummary[] = [];
-  const allValidValues: number[] = [];
-  const allInputRefs: string[] = [];
+  const allValidEntries: Array<{ value: number; unit: string; id: string }> = [];
+  const seriesMixedUnitErrors: string[] = [];
 
   if (meta.targetDomain === 'survey') {
     for (const { experiment, dataset } of scopeSummary.filteredSurveyDatasets) {
@@ -1591,18 +1762,25 @@ export function evaluateCrossExperimentCompatibility(
           rowUnit = m.concUnit || 'ppm';
         }
 
-        units.add(rowUnit);
         if (typeof val === 'number' && Number.isFinite(val)) {
+          units.add(rowUnit);
           validNumericCount += 1;
           values.push(val);
-          allValidValues.push(val);
-          allInputRefs.push(m.id);
+          allValidEntries.push({ value: val, unit: rowUnit, id: m.id });
         } else {
           missingCount += 1;
         }
       }
 
-      const unitLabel = Array.from(units)[0] || meta.defaultUnit;
+      const hasMixedRowUnits = units.size > 1;
+      if (hasMixedRowUnits) {
+        seriesMixedUnitErrors.push(
+          `Mixed units within ${experiment.experimentId} · ${dataset.title} (${Array.from(units).join(' vs. ')}); numerical pooling blocked.`
+        );
+      }
+      const unitLabel = hasMixedRowUnits
+        ? 'mixed'
+        : Array.from(units)[0] || meta.defaultUnit;
       const isSynth =
         isExperimentSyntheticDemo(experiment) ||
         dataset.isDemonstration ||
@@ -1624,11 +1802,13 @@ export function evaluateCrossExperimentCompatibility(
       const supportSnap = dataset.supportSnapshot || experiment.batch.supportSnapshot;
       const precursorSnap = dataset.precursorSnapshot || experiment.batch.precursorSnapshot;
 
-      const advRes = computeAdvancedDescriptiveStatistics(values, {
-        unit: unitLabel,
-        containsSynthetic: isSynth,
-        excludedCount,
-      });
+      const advRes = hasMixedRowUnits
+        ? { data: null }
+        : computeAdvancedDescriptiveStatistics(values, {
+            unit: unitLabel,
+            containsSynthetic: isSynth,
+            excludedCount,
+          });
 
       const fallbackStats: AdvancedDescriptiveStatsData =
         advRes.data || createEmptyAdvancedDescriptiveStats(missingCount, excludedCount, flaggedCount);
@@ -1694,7 +1874,6 @@ export function evaluateCrossExperimentCompatibility(
           if (excludeFlagged) continue;
         }
         if (m.analyte) analytes.add(m.analyte);
-        if (m.concUnit) units.add(m.concUnit);
 
         const q = m.valueQualifier;
         if (
@@ -1712,16 +1891,25 @@ export function evaluateCrossExperimentCompatibility(
         }
 
         if (typeof m.reportedConc === 'number' && Number.isFinite(m.reportedConc)) {
+          const rowUnit = (m.concUnit || meta.defaultUnit).trim() || meta.defaultUnit;
+          units.add(rowUnit);
           validNumericCount += 1;
           values.push(m.reportedConc);
-          allValidValues.push(m.reportedConc);
-          allInputRefs.push(m.id);
+          allValidEntries.push({ value: m.reportedConc, unit: rowUnit, id: m.id });
         } else {
           missingCount += 1;
         }
       }
 
-      const unitLabel = Array.from(units)[0] || meta.defaultUnit;
+      const hasMixedRowUnits = units.size > 1;
+      if (hasMixedRowUnits) {
+        seriesMixedUnitErrors.push(
+          `Mixed units within ${experiment.experimentId} · ${session.title} (${Array.from(units).join(' vs. ')}); numerical pooling blocked.`
+        );
+      }
+      const unitLabel = hasMixedRowUnits
+        ? 'mixed'
+        : Array.from(units)[0] || meta.defaultUnit;
       const isSynth =
         isExperimentSyntheticDemo(experiment) ||
         session.isDemonstration ||
@@ -1743,11 +1931,13 @@ export function evaluateCrossExperimentCompatibility(
       const supportSnap = experiment.batch.supportSnapshot;
       const precursorSnap = experiment.batch.precursorSnapshot;
 
-      const advRes = computeAdvancedDescriptiveStatistics(values, {
-        unit: unitLabel,
-        containsSynthetic: isSynth,
-        excludedCount,
-      });
+      const advRes = hasMixedRowUnits
+        ? { data: null }
+        : computeAdvancedDescriptiveStatistics(values, {
+            unit: unitLabel,
+            containsSynthetic: isSynth,
+            excludedCount,
+          });
 
       const fallbackStats: AdvancedDescriptiveStatsData =
         advRes.data ||
@@ -1807,8 +1997,11 @@ export function evaluateCrossExperimentCompatibility(
 
       const values = typeof val === 'number' && Number.isFinite(val) ? [val] : [];
       if (values.length > 0) {
-        allValidValues.push(values[0]);
-        allInputRefs.push(experiment.uuid);
+        allValidEntries.push({
+          value: values[0],
+          unit: meta.defaultUnit,
+          id: experiment.uuid,
+        });
       }
 
       const isSynth = isExperimentSyntheticDemo(experiment);
@@ -1875,23 +2068,23 @@ export function evaluateCrossExperimentCompatibility(
     new Set(seriesSummaries.map((s) => s.technique).filter(Boolean))
   );
 
-  const incompatibilityReasons: string[] = [];
+  const incompatibilityReasons: string[] = [...seriesMixedUnitErrors];
   const warnings: string[] = [];
 
-  // Check unit compatibility
+  // Check unit compatibility across selected series
+  const pooledTargetUnit = distinctUnits.find((u) => u !== 'mixed') || meta.defaultUnit;
+  let requiresUnitConversionForPooling = false;
+
   if (distinctUnits.length > 1) {
-    const firstUnit = distinctUnits[0];
     const allUnitsCompatible = distinctUnits.every(
-      (u) => u === firstUnit || areUnitsCompatible(firstUnit, u)
+      (u) => u !== 'mixed' && (u === pooledTargetUnit || areUnitsCompatible(pooledTargetUnit, u))
     );
     if (!allUnitsCompatible) {
       incompatibilityReasons.push(
         `Incompatible measurement units across selected records (${distinctUnits.join(' vs. ')}). Numerical pooling is blocked.`
       );
     } else {
-      warnings.push(
-        `Multiple unit representations detected (${distinctUnits.join(', ')}); inspect unit scaling before pooled comparison.`
-      );
+      requiresUnitConversionForPooling = true;
     }
   }
 
@@ -1919,14 +2112,50 @@ export function evaluateCrossExperimentCompatibility(
     );
   }
 
+  const pooledConvertedValues: number[] = [];
+  const pooledInputRefs: string[] = [];
+  const pooledConversionAssumptions = new Set<string>();
+
+  if (incompatibilityReasons.length === 0 && allValidEntries.length > 0) {
+    for (const entry of allValidEntries) {
+      if (entry.unit === pooledTargetUnit) {
+        pooledConvertedValues.push(entry.value);
+        pooledInputRefs.push(entry.id);
+      } else {
+        const conv = convertUnit(entry.value, entry.unit, pooledTargetUnit);
+        if (!conv.ok || conv.value === null) {
+          incompatibilityReasons.push(
+            conv.error ||
+              `Cannot convert "${entry.unit}" to "${pooledTargetUnit}" for pooled aggregation.`
+          );
+          break;
+        }
+        pooledConvertedValues.push(conv.value);
+        pooledInputRefs.push(entry.id);
+        if (conv.assumptionNote) {
+          pooledConversionAssumptions.add(conv.assumptionNote);
+        }
+      }
+    }
+    if (requiresUnitConversionForPooling && incompatibilityReasons.length === 0) {
+      const assumptionSuffix =
+        pooledConversionAssumptions.size > 0
+          ? ` ${Array.from(pooledConversionAssumptions).join(' ')}`
+          : '';
+      warnings.push(
+        `Multiple compatible units detected (${distinctUnits.join(', ')}); pooled summary values were explicitly converted to ${pooledTargetUnit}.${assumptionSuffix}`
+      );
+    }
+  }
+
   const isNumericallyCompatibleForAggregation =
-    incompatibilityReasons.length === 0 && allValidValues.length > 0;
+    incompatibilityReasons.length === 0 && pooledConvertedValues.length > 0;
 
   const pooledStats = isNumericallyCompatibleForAggregation
-    ? computeAdvancedDescriptiveStatistics(allValidValues, {
+    ? computeAdvancedDescriptiveStatistics(pooledConvertedValues, {
         calculationId: `pooled-comparison-${quantityKey}`,
-        unit: distinctUnits[0] || meta.defaultUnit,
-        inputRefs: allInputRefs,
+        unit: pooledTargetUnit,
+        inputRefs: pooledInputRefs,
         containsSynthetic: scopeSummary.containsSynthetic,
       })
     : null;
@@ -2726,7 +2955,14 @@ export function searchWorkspaceRecords(
           sup.id,
           sup.name,
           sup.composition,
+          sup.materialFamily,
+          sup.crystalPhase,
+          sup.manufacturer,
+          sup.commercialGrade,
           sup.supplierOrGrade,
+          sup.materialHistory,
+          sup.surfaceCharacterizationNotes,
+          ...(sup.alternativeNames ?? []),
           sup.notes
         );
         if (snippet) {
@@ -2735,7 +2971,7 @@ export function searchWorkspaceRecords(
             category: 'support',
             categoryLabel: 'Support Material',
             title: `${sup.name} (${sup.composition})`,
-            subtitle: `BET: ${sup.betSurfaceArea.value ?? 'N/A'} ${sup.betSurfaceArea.unit} · PZC: ${sup.pzc.value ?? 'N/A'}`,
+            subtitle: `${sup.materialFamily ? `${sup.materialFamily} · ` : ''}BET: ${sup.betSurfaceArea.value ?? 'N/A'} ${sup.betSurfaceArea.unit} · PZC: ${sup.pzc.value ?? 'N/A'}`,
             experimentUuid: null,
             experimentIdLabel: null,
             projectId: null,
@@ -2784,7 +3020,12 @@ export function searchWorkspaceRecords(
           prec.name,
           prec.formula,
           prec.metalIdentity,
+          prec.metalFamily,
+          prec.chargeClassification,
+          prec.hydrationState,
+          prec.ionicCharacterNote,
           prec.casNumber,
+          ...(prec.alternativeNames ?? []),
           prec.notes
         );
         if (snippet) {
@@ -2828,6 +3069,64 @@ export function searchWorkspaceRecords(
             });
           }
         }
+      }
+    }
+  }
+
+  // 3b. Published SEA Literature Database (kept strictly separate from experimental records)
+  if (allowCat('literature') && workspace.literatureDatabase) {
+    const litDb = workspace.literatureDatabase;
+    for (const pub of litDb.publications || []) {
+      const pubMaterials = (litDb.materials || []).filter(
+        (m) => m.publicationId === pub.id
+      );
+      const pubObs = (litDb.observations || []).filter(
+        (o) => o.publicationId === pub.id
+      );
+      const pubFindings = (litDb.findings || []).filter(
+        (f) => f.publicationId === pub.id
+      );
+      const litHit = matches(
+        pub.id,
+        pub.citationKey,
+        pub.title,
+        pub.authors.join(' '),
+        pub.year !== null ? String(pub.year) : null,
+        pub.journal,
+        pub.doi,
+        pub.topicTags.join(' '),
+        pub.verificationStatus,
+        ...pubMaterials.flatMap((m) => [
+          m.reportedMaterialIdentity,
+          m.chemicalComposition,
+        ]),
+        ...pubObs.flatMap((o) => [
+          o.materialLabel,
+          o.metalIdentity,
+          o.quantityLabel,
+          o.measurementMethod,
+        ]),
+        ...pubFindings.map((f) => `${f.researchTopic} ${f.paraphrasedFinding}`)
+      );
+      if (litHit) {
+        const firstAuthor = pub.authors[0] || pub.citationKey;
+        const yearLabel = pub.year !== null ? String(pub.year) : 'n.d.';
+        results.push({
+          id: `lit-${pub.id}`,
+          category: 'literature',
+          categoryLabel: 'Published Literature',
+          title: `${firstAuthor.split(',')[0]} (${yearLabel}) — ${pub.title}`,
+          subtitle: `${pub.journal}${pub.doi ? ` · DOI: ${pub.doi}` : ''} · ${pubObs.length} obs`,
+          experimentUuid: null,
+          experimentIdLabel: null,
+          projectId: null,
+          projectLabel: pub.citationKey,
+          matchingSnippet: litHit,
+          provenance: 'literature_reference',
+          isAvailable: true,
+          targetModule: 'databases',
+          targetRecordId: pub.id,
+        });
       }
     }
   }

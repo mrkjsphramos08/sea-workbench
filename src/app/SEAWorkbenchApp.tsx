@@ -258,12 +258,25 @@ export function SEAWorkbenchApp() {
               <DatabasesWorkspace
                 precursors={store.precursors}
                 supports={store.supports}
+                literatureDatabase={store.literatureDatabase}
+                requestedTab={store.navigationContext.databasesTab}
+                navigationNonce={store.navigationContext.navigationNonce}
+                highlightRecordId={store.navigationContext.highlightRecordId}
                 onAddPrecursor={store.addPrecursor}
                 onUpdatePrecursor={store.updatePrecursor}
                 onDeletePrecursor={store.deletePrecursor}
                 onAddSupport={store.addSupport}
                 onUpdateSupport={store.updateSupport}
                 onDeleteSupport={store.deleteSupport}
+                onAddLiteraturePublication={store.addLiteraturePublication}
+                onUpdateLiteraturePublication={store.updateLiteraturePublication}
+                onDeleteLiteraturePublication={store.deleteLiteraturePublication}
+                onAddLiteratureObservation={store.addLiteratureObservation}
+                onUpdateLiteratureObservation={store.updateLiteratureObservation}
+                onImportLiteratureRecords={store.importLiteratureRecords}
+                onAdoptLiteratureReferenceForSupport={
+                  store.adoptLiteratureReferenceForSupport
+                }
               />
             )}
 
@@ -362,6 +375,13 @@ export function SEAWorkbenchApp() {
                 supports={store.supports}
                 precursors={store.precursors}
                 experimentTemplates={store.experimentTemplates ?? []}
+                saveStatus={store.saveStatus}
+                onNavigateToContext={(target) =>
+                  store.navigateToContext({
+                    ...target,
+                    experimentUuid: activeExperiment.uuid,
+                  })
+                }
                 onUpdateMeta={(patch) =>
                   store.updateExperimentMeta(activeExperiment.uuid, patch)
                 }
@@ -467,6 +487,14 @@ export function SEAWorkbenchApp() {
                     | null
                 }
                 navigationNonce={store.navigationContext.navigationNonce}
+                highlightRecordId={store.navigationContext.highlightRecordId}
+                onNavigateToContext={(target) =>
+                  store.navigateToContext({
+                    ...target,
+                    highlightRecordId: target.highlightRecordId ?? undefined,
+                    experimentUuid: activeExperiment.uuid,
+                  })
+                }
                 onSelectDataset={(datasetId) =>
                   store.selectSurveyDataset(activeExperiment.uuid, datasetId)
                 }
@@ -513,6 +541,12 @@ export function SEAWorkbenchApp() {
                     activeExperiment.uuid,
                     rowId,
                     patch
+                  )
+                }
+                onApplyRowPatches={(patches) =>
+                  store.applySurveyMeasurementPatches(
+                    activeExperiment.uuid,
+                    patches
                   )
                 }
                 onDeleteRow={(rowId) =>
@@ -612,6 +646,14 @@ export function SEAWorkbenchApp() {
                     | null
                 }
                 navigationNonce={store.navigationContext.navigationNonce}
+                highlightRecordId={store.navigationContext.highlightRecordId}
+                onNavigateToContext={(target) =>
+                  store.navigateToContext({
+                    ...target,
+                    highlightRecordId: target.highlightRecordId ?? undefined,
+                    experimentUuid: activeExperiment.uuid,
+                  })
+                }
                 onSelectSession={(sessionId) =>
                   store.selectAnalyticalSession(activeExperiment.uuid, sessionId)
                 }
@@ -735,6 +777,12 @@ export function SEAWorkbenchApp() {
                     activeExperiment.uuid,
                     rowId,
                     patch
+                  )
+                }
+                onApplySamplePatches={(patches) =>
+                  store.applyAnalyticalSamplePatches(
+                    activeExperiment.uuid,
+                    patches
                   )
                 }
                 onDeleteSample={(rowId) =>
@@ -910,6 +958,7 @@ export function SEAWorkbenchApp() {
                 experiment={activeExperiment}
                 allExperiments={store.experiments}
                 projects={store.projects}
+                literatureDatabase={store.literatureDatabase}
                 onUpdateReportConfig={(patch) =>
                   store.updateReportConfig(activeExperiment.uuid, patch)
                 }

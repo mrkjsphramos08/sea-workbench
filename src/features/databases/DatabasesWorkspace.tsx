@@ -1,18 +1,40 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { BookOpen, ExternalLink, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import {
+  LiteratureDatabaseState,
+  LiteratureObservation,
+  LiteraturePublication,
   Precursor,
   PrecursorChargeClass,
+  PrecursorMetalFamily,
   ReferenceProperty,
   ReferenceSourceType,
   ScientificReference,
   Support,
+  SupportMaterialFamily,
   VerificationStatus,
 } from '../../domain/models/types';
 import { generateUuid } from '../../data/demo/demoWorkspace';
 import { formatScientificNumber } from '../../domain/calculations/seaMath';
+import {
+  PRECURSOR_METAL_FAMILIES,
+  SUPPORT_MATERIAL_FAMILIES,
+  filterPrecursorsCatalog,
+  filterSupportsCatalog,
+  findDuplicatePrecursorCandidate,
+  findDuplicateSupportCandidate,
+} from '../../domain/materials/materialsEngine';
+import {
+  LITERATURE_VERIFICATION_LABELS,
+  LiteratureImportValidationResult,
+  formatAuthorYearCitation,
+  formatObservationValueDisplay,
+  formatSourceLocation,
+} from '../../domain/literature/literatureEngine';
+import { createInitialCuratedLiteratureDatabase } from '../../data/literature/curatedSeaLiterature';
+import { LiteratureDatabaseTab } from './LiteratureDatabaseTab';
 import {
   Button,
   ConfirmDialog,
@@ -29,10 +51,11 @@ import {
   inputBaseClass,
 } from '../../components/ui/Primitives';
 
-type DbTab = 'precursors' | 'supports';
+type DbTab = 'supports' | 'precursors' | 'literature';
 const DB_TABS: ReadonlyArray<{ id: DbTab }> = [
-  { id: 'precursors' },
   { id: 'supports' },
+  { id: 'precursors' },
+  { id: 'literature' },
 ];
 
 const VERIFICATION_OPTIONS: VerificationStatus[] = [
@@ -140,6 +163,25 @@ function ReferencePropertyBlock({
         {prop.notes && (
           <div>
             <span className="text-[#6B7280]">Notes:</span> {prop.notes}
+          </div>
+        )}
+        {prop.literatureRef && (
+          <div className="mt-1.5 pt-1.5 border-t border-[#E5E7EB] text-[11px] text-[#0F52BA]">
+            <span className="font-medium">
+              Study Ref: {prop.literatureRef.citationLabel}
+            </span>{' '}
+            · {prop.literatureRef.sourceLocation} ·{' '}
+            {LITERATURE_VERIFICATION_LABELS[prop.literatureRef.verificationStatus]}
+            {prop.literatureRef.doi && (
+              <a
+                href={`https://doi.org/${prop.literatureRef.doi}`}
+                target="_blank"
+                rel="noreferrer"
+                className="ml-1.5 inline-flex items-center gap-0.5 font-mono underline"
+              >
+                DOI <ExternalLink className="w-2.5 h-2.5" />
+              </a>
+            )}
           </div>
         )}
       </div>
@@ -382,15 +424,30 @@ function StructuredReferenceEditor({
 export function DatabasesWorkspace({
   precursors,
   supports,
+  literatureDatabase,
+  requestedTab,
+  navigationNonce,
+  highlightRecordId,
   onAddPrecursor,
   onUpdatePrecursor,
   onDeletePrecursor,
   onAddSupport,
   onUpdateSupport,
   onDeleteSupport,
+  onAddLiteraturePublication,
+  onUpdateLiteraturePublication,
+  onDeleteLiteraturePublication,
+  onAddLiteratureObservation,
+  onUpdateLiteratureObservation,
+  onImportLiteratureRecords,
+  onAdoptLiteratureReferenceForSupport,
 }: {
   precursors: Precursor[];
   supports: Support[];
+  literatureDatabase?: LiteratureDatabaseState;
+  requestedTab?: DbTab | null;
+  navigationNonce?: number;
+  highlightRecordId?: string | null;
   onAddPrecursor: (
     p: Omit<Precursor, 'id' | 'createdAt' | 'updatedAt'>
   ) => Precursor;
@@ -399,13 +456,77 @@ export function DatabasesWorkspace({
   onAddSupport: (s: Omit<Support, 'id' | 'createdAt' | 'updatedAt'>) => Support;
   onUpdateSupport: (id: string, patch: Partial<Support>) => void;
   onDeleteSupport: (id: string) => void;
+  onAddLiteraturePublication?: (
+    pub: Omit<LiteraturePublication, 'id' | 'isCuratedSeed' | 'revisionHistory'>
+  ) => LiteraturePublication;
+  onUpdateLiteraturePublication?: (
+    publicationId: string,
+    patch: Partial<
+      Pick<
+        LiteraturePublication,
+        'verificationStatus' | 'fullTextAccess' | 'accessLimitations'
+      >
+    >,
+    reason?: string
+  ) => void;
+  onDeleteLiteraturePublication?: (publicationId: string) => void;
+  onAddLiteratureObservation?: (
+    obs: Omit<LiteratureObservation, 'id' | 'isCuratedSeed' | 'revisionHistory'>
+  ) => LiteratureObservation;
+  onUpdateLiteratureObservation?: (
+    observationId: string,
+    patch: Partial<
+      Pick<
+        LiteratureObservation,
+        | 'reportedValue'
+        | 'reportedValueRange'
+        | 'originalUnit'
+        | 'reportedUncertainty'
+        | 'measurementMethod'
+        | 'measurementContext'
+        | 'sourceLocation'
+        | 'extractionMethod'
+        | 'isApproximate'
+        | 'verificationStatus'
+        | 'researcherNotes'
+      >
+    >,
+    reason?: string
+  ) => void;
+  onImportLiteratureRecords?: (result: LiteratureImportValidationResult) => void;
+  onAdoptLiteratureReferenceForSupport?: (params: {
+    supportId: string;
+    field: 'betSurfaceArea' | 'pzc';
+    observationId: string;
+  }) => void;
 }) {
-  const [tab, setTab] = useState<DbTab>('precursors');
+  const litDb = useMemo(
+    () => literatureDatabase ?? createInitialCuratedLiteratureDatabase(),
+    [literatureDatabase]
+  );
+
+  const [tab, setTab] = useState<DbTab>(requestedTab ?? 'supports');
+  const [focusedLitPubId, setFocusedLitPubId] = useState<string | null>(
+    requestedTab === 'literature' ? (highlightRecordId ?? null) : null
+  );
   const [search, setSearch] = useState('');
   const [verificationFilter, setVerificationFilter] = useState<
     VerificationStatus | 'All'
   >('All');
+  const [supportFamilyFilter, setSupportFamilyFilter] = useState<
+    SupportMaterialFamily | 'all'
+  >('all');
+  const [crystalPhaseFilter, setCrystalPhaseFilter] = useState<string>('all');
+  const [commercialGradeFilter, setCommercialGradeFilter] = useState<
+    'all' | 'commercial_grade' | 'study_specific' | 'reference_only'
+  >('all');
+  const [metalFamilyFilter, setMetalFamilyFilter] = useState<
+    PrecursorMetalFamily | 'all'
+  >('all');
+  const [metalIdentityFilter, setMetalIdentityFilter] = useState<string>('all');
+  const [chargeFilter, setChargeFilter] = useState<PrecursorChargeClass | 'all'>('all');
   const [sortAsc, setSortAsc] = useState(true);
+  const [modalError, setModalError] = useState<string | null>(null);
 
   const [selectedPrecursorId, setSelectedPrecursorId] = useState<string | null>(
     precursors[0]?.id ?? null
@@ -413,6 +534,22 @@ export function DatabasesWorkspace({
   const [selectedSupportId, setSelectedSupportId] = useState<string | null>(
     supports[0]?.id ?? null
   );
+
+  const navSyncKey = `${requestedTab ?? ''}|${highlightRecordId ?? ''}|${navigationNonce ?? ''}`;
+  const [prevNavSyncKey, setPrevNavSyncKey] = useState(navSyncKey);
+  if (navSyncKey !== prevNavSyncKey) {
+    setPrevNavSyncKey(navSyncKey);
+    if (requestedTab) {
+      setTab(requestedTab);
+      if (requestedTab === 'literature' && highlightRecordId) {
+        setFocusedLitPubId(highlightRecordId);
+      } else if (requestedTab === 'supports' && highlightRecordId) {
+        setSelectedSupportId(highlightRecordId);
+      } else if (requestedTab === 'precursors' && highlightRecordId) {
+        setSelectedPrecursorId(highlightRecordId);
+      }
+    }
+  }
 
   // Modal state for Precursor editor
   const [precModalOpen, setPrecModalOpen] = useState(false);
@@ -423,8 +560,11 @@ export function DatabasesWorkspace({
     name: '',
     formula: '',
     metalIdentity: '',
+    metalFamily: 'Platinum Group Metals',
     chargeClassification: 'Cationic',
     casNumber: '',
+    hydrationState: '',
+    ionicCharacterNote: '',
     molarMass: emptyRefProp('g/mol'),
     metalWeightFraction: emptyRefProp('wt%'),
     purity: emptyRefProp('%'),
@@ -443,12 +583,18 @@ export function DatabasesWorkspace({
   >({
     name: '',
     composition: '',
+    materialFamily: 'Silica-Based',
+    crystalPhase: '',
+    manufacturer: '',
+    commercialGrade: '',
+    materialHistory: '',
     supplierOrGrade: '',
     betSurfaceArea: emptyRefProp('m²/g'),
     pzc: emptyRefProp('pH'),
     poreVolume: emptyRefProp('cm³/g'),
     particleSizeRange: '',
     measurementConditions: '',
+    surfaceCharacterizationNotes: '',
     verificationStatus: 'unverified',
     provenance: 'user_entered',
     references: [],
@@ -464,49 +610,82 @@ export function DatabasesWorkspace({
     name: string;
   } | null>(null);
 
+  const distinctMetalIdentities = useMemo(() => {
+    const set = new Set<string>();
+    for (const p of precursors) {
+      if (p.metalIdentity && p.metalIdentity.trim()) {
+        set.add(p.metalIdentity.trim());
+      }
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [precursors]);
+
+  const distinctCrystalPhaseOptions = [
+    { value: 'all', label: 'All Crystal Phases' },
+    { value: 'Amorphous', label: 'Amorphous / Non-Crystalline' },
+    { value: 'Mesoporous', label: 'Ordered Mesoporous (SBA-15 / MCM-41 / KIT-6)' },
+    { value: 'Gamma', label: 'Gamma Phase (γ-Al2O3)' },
+    { value: 'Alpha', label: 'Alpha / Corundum (α-Al2O3 / α-Fe2O3)' },
+    { value: 'Delta', label: 'Delta Phase (δ-Al2O3)' },
+    { value: 'Theta', label: 'Theta Phase (θ-Al2O3)' },
+    { value: 'Boehmite', label: 'Boehmite (γ-AlOOH)' },
+    { value: 'Anatase', label: 'Anatase (TiO2)' },
+    { value: 'Rutile', label: 'Rutile / Cassiterite (TiO2 / SnO2)' },
+    { value: 'Monoclinic', label: 'Monoclinic (m-ZrO2)' },
+    { value: 'Tetragonal', label: 'Tetragonal (t-ZrO2)' },
+    { value: 'Fluorite', label: 'Cubic Fluorite (CeO2)' },
+    { value: 'Periclase', label: 'Cubic Periclase (MgO)' },
+    { value: 'Wurtzite', label: 'Hexagonal Wurtzite (ZnO)' },
+    { value: 'Spinel', label: 'Spinel / Inverse Spinel (MgAl2O4 / Fe3O4)' },
+    { value: 'Faujasite', label: 'Zeolite FAU / *BEA / MFI' },
+    { value: 'Graphit', label: 'Graphitic / Turbostratic Carbon' },
+    { value: 'Layered', label: 'Layered Cathode Oxide (LCO / NMC / NCA)' },
+    { value: 'Olivine', label: 'Olivine (LFP)' },
+  ];
+
   const filteredPrecursors = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return precursors
-      .filter((p) => {
-        if (
-          verificationFilter !== 'All' &&
-          p.verificationStatus !== verificationFilter
-        ) {
-          return false;
-        }
-        if (q) {
-          const hay =
-            `${p.name} ${p.formula} ${p.metalIdentity} ${p.casNumber} ${p.chargeClassification}`.toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
-        return true;
-      })
-      .sort((a, b) =>
-        sortAsc ? a.name.localeCompare(b.name) : b.name.localeCompare(a.name)
-      );
-  }, [precursors, search, verificationFilter, sortAsc]);
+    const filtered = filterPrecursorsCatalog(precursors, {
+      searchQuery: search,
+      metalFamily: metalFamilyFilter,
+      metalIdentity: metalIdentityFilter,
+      chargeClassification: chargeFilter,
+      verificationStatus:
+        verificationFilter === 'All' ? 'all' : verificationFilter,
+    });
+    return [...filtered].sort((a, b) =>
+      sortAsc ? a.name.localeCompare(b.name) : b.name.localeCompare(a.name)
+    );
+  }, [
+    precursors,
+    search,
+    metalFamilyFilter,
+    metalIdentityFilter,
+    chargeFilter,
+    verificationFilter,
+    sortAsc,
+  ]);
 
   const filteredSupports = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return supports
-      .filter((s) => {
-        if (
-          verificationFilter !== 'All' &&
-          s.verificationStatus !== verificationFilter
-        ) {
-          return false;
-        }
-        if (q) {
-          const hay =
-            `${s.name} ${s.composition} ${s.supplierOrGrade}`.toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
-        return true;
-      })
-      .sort((a, b) =>
-        sortAsc ? a.name.localeCompare(b.name) : b.name.localeCompare(a.name)
-      );
-  }, [supports, search, verificationFilter, sortAsc]);
+    const filtered = filterSupportsCatalog(supports, {
+      searchQuery: search,
+      materialFamily: supportFamilyFilter,
+      crystalPhase: crystalPhaseFilter,
+      commercialGradeFilter,
+      verificationStatus:
+        verificationFilter === 'All' ? 'all' : verificationFilter,
+    });
+    return [...filtered].sort((a, b) =>
+      sortAsc ? a.name.localeCompare(b.name) : b.name.localeCompare(a.name)
+    );
+  }, [
+    supports,
+    search,
+    supportFamilyFilter,
+    crystalPhaseFilter,
+    commercialGradeFilter,
+    verificationFilter,
+    sortAsc,
+  ]);
 
   const activePrecursor =
     precursors.find((p) => p.id === selectedPrecursorId) ??
@@ -519,12 +698,16 @@ export function DatabasesWorkspace({
 
   const openAddPrecursor = () => {
     setEditingPrecId(null);
+    setModalError(null);
     setPrecDraft({
       name: '',
       formula: '',
       metalIdentity: '',
+      metalFamily: 'Platinum Group Metals',
       chargeClassification: 'Cationic',
       casNumber: '',
+      hydrationState: '',
+      ionicCharacterNote: '',
       molarMass: emptyRefProp('g/mol'),
       metalWeightFraction: emptyRefProp('wt%'),
       purity: emptyRefProp('%'),
@@ -540,12 +723,17 @@ export function DatabasesWorkspace({
 
   const openEditPrecursor = (p: Precursor) => {
     setEditingPrecId(p.id);
+    setModalError(null);
     setPrecDraft({
       name: p.name,
       formula: p.formula,
       metalIdentity: p.metalIdentity,
+      metalFamily: p.metalFamily ?? 'Platinum Group Metals',
       chargeClassification: p.chargeClassification,
       casNumber: p.casNumber,
+      hydrationState: p.hydrationState ?? '',
+      ionicCharacterNote: p.ionicCharacterNote ?? '',
+      alternativeNames: p.alternativeNames,
       molarMass: { ...p.molarMass },
       metalWeightFraction: { ...p.metalWeightFraction },
       purity: { ...p.purity },
@@ -553,6 +741,7 @@ export function DatabasesWorkspace({
       verificationStatus: p.verificationStatus,
       provenance: p.provenance,
       references: [...p.references],
+      linkedLiteratureIds: p.linkedLiteratureIds,
       notes: p.notes,
     });
     setRefDraft(emptyReferenceDraft());
@@ -562,6 +751,26 @@ export function DatabasesWorkspace({
   const savePrecursor = (e: React.FormEvent) => {
     e.preventDefault();
     if (!precDraft.name.trim() || !precDraft.formula.trim()) return;
+    const duplicate = findDuplicatePrecursorCandidate(
+      precursors,
+      {
+        id: editingPrecId ?? '',
+        name: precDraft.name,
+        formula: precDraft.formula,
+        casNumber: precDraft.casNumber,
+        hydrationState: precDraft.hydrationState,
+        chargeClassification: precDraft.chargeClassification,
+        metalIdentity: precDraft.metalIdentity,
+      },
+      editingPrecId ?? undefined
+    );
+    if (duplicate) {
+      setModalError(
+        `A precursor with identical identity already exists: "${duplicate.name}" (${duplicate.formula}). Edit the existing record or distinguish its hydration state / formula.`
+      );
+      return;
+    }
+    setModalError(null);
     if (editingPrecId) {
       onUpdatePrecursor(editingPrecId, precDraft);
       setSelectedPrecursorId(editingPrecId);
@@ -574,15 +783,22 @@ export function DatabasesWorkspace({
 
   const openAddSupport = () => {
     setEditingSuppId(null);
+    setModalError(null);
     setSuppDraft({
       name: '',
       composition: '',
+      materialFamily: 'Silica-Based',
+      crystalPhase: '',
+      manufacturer: '',
+      commercialGrade: '',
+      materialHistory: '',
       supplierOrGrade: '',
       betSurfaceArea: emptyRefProp('m²/g'),
       pzc: emptyRefProp('pH'),
       poreVolume: emptyRefProp('cm³/g'),
       particleSizeRange: '',
       measurementConditions: '',
+      surfaceCharacterizationNotes: '',
       verificationStatus: 'unverified',
       provenance: 'user_entered',
       references: [],
@@ -594,18 +810,28 @@ export function DatabasesWorkspace({
 
   const openEditSupport = (s: Support) => {
     setEditingSuppId(s.id);
+    setModalError(null);
     setSuppDraft({
       name: s.name,
       composition: s.composition,
+      materialFamily: s.materialFamily ?? 'Silica-Based',
+      crystalPhase: s.crystalPhase ?? '',
+      manufacturer: s.manufacturer ?? '',
+      commercialGrade: s.commercialGrade ?? '',
+      materialHistory: s.materialHistory ?? '',
+      alternativeNames: s.alternativeNames,
       supplierOrGrade: s.supplierOrGrade,
       betSurfaceArea: { ...s.betSurfaceArea },
       pzc: { ...s.pzc },
       poreVolume: { ...s.poreVolume },
+      poreDiameter: s.poreDiameter ? { ...s.poreDiameter } : undefined,
       particleSizeRange: s.particleSizeRange,
       measurementConditions: s.measurementConditions,
+      surfaceCharacterizationNotes: s.surfaceCharacterizationNotes ?? '',
       verificationStatus: s.verificationStatus,
       provenance: s.provenance,
       references: [...s.references],
+      linkedLiteratureIds: s.linkedLiteratureIds,
       notes: s.notes,
     });
     setRefDraft(emptyReferenceDraft());
@@ -615,6 +841,26 @@ export function DatabasesWorkspace({
   const saveSupport = (e: React.FormEvent) => {
     e.preventDefault();
     if (!suppDraft.name.trim() || !suppDraft.composition.trim()) return;
+    const duplicate = findDuplicateSupportCandidate(
+      supports,
+      {
+        id: editingSuppId ?? '',
+        name: suppDraft.name,
+        composition: suppDraft.composition,
+        crystalPhase: suppDraft.crystalPhase,
+        manufacturer: suppDraft.manufacturer,
+        commercialGrade: suppDraft.commercialGrade,
+        supplierOrGrade: suppDraft.supplierOrGrade,
+      },
+      editingSuppId ?? undefined
+    );
+    if (duplicate) {
+      setModalError(
+        `A support with identical identity already exists: "${duplicate.name}" (${duplicate.supplierOrGrade || duplicate.composition}). Edit the existing record or specify a distinct commercial grade, lot, or crystal phase.`
+      );
+      return;
+    }
+    setModalError(null);
     if (editingSuppId) {
       onUpdateSupport(editingSuppId, suppDraft);
       setSelectedSupportId(editingSuppId);
@@ -668,11 +914,45 @@ export function DatabasesWorkspace({
     setRefDraft(emptyReferenceDraft());
   };
 
+  const activeSupportLiteratureObs = useMemo(() => {
+    if (!activeSupport) return [];
+    const comp = activeSupport.composition.toLowerCase();
+    const name = activeSupport.name.toLowerCase();
+    const linkedIds = new Set(activeSupport.linkedLiteratureIds ?? []);
+    const pubMap = new Map(litDb.publications.map((p) => [p.id, p]));
+    return litDb.observations
+      .filter((obs) => {
+        if (
+          obs.scientificQuantity !== 'pzc' &&
+          obs.scientificQuantity !== 'bet_surface_area' &&
+          obs.scientificQuantity !== 'max_metal_uptake'
+        ) {
+          return false;
+        }
+        if (linkedIds.has(obs.publicationId)) return true;
+        const ml = obs.materialLabel.toLowerCase();
+        return (
+          (comp.includes('sio2') && (ml.includes('silica') || ml.includes('sio2'))) ||
+          (name.includes('silica') && (ml.includes('silica') || ml.includes('sio2'))) ||
+          (comp.includes('al2o3') && (ml.includes('alumina') || ml.includes('al2o3'))) ||
+          (name.includes('alumina') && (ml.includes('alumina') || ml.includes('al2o3'))) ||
+          ((comp.includes('c') || name.includes('carbon')) && ml.includes('carbon'))
+        );
+      })
+      .map((obs) => ({
+        obs,
+        pub: pubMap.get(obs.publicationId) ?? null,
+      }))
+      .filter((x): x is { obs: LiteratureObservation; pub: LiteraturePublication } =>
+        Boolean(x.pub)
+      );
+  }, [activeSupport, litDb]);
+
   return (
     <div className="space-y-3">
       <WorkspaceHeader
         title="Materials"
-        description="Metal precursors and oxide/carbon supports with structured references and immutable experiment snapshots."
+        description="Oxide/carbon supports, metal precursors, and peer-reviewed SEA literature with source-level traceability."
         actions={
           <>
             <div
@@ -681,6 +961,20 @@ export function DatabasesWorkspace({
               onKeyDown={(e) => handleTabListKeyDown(e, DB_TABS, tab, setTab)}
               className="inline-flex items-center p-0.5 bg-[#F3F4F6] border border-[#E5E7EB] rounded-[6px]"
             >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'supports'}
+                tabIndex={tab === 'supports' ? 0 : -1}
+                onClick={() => setTab('supports')}
+                className={`px-2.5 py-1 text-[12px] font-medium rounded-[4px] transition-colors cursor-pointer ${
+                  tab === 'supports'
+                    ? 'bg-white text-[#0F52BA] border border-[#E5E7EB]'
+                    : 'text-[#4B5563] hover:text-[#111827] border border-transparent'
+                }`}
+              >
+                Supports ({supports.length})
+              </button>
               <button
                 type="button"
                 role="tab"
@@ -698,82 +992,281 @@ export function DatabasesWorkspace({
               <button
                 type="button"
                 role="tab"
-                aria-selected={tab === 'supports'}
-                tabIndex={tab === 'supports' ? 0 : -1}
-                onClick={() => setTab('supports')}
+                aria-selected={tab === 'literature'}
+                tabIndex={tab === 'literature' ? 0 : -1}
+                onClick={() => setTab('literature')}
                 className={`px-2.5 py-1 text-[12px] font-medium rounded-[4px] transition-colors cursor-pointer ${
-                  tab === 'supports'
+                  tab === 'literature'
                     ? 'bg-white text-[#0F52BA] border border-[#E5E7EB]'
                     : 'text-[#4B5563] hover:text-[#111827] border border-transparent'
                 }`}
               >
-                Supports ({supports.length})
+                Literature ({litDb.publications.length})
               </button>
             </div>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={tab === 'precursors' ? openAddPrecursor : openAddSupport}
-            >
-              <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
-              {tab === 'precursors' ? 'Add Precursor' : 'Add Support'}
-            </Button>
+            {tab !== 'literature' && (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={tab === 'precursors' ? openAddPrecursor : openAddSupport}
+              >
+                <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
+                {tab === 'precursors' ? 'Add Precursor' : 'Add Support'}
+              </Button>
+            )}
           </>
         }
       />
 
-      {/* Master-Detail Split with inline search bar inside table panel */}
+      {tab === 'literature' ? (
+        <LiteratureDatabaseTab
+          database={litDb}
+          supports={supports}
+          highlightPublicationId={focusedLitPubId}
+          navigationNonce={navigationNonce}
+          onAddPublication={(pub) =>
+            onAddLiteraturePublication
+              ? onAddLiteraturePublication(pub)
+              : ({
+                  ...pub,
+                  id: generateUuid('LIT-USR'),
+                  isCuratedSeed: false,
+                  revisionHistory: [],
+                } as LiteraturePublication)
+          }
+          onUpdatePublication={(id, patch, reason) =>
+            onUpdateLiteraturePublication?.(id, patch, reason)
+          }
+          onDeletePublication={(id) => onDeleteLiteraturePublication?.(id)}
+          onAddObservation={(obs) =>
+            onAddLiteratureObservation
+              ? onAddLiteratureObservation(obs)
+              : ({
+                  ...obs,
+                  id: generateUuid('LOBS-USR'),
+                  isCuratedSeed: false,
+                  revisionHistory: [],
+                } as LiteratureObservation)
+          }
+          onUpdateObservation={(id, patch, reason) =>
+            onUpdateLiteratureObservation?.(id, patch, reason)
+          }
+          onImportRecords={(res) => onImportLiteratureRecords?.(res)}
+          onAdoptReferenceForSupport={(params) =>
+            onAdoptLiteratureReferenceForSupport?.(params)
+          }
+        />
+      ) : (
+      /* Master-Detail Split with inline search bar inside table panel */
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
         {/* Table List (7 cols) */}
         <Panel className="lg:col-span-7 overflow-hidden">
-          <div className="px-3 py-2 border-b border-[#E5E7EB] bg-[#F8F9FA] grid grid-cols-1 sm:grid-cols-12 gap-2">
-            <div className="sm:col-span-6 relative">
-              <Search
-                className="w-3.5 h-3.5 text-[#6B7280] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                strokeWidth={1.75}
-              />
-              <input
-                type="search"
-                aria-label={`Search ${tab}`}
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder={
-                  tab === 'precursors'
-                    ? 'Filter precursor, formula, metal, CAS...'
-                    : 'Filter support, composition, grade...'
-                }
-                className={`${inputBaseClass} h-8 pl-8 text-[12.5px] bg-white`}
-              />
+          <div className="px-3 py-2 border-b border-[#E5E7EB] bg-[#F8F9FA] space-y-2">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+              <div className="sm:col-span-6 relative">
+                <Search
+                  className="w-3.5 h-3.5 text-[#6B7280] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                  strokeWidth={1.75}
+                />
+                <input
+                  type="search"
+                  aria-label={`Search ${tab}`}
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder={
+                    tab === 'precursors'
+                      ? 'Filter precursor, formula, metal, CAS, species...'
+                      : 'Filter support, composition, phase, grade, manufacturer...'
+                  }
+                  className={`${inputBaseClass} h-8 pl-8 text-[12.5px] bg-white`}
+                />
+              </div>
+              <div className="sm:col-span-3">
+                <select
+                  aria-label="Filter by verification status"
+                  value={verificationFilter}
+                  onChange={(e) =>
+                    setVerificationFilter(
+                      e.target.value as VerificationStatus | 'All'
+                    )
+                  }
+                  className={`${inputBaseClass} h-8 text-[12px] bg-white`}
+                >
+                  <option value="All">All Verification Statuses</option>
+                  {VERIFICATION_OPTIONS.map((v) => (
+                    <option key={v} value={v}>
+                      {VERIFICATION_LABELS[v]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="sm:col-span-3">
+                <select
+                  aria-label="Sort materials"
+                  value={sortAsc ? 'asc' : 'desc'}
+                  onChange={(e) => setSortAsc(e.target.value === 'asc')}
+                  className={`${inputBaseClass} h-8 text-[12px] bg-white`}
+                >
+                  <option value="asc">Name (A–Z)</option>
+                  <option value="desc">Name (Z–A)</option>
+                </select>
+              </div>
             </div>
-            <div className="sm:col-span-3">
-              <select
-                aria-label="Filter by verification status"
-                value={verificationFilter}
-                onChange={(e) =>
-                  setVerificationFilter(
-                    e.target.value as VerificationStatus | 'All'
-                  )
-                }
-                className={`${inputBaseClass} h-8 text-[12.5px] bg-white`}
-              >
-                <option value="All">All Statuses</option>
-                {VERIFICATION_OPTIONS.map((v) => (
-                  <option key={v} value={v}>
-                    {VERIFICATION_LABELS[v]}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="sm:col-span-3">
-              <select
-                aria-label="Sort materials"
-                value={sortAsc ? 'asc' : 'desc'}
-                onChange={(e) => setSortAsc(e.target.value === 'asc')}
-                className={`${inputBaseClass} h-8 text-[12.5px] bg-white`}
-              >
-                <option value="asc">Name (A–Z)</option>
-                <option value="desc">Name (Z–A)</option>
-              </select>
+
+            {tab === 'supports' ? (
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                <div className="sm:col-span-4">
+                  <select
+                    aria-label="Filter by support material family"
+                    value={supportFamilyFilter}
+                    onChange={(e) =>
+                      setSupportFamilyFilter(
+                        e.target.value as SupportMaterialFamily | 'all'
+                      )
+                    }
+                    className={`${inputBaseClass} h-7 text-[11.5px] bg-white`}
+                  >
+                    <option value="all">All Material Families ({supports.length})</option>
+                    {SUPPORT_MATERIAL_FAMILIES.map((fam) => (
+                      <option key={fam} value={fam}>
+                        {fam}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="sm:col-span-4">
+                  <select
+                    aria-label="Filter by crystal phase"
+                    value={crystalPhaseFilter}
+                    onChange={(e) => setCrystalPhaseFilter(e.target.value)}
+                    className={`${inputBaseClass} h-7 text-[11.5px] bg-white`}
+                  >
+                    {distinctCrystalPhaseOptions.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="sm:col-span-4">
+                  <select
+                    aria-label="Filter by commercial grade or source category"
+                    value={commercialGradeFilter}
+                    onChange={(e) =>
+                      setCommercialGradeFilter(
+                        e.target.value as
+                          | 'all'
+                          | 'commercial_grade'
+                          | 'study_specific'
+                          | 'reference_only'
+                      )
+                    }
+                    className={`${inputBaseClass} h-7 text-[11.5px] bg-white`}
+                  >
+                    <option value="all">All Commercial Grades &amp; Lots</option>
+                    <option value="commercial_grade">Commercial / Named Grades</option>
+                    <option value="study_specific">Study-Specific Literature Lots</option>
+                    <option value="reference_only">Phase / Specimen Reference Entries</option>
+                  </select>
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                <div className="sm:col-span-5">
+                  <select
+                    aria-label="Filter by precursor metal family"
+                    value={metalFamilyFilter}
+                    onChange={(e) =>
+                      setMetalFamilyFilter(
+                        e.target.value as PrecursorMetalFamily | 'all'
+                      )
+                    }
+                    className={`${inputBaseClass} h-7 text-[11.5px] bg-white`}
+                  >
+                    <option value="all">All Metal Families ({precursors.length})</option>
+                    {PRECURSOR_METAL_FAMILIES.map((fam) => (
+                      <option key={fam} value={fam}>
+                        {fam}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="sm:col-span-3">
+                  <select
+                    aria-label="Filter by metal identity"
+                    value={metalIdentityFilter}
+                    onChange={(e) => setMetalIdentityFilter(e.target.value)}
+                    className={`${inputBaseClass} h-7 text-[11.5px] bg-white font-mono`}
+                  >
+                    <option value="all">All Metals ({distinctMetalIdentities.length})</option>
+                    {distinctMetalIdentities.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="sm:col-span-4">
+                  <select
+                    aria-label="Filter by ionic charge classification"
+                    value={chargeFilter}
+                    onChange={(e) =>
+                      setChargeFilter(
+                        e.target.value as PrecursorChargeClass | 'all'
+                      )
+                    }
+                    className={`${inputBaseClass} h-7 text-[11.5px] bg-white`}
+                  >
+                    <option value="all">All Ionic Charge Classes</option>
+                    {CHARGE_OPTIONS.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between text-[11px] text-[#6B7280] pt-0.5">
+              <span>
+                Showing{' '}
+                <strong className="font-mono text-[#111827]">
+                  {tab === 'supports'
+                    ? filteredSupports.length
+                    : filteredPrecursors.length}
+                </strong>{' '}
+                of{' '}
+                <strong className="font-mono text-[#111827]">
+                  {tab === 'supports' ? supports.length : precursors.length}
+                </strong>{' '}
+                {tab}
+              </span>
+              {(search.trim() !== '' ||
+                verificationFilter !== 'All' ||
+                supportFamilyFilter !== 'all' ||
+                crystalPhaseFilter !== 'all' ||
+                commercialGradeFilter !== 'all' ||
+                metalFamilyFilter !== 'all' ||
+                metalIdentityFilter !== 'all' ||
+                chargeFilter !== 'all') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearch('');
+                    setVerificationFilter('All');
+                    setSupportFamilyFilter('all');
+                    setCrystalPhaseFilter('all');
+                    setCommercialGradeFilter('all');
+                    setMetalFamilyFilter('all');
+                    setMetalIdentityFilter('all');
+                    setChargeFilter('all');
+                  }}
+                  className="text-[#0F52BA] hover:underline cursor-pointer"
+                >
+                  Reset filters
+                </button>
+              )}
             </div>
           </div>
           {tab === 'precursors' ? (
@@ -823,14 +1316,22 @@ export function DatabasesWorkspace({
                             </div>
                             <div className="font-mono text-[11.5px] text-[#6B7280]">
                               {p.formula}
+                              {p.hydrationState ? ` · ${p.hydrationState}` : ''}
                             </div>
                           </button>
                         </td>
                         <td className="py-2.5 px-2.5 text-[#4B5563] whitespace-nowrap">
-                          <span className="font-mono font-medium text-[#111827]">
-                            {p.metalIdentity || '—'}
-                          </span>{' '}
-                          · {p.chargeClassification}
+                          <div>
+                            <span className="font-mono font-medium text-[#111827]">
+                              {p.metalIdentity || '—'}
+                            </span>{' '}
+                            · {p.chargeClassification}
+                          </div>
+                          {p.metalFamily && (
+                            <div className="text-[10.5px] text-[#6B7280]">
+                              {p.metalFamily}
+                            </div>
+                          )}
                         </td>
                         <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-[#111827]">
                           {formatScientificNumber(p.molarMass.value, 2)}
@@ -932,6 +1433,13 @@ export function DatabasesWorkspace({
                             <div className="font-mono text-[11.5px] text-[#6B7280]">
                               {s.composition} · {s.supplierOrGrade || 'Unspecified grade'}
                             </div>
+                            {(s.materialFamily || s.crystalPhase) && (
+                              <div className="text-[11px] text-[#4B5563]">
+                                {[s.materialFamily, s.crystalPhase]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </div>
+                            )}
                           </button>
                         </td>
                         <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-[#111827]">
@@ -1016,8 +1524,40 @@ export function DatabasesWorkspace({
                   <span className="text-[12px] text-[#4B5563]">
                     {activePrecursor.metalIdentity} ·{' '}
                     {activePrecursor.chargeClassification}
+                    {activePrecursor.metalFamily
+                      ? ` · ${activePrecursor.metalFamily}`
+                      : ''}
                   </span>
                 </div>
+
+                {(activePrecursor.hydrationState ||
+                  activePrecursor.ionicCharacterNote ||
+                  (activePrecursor.alternativeNames &&
+                    activePrecursor.alternativeNames.length > 0)) && (
+                  <div className="p-2.5 bg-[#F8F9FA] border border-[#E5E7EB] rounded-[6px] text-[11.5px] text-[#4B5563] space-y-1">
+                    {activePrecursor.hydrationState && (
+                      <div>
+                        <span className="text-[#6B7280]">Hydration State:</span>{' '}
+                        <span className="font-mono text-[#111827]">
+                          {activePrecursor.hydrationState}
+                        </span>
+                      </div>
+                    )}
+                    {activePrecursor.ionicCharacterNote && (
+                      <div>
+                        <span className="text-[#6B7280]">Ionic Character:</span>{' '}
+                        {activePrecursor.ionicCharacterNote}
+                      </div>
+                    )}
+                    {activePrecursor.alternativeNames &&
+                      activePrecursor.alternativeNames.length > 0 && (
+                        <div>
+                          <span className="text-[#6B7280]">Synonyms:</span>{' '}
+                          {activePrecursor.alternativeNames.join(', ')}
+                        </div>
+                      )}
+                  </div>
+                )}
 
                 <ReferencePropertyBlock
                   title="Molar Mass"
@@ -1035,7 +1575,7 @@ export function DatabasesWorkspace({
                 {activePrecursor.solubilityNotes && (
                   <div className="text-[12px]">
                     <div className="text-[11px] uppercase tracking-[0.05em] text-[#6B7280]">
-                      Solubility Notes
+                      Solubility &amp; Speciation Notes
                     </div>
                     <p className="text-[#4B5563] mt-0.5">
                       {activePrecursor.solubilityNotes}
@@ -1073,12 +1613,56 @@ export function DatabasesWorkspace({
                     status={activeSupport.verificationStatus}
                   />
                   <ProvenanceIndicator provenance={activeSupport.provenance} />
+                  {activeSupport.materialFamily && (
+                    <span className="text-[12px] font-medium text-[#111827]">
+                      {activeSupport.materialFamily}
+                    </span>
+                  )}
                   {activeSupport.particleSizeRange && (
                     <span className="text-[12px] font-mono text-[#4B5563]">
                       Size: {activeSupport.particleSizeRange}
                     </span>
                   )}
                 </div>
+
+                {(activeSupport.crystalPhase ||
+                  activeSupport.manufacturer ||
+                  activeSupport.commercialGrade ||
+                  activeSupport.materialHistory ||
+                  (activeSupport.alternativeNames &&
+                    activeSupport.alternativeNames.length > 0)) && (
+                  <div className="p-2.5 bg-[#F8F9FA] border border-[#E5E7EB] rounded-[6px] text-[11.5px] text-[#4B5563] space-y-1">
+                    {activeSupport.crystalPhase && (
+                      <div>
+                        <span className="text-[#6B7280]">Crystal Phase / Structure:</span>{' '}
+                        <span className="font-medium text-[#111827]">
+                          {activeSupport.crystalPhase}
+                        </span>
+                      </div>
+                    )}
+                    {(activeSupport.manufacturer || activeSupport.commercialGrade) && (
+                      <div>
+                        <span className="text-[#6B7280]">Manufacturer / Grade:</span>{' '}
+                        {[activeSupport.manufacturer, activeSupport.commercialGrade]
+                          .filter(Boolean)
+                          .join(' — ')}
+                      </div>
+                    )}
+                    {activeSupport.materialHistory && (
+                      <div>
+                        <span className="text-[#6B7280]">Material History / Pretreatment:</span>{' '}
+                        {activeSupport.materialHistory}
+                      </div>
+                    )}
+                    {activeSupport.alternativeNames &&
+                      activeSupport.alternativeNames.length > 0 && (
+                        <div>
+                          <span className="text-[#6B7280]">Alternative Names:</span>{' '}
+                          {activeSupport.alternativeNames.join(', ')}
+                        </div>
+                      )}
+                  </div>
+                )}
 
                 <ReferencePropertyBlock
                   title="BET Surface Area"
@@ -1095,6 +1679,14 @@ export function DatabasesWorkspace({
                   prop={activeSupport.poreVolume}
                   decimals={2}
                 />
+                {activeSupport.poreDiameter &&
+                  activeSupport.poreDiameter.value !== null && (
+                    <ReferencePropertyBlock
+                      title="Pore Diameter"
+                      prop={activeSupport.poreDiameter}
+                      decimals={2}
+                    />
+                  )}
 
                 {activeSupport.measurementConditions && (
                   <div className="text-[12px]">
@@ -1104,6 +1696,87 @@ export function DatabasesWorkspace({
                     <p className="text-[#4B5563] mt-0.5">
                       {activeSupport.measurementConditions}
                     </p>
+                  </div>
+                )}
+
+                {activeSupport.surfaceCharacterizationNotes && (
+                  <div className="text-[12px]">
+                    <div className="text-[11px] uppercase tracking-[0.05em] text-[#6B7280]">
+                      Surface Characterization Notes
+                    </div>
+                    <p className="text-[#4B5563] mt-0.5">
+                      {activeSupport.surfaceCharacterizationNotes}
+                    </p>
+                  </div>
+                )}
+
+                {activeSupportLiteratureObs.length > 0 && (
+                  <div className="pt-2 border-t border-[#E5E7EB] space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] uppercase tracking-[0.05em] text-[#6B7280] flex items-center gap-1">
+                        <BookOpen className="w-3 h-3 text-[#0F52BA]" />
+                        Study-Specific Literature Values (
+                        {activeSupportLiteratureObs.length})
+                      </span>
+                      <span className="text-[10.5px] text-[#6B7280]">
+                        Never collapsed across studies
+                      </span>
+                    </div>
+                    <ul className="space-y-1.5">
+                      {activeSupportLiteratureObs.map(({ obs, pub }) => (
+                        <li
+                          key={obs.id}
+                          className="p-2 bg-[#F8F9FA] border border-[#E5E7EB] rounded-[5px] text-[11.5px] space-y-1"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-medium text-[#111827]">
+                              {formatAuthorYearCitation(pub)} · {obs.quantityLabel}
+                            </span>
+                            <span className="font-mono font-semibold text-[#0F52BA]">
+                              {formatObservationValueDisplay(obs)}
+                            </span>
+                          </div>
+                          <div className="text-[10.5px] text-[#6B7280]">
+                            {obs.materialLabel} ·{' '}
+                            {formatSourceLocation(obs.sourceLocation)} ·{' '}
+                            {LITERATURE_VERIFICATION_LABELS[obs.verificationStatus]}
+                          </div>
+                          <div className="flex items-center gap-2.5 pt-0.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setFocusedLitPubId(pub.id);
+                                setTab('literature');
+                              }}
+                              className="text-[11px] text-[#0F52BA] hover:underline cursor-pointer"
+                            >
+                              Inspect source
+                            </button>
+                            {(obs.scientificQuantity === 'pzc' ||
+                              obs.scientificQuantity === 'bet_surface_area') &&
+                              obs.reportedValue !== null &&
+                              onAdoptLiteratureReferenceForSupport && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onAdoptLiteratureReferenceForSupport({
+                                      supportId: activeSupport.id,
+                                      field:
+                                        obs.scientificQuantity === 'pzc'
+                                          ? 'pzc'
+                                          : 'betSurfaceArea',
+                                      observationId: obs.id,
+                                    })
+                                  }
+                                  className="text-[11px] font-medium text-[#111827] hover:text-[#0F52BA] hover:underline cursor-pointer"
+                                >
+                                  Adopt as reference
+                                </button>
+                              )}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                 )}
 
@@ -1122,6 +1795,7 @@ export function DatabasesWorkspace({
           )}
         </Panel>
       </div>
+      )}
 
       {/* Precursor Add/Edit Modal */}
       <Modal
@@ -1132,6 +1806,14 @@ export function DatabasesWorkspace({
         maxWidthClass="max-w-2xl"
       >
         <form onSubmit={savePrecursor} className="space-y-4">
+          {modalError && (
+            <div
+              role="alert"
+              className="p-2.5 bg-[#FEF2F2] border border-[#FECACA] rounded-[6px] text-[12px] text-[#991B1B]"
+            >
+              {modalError}
+            </div>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <FieldLabel htmlFor="prec-name" required>
@@ -1177,6 +1859,26 @@ export function DatabasesWorkspace({
               />
             </div>
             <div>
+              <FieldLabel htmlFor="prec-metal-family">Metal Family</FieldLabel>
+              <select
+                id="prec-metal-family"
+                value={precDraft.metalFamily ?? 'Platinum Group Metals'}
+                onChange={(e) =>
+                  setPrecDraft({
+                    ...precDraft,
+                    metalFamily: e.target.value as PrecursorMetalFamily,
+                  })
+                }
+                className={inputBaseClass}
+              >
+                {PRECURSOR_METAL_FAMILIES.map((fam) => (
+                  <option key={fam} value={fam}>
+                    {fam}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
               <FieldLabel htmlFor="prec-charge">Charge Classification</FieldLabel>
               <select
                 id="prec-charge"
@@ -1195,6 +1897,19 @@ export function DatabasesWorkspace({
                   </option>
                 ))}
               </select>
+            </div>
+            <div>
+              <FieldLabel htmlFor="prec-hydration">Hydration State</FieldLabel>
+              <input
+                id="prec-hydration"
+                type="text"
+                value={precDraft.hydrationState ?? ''}
+                onChange={(e) =>
+                  setPrecDraft({ ...precDraft, hydrationState: e.target.value })
+                }
+                placeholder="e.g., Anhydrous, Hexahydrate (·6H2O)"
+                className={inputBaseClass}
+              />
             </div>
             <div>
               <FieldLabel htmlFor="prec-cas">CAS Number</FieldLabel>
@@ -1363,6 +2078,14 @@ export function DatabasesWorkspace({
         maxWidthClass="max-w-2xl"
       >
         <form onSubmit={saveSupport} className="space-y-4">
+          {modalError && (
+            <div
+              role="alert"
+              className="p-2.5 bg-[#FEF2F2] border border-[#FECACA] rounded-[6px] text-[12px] text-[#991B1B]"
+            >
+              {modalError}
+            </div>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <FieldLabel htmlFor="supp-name" required>
@@ -1396,6 +2119,39 @@ export function DatabasesWorkspace({
               />
             </div>
             <div>
+              <FieldLabel htmlFor="supp-family">Material Family</FieldLabel>
+              <select
+                id="supp-family"
+                value={suppDraft.materialFamily ?? 'Silica-Based'}
+                onChange={(e) =>
+                  setSuppDraft({
+                    ...suppDraft,
+                    materialFamily: e.target.value as SupportMaterialFamily,
+                  })
+                }
+                className={inputBaseClass}
+              >
+                {SUPPORT_MATERIAL_FAMILIES.map((fam) => (
+                  <option key={fam} value={fam}>
+                    {fam}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <FieldLabel htmlFor="supp-phase">Crystal Phase / Structure</FieldLabel>
+              <input
+                id="supp-phase"
+                type="text"
+                value={suppDraft.crystalPhase ?? ''}
+                onChange={(e) =>
+                  setSuppDraft({ ...suppDraft, crystalPhase: e.target.value })
+                }
+                placeholder="e.g., Amorphous, Gamma (γ-Al2O3), Anatase"
+                className={inputBaseClass}
+              />
+            </div>
+            <div>
               <FieldLabel htmlFor="supp-grade">Supplier / Grade / Lot</FieldLabel>
               <input
                 id="supp-grade"
@@ -1405,6 +2161,7 @@ export function DatabasesWorkspace({
                   setSuppDraft({
                     ...suppDraft,
                     supplierOrGrade: e.target.value,
+                    commercialGrade: e.target.value,
                   })
                 }
                 className={inputBaseClass}

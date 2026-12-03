@@ -20,6 +20,8 @@ import {
   Calculator,
   FileSpreadsheet,
   Camera,
+  BookOpen,
+  ExternalLink,
 } from 'lucide-react';
 import {
   CALC_ENGINE_VERSION,
@@ -55,11 +57,21 @@ import {
   exportUncertaintyRecordsCsv,
   filterWorkspaceByResearchScope,
   formatMatrixCellValue,
+  formatScientificNumber,
   formatUncertaintyTypeLabel,
   getComparisonQuantityMeta,
   propagateLinearCombinationUncertainty,
   propagateMultiplicativeUncertainty,
 } from '../../domain/calculations/seaMath';
+import { buildConsolidatedSynthesisSummaryMatrix } from '../../domain/synthesis/synthesisWorksheetEngine';
+import {
+  AnalyticsLiteratureScope,
+  LITERATURE_EXTRACTION_LABELS,
+  LITERATURE_FULL_TEXT_SHORT_LABELS,
+  LITERATURE_VERIFICATION_LABELS,
+  evaluateLiteratureResearchComparison,
+} from '../../domain/literature/literatureEngine';
+import { createInitialCuratedLiteratureDatabase } from '../../data/literature/curatedSeaLiterature';
 import { triggerTextDownload } from '../../services/import-export/backup';
 import { useWorkbenchStore } from '../../store/useWorkbenchStore';
 import {
@@ -148,6 +160,7 @@ export function ResearchAnalyticsWorkspace() {
   const projects = useWorkbenchStore((s) => s.projects);
   const supports = useWorkbenchStore((s) => s.supports);
   const precursors = useWorkbenchStore((s) => s.precursors);
+  const literatureDatabase = useWorkbenchStore((s) => s.literatureDatabase);
   const activeExperimentUuid = useWorkbenchStore((s) => s.activeExperimentUuid);
   const navigationContext = useWorkbenchStore((s) => s.navigationContext);
   const setAnalyticsTab = useWorkbenchStore((s) => s.setAnalyticsTab);
@@ -207,6 +220,11 @@ export function ResearchAnalyticsWorkspace() {
     useState<ErrorBarMode>('sd');
   const [comparisonPresetName, setComparisonPresetName] = useState('');
   const [comparisonPresetDesc, setComparisonPresetDesc] = useState('');
+
+  // Phase 9.2 Literature Comparison Scope — defaults strictly to 'my_research' (literature excluded)
+  const [analyticsLiteratureScope, setAnalyticsLiteratureScope] =
+    useState<AnalyticsLiteratureScope>('my_research');
+  const [litPzcComparisonMode, setLitPzcComparisonMode] = useState(false);
 
   // Exploratory Correlation & Paired Difference Inspector State
   const [corrQuantityX, setCorrQuantityX] = useState<
@@ -322,6 +340,22 @@ export function ResearchAnalyticsWorkspace() {
         }
       ),
     [workspace, scope, comparisonQuantity, excludeFlaggedInComparison]
+  );
+
+  const litDb = useMemo(
+    () => literatureDatabase ?? createInitialCuratedLiteratureDatabase(),
+    [literatureDatabase]
+  );
+
+  const literatureComparison = useMemo(
+    () =>
+      evaluateLiteratureResearchComparison(
+        litDb,
+        scopeSummary.filteredExperiments,
+        comparisonQuantity,
+        { pzcComparisonMode: litPzcComparisonMode }
+      ),
+    [litDb, scopeSummary.filteredExperiments, comparisonQuantity, litPzcComparisonMode]
   );
 
   // Paired observations & exploratory correlation across active scope survey datasets
@@ -1079,8 +1113,62 @@ export function ResearchAnalyticsWorkspace() {
           )}
       </div>
 
+      {/* Explicit Source Scope Selector on Comparison Tab (My Research default — Literature never pooled) */}
+      {activeTab === 'comparison' && (
+        <div className="bg-white border border-[#E5E7EB] rounded-[6px] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[12px]">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] uppercase tracking-[0.04em] font-semibold text-[#4B5563]">
+              Data Scope
+            </span>
+            <div
+              role="radiogroup"
+              aria-label="Analytics literature comparison scope"
+              className="inline-flex items-center p-0.5 bg-[#F3F4F6] border border-[#E5E7EB] rounded-[6px]"
+            >
+              {(
+                [
+                  { id: 'my_research', label: 'My Research' },
+                  { id: 'published_literature', label: 'Published Literature' },
+                  {
+                    id: 'research_and_literature',
+                    label: 'Selected Research & Literature',
+                  },
+                ] as const
+              ).map((opt) => {
+                const active = analyticsLiteratureScope === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => setAnalyticsLiteratureScope(opt.id)}
+                    className={`px-2.5 py-1 text-[11.5px] font-medium rounded-[4px] transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-white text-[#0F52BA] border border-[#E5E7EB]'
+                        : 'text-[#4B5563] hover:text-[#111827] border border-transparent'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <span className="text-[11px] text-[#6B7280]">
+            {analyticsLiteratureScope === 'my_research'
+              ? 'Published literature excluded by default.'
+              : 'Side-by-side inspection only — published values are never pooled into experimental statistics.'}
+          </span>
+        </div>
+      )}
+
       {/* Single Concise Empty State when 0 Eligible Experiments Exist in Active Scope */}
-      {scopeSummary.counts.experimentCount === 0 && (
+      {scopeSummary.counts.experimentCount === 0 &&
+        !(
+          activeTab === 'comparison' &&
+          analyticsLiteratureScope === 'published_literature'
+        ) && (
         <div className="bg-white border border-[#E5E7EB] rounded-[6px] px-6 py-10 text-center space-y-3">
           <p className="text-[13px] text-[#374151] max-w-md mx-auto">
             {!scope.includeSyntheticDemo &&
@@ -1243,6 +1331,189 @@ export function ResearchAnalyticsWorkspace() {
               </button>
             ))}
           </div>
+
+          {/* §12 Improved Summary Data Functionality (Read-Only Projection Over Stable UUIDs) */}
+          {(() => {
+            const summaryMatrixRows = buildConsolidatedSynthesisSummaryMatrix(
+              scopeSummary.filteredExperiments,
+              supports,
+              precursors
+            );
+            return (
+              <Card>
+                <CardHeader
+                  title={`Consolidated Catalyst & Trial Summary Matrix (${summaryMatrixRows.length} Trial Records)`}
+                  subtitle="Read-only projection over stable experiment, trial, and component UUIDs (replaces fragile Excel tab-name INDIRECT/VLOOKUP references). Click any row to open its Unified Synthesis Worksheet."
+                />
+                {summaryMatrixRows.length === 0 ? (
+                  <div className="p-4 text-xs text-[#6B7280]">
+                    No synthesis trials in current scope.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table
+                      aria-label="Consolidated Catalyst and Trial Summary Matrix"
+                      className="w-full text-xs text-left border-collapse"
+                    >
+                      <thead>
+                        <tr className="bg-[#F3F4F6] border-b border-[#E5E7EB] font-mono text-[11px] font-semibold text-[#4B5563]">
+                          <th scope="col" className="py-2 px-2.5">
+                            Experiment / Batch
+                          </th>
+                          <th scope="col" className="py-2 px-2.5">
+                            Catalyst Shorthand
+                          </th>
+                          <th scope="col" className="py-2 px-2.5">
+                            Trial
+                          </th>
+                          <th scope="col" className="py-2 px-2.5">
+                            Support &amp; Effective BET
+                          </th>
+                          <th scope="col" className="py-2 px-2.5">
+                            Active Components
+                          </th>
+                          <th scope="col" className="py-2 px-2.5 text-right">
+                            Component Wt%
+                          </th>
+                          <th scope="col" className="py-2 px-2.5 text-right">
+                            Component Γ (µmol/m²)
+                          </th>
+                          <th scope="col" className="py-2 px-2.5 text-right">
+                            Total Wt% / Total Γ
+                          </th>
+                          <th scope="col" className="py-2 px-2.5">
+                            Ratios (wrt M1)
+                          </th>
+                          <th scope="col" className="py-2 px-2.5 text-right">
+                            pH (pHi → pHf)
+                          </th>
+                          <th scope="col" className="py-2 px-2.5 text-right">
+                            Action
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#E5E7EB]">
+                        {summaryMatrixRows.map((row) => (
+                          <tr
+                            key={`${row.experimentUuid}-${row.trialId}`}
+                            className="hover:bg-[#F8F9FA]"
+                          >
+                            <td className="py-2 px-2.5 font-mono whitespace-nowrap">
+                              <div className="font-semibold text-[#111827]">
+                                {row.experimentId}
+                              </div>
+                              {(row.batchNumber || row.setNumber) && (
+                                <div className="text-[10.5px] text-[#6B7280]">
+                                  {[row.batchNumber, row.setNumber]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-2 px-2.5 font-mono font-semibold text-[#0F52BA] whitespace-nowrap">
+                              {row.catalystShorthand}
+                            </td>
+                            <td className="py-2 px-2.5 font-mono whitespace-nowrap">
+                              #{row.trialNumber} {row.trialLabel}
+                            </td>
+                            <td className="py-2 px-2.5">
+                              <div className="font-medium text-[#111827]">
+                                {row.supportName}
+                              </div>
+                              <div className="font-mono text-[10.5px] text-[#6B7280]">
+                                {row.supportBatchNo
+                                  ? `Lot ${row.supportBatchNo} · `
+                                  : ''}
+                                BET{' '}
+                                {formatScientificNumber(
+                                  row.effectiveBetSurfaceAreaM2G,
+                                  1
+                                )}{' '}
+                                m²/g
+                              </div>
+                            </td>
+                            <td className="py-2 px-2.5 font-mono">
+                              {row.components
+                                .map((c) => `M${c.order}:${c.symbol}`)
+                                .join(', ')}
+                            </td>
+                            <td className="py-2 px-2.5 font-mono text-right whitespace-nowrap">
+                              {row.components
+                                .map(
+                                  (c) =>
+                                    `${c.symbol}: ${formatScientificNumber(
+                                      c.weightLoadingWtPct,
+                                      2
+                                    )}`
+                                )
+                                .join(' | ')}
+                            </td>
+                            <td className="py-2 px-2.5 font-mono text-right whitespace-nowrap">
+                              {row.components
+                                .map(
+                                  (c) =>
+                                    `${c.symbol}: ${formatScientificNumber(
+                                      c.surfaceDensityUmolM2,
+                                      2
+                                    )}`
+                                )
+                                .join(' | ')}
+                            </td>
+                            <td className="py-2 px-2.5 font-mono text-right whitespace-nowrap">
+                              <div>
+                                {formatScientificNumber(
+                                  row.totalRecordedWeightLoadingWtPct,
+                                  2
+                                )}{' '}
+                                wt%
+                              </div>
+                              <div className="text-[10.5px] text-[#6B7280]">
+                                {formatScientificNumber(
+                                  row.totalRecordedSurfaceDensityUmolM2,
+                                  2
+                                )}{' '}
+                                µmol/m²
+                              </div>
+                            </td>
+                            <td className="py-2 px-2.5 font-mono text-[11px]">
+                              {row.components
+                                .map(
+                                  (c) =>
+                                    `${c.symbol}:${formatScientificNumber(
+                                      c.ratioWrtM1,
+                                      2
+                                    )}`
+                                )
+                                .join(' / ')}
+                            </td>
+                            <td className="py-2 px-2.5 font-mono text-right whitespace-nowrap">
+                              {formatScientificNumber(row.initialPh, 2)} →{' '}
+                              {formatScientificNumber(row.finalPh, 2)}
+                            </td>
+                            <td className="py-2 px-2.5 text-right whitespace-nowrap">
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                onClick={() =>
+                                  navigateToContext({
+                                    module: 'batch-synthesis',
+                                    experimentUuid: row.experimentUuid,
+                                  })
+                                }
+                              >
+                                <ExternalLink className="w-3 h-3 mr-1" />
+                                Worksheet
+                              </Button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </Card>
+            );
+          })()}
 
           {/* Descriptive Portfolio Distribution Panels */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -1708,7 +1979,219 @@ export function ResearchAnalyticsWorkspace() {
       {/* =====================================================================
        * VIEW 2: CROSS-EXPERIMENT COMPARISON & ADVANCED STATISTICS (§7 & §9)
        * ===================================================================== */}
-      {scopeSummary.counts.experimentCount > 0 && activeTab === 'comparison' && (
+      {activeTab === 'comparison' &&
+        (analyticsLiteratureScope === 'published_literature' ||
+          analyticsLiteratureScope === 'research_and_literature') && (
+          <Card>
+            <CardHeader
+              title={
+                litPzcComparisonMode
+                  ? 'Published Literature PZC Reference Comparison (Side-by-Side)'
+                  : `Published Literature Side-by-Side Reference — ${getComparisonQuantityMeta(comparisonQuantity).label}`
+              }
+              subtitle="Non-pooled peer-reviewed observations shown in original reported units with explicit context & verification checks"
+              action={
+                <div className="flex flex-wrap items-center gap-2">
+                  <label
+                    htmlFor="analytics-lit-pzc-mode"
+                    className="inline-flex items-center gap-1.5 text-[11.5px] text-[#374151] cursor-pointer select-none"
+                  >
+                    <input
+                      id="analytics-lit-pzc-mode"
+                      type="checkbox"
+                      checked={litPzcComparisonMode}
+                      onChange={(e) =>
+                        setLitPzcComparisonMode(e.target.checked)
+                      }
+                      className="accent-[#0F52BA]"
+                    />
+                    <span>Compare PZC Characterization (separate from adsorption pH)</span>
+                  </label>
+                  {!litPzcComparisonMode && (
+                    <select
+                      aria-label="Published literature comparison quantity"
+                      value={comparisonQuantity}
+                      onChange={(e) =>
+                        setComparisonQuantity(
+                          e.target.value as ComparisonQuantityKey
+                        )
+                      }
+                      className="h-7 px-2 text-[11.5px] bg-[#F8F9FA] border border-[#E5E7EB] rounded-[5px] text-[#111827]"
+                    >
+                      {QUANTITY_OPTIONS.map((q) => (
+                        <option key={q.key} value={q.key}>
+                          {q.label}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              }
+            />
+            <CardBody className="space-y-3">
+              <div className="px-3 py-2 bg-[#F8F9FA] border border-[#E5E7EB] rounded-[5px] text-[11.5px] text-[#4B5563] space-y-0.5">
+                {literatureComparison.governanceNotices.map((notice) => (
+                  <div key={notice} className="flex items-start gap-1.5">
+                    <BookOpen className="w-3.5 h-3.5 text-[#0F52BA] shrink-0 mt-0.5" />
+                    <span>{notice}</span>
+                  </div>
+                ))}
+              </div>
+
+              {literatureComparison.entries.length === 0 ? (
+                <p className="text-[12px] text-[#6B7280] py-3 text-center">
+                  No extracted published literature observations match{' '}
+                  <span className="font-medium text-[#111827]">
+                    {litPzcComparisonMode
+                      ? 'Point of Zero Charge (PZC)'
+                      : getComparisonQuantityMeta(comparisonQuantity).label}
+                  </span>
+                  . Switch to Recorded Metal Uptake, Final pH, or PZC Characterization, or add verified observations in Materials → Literature.
+                </p>
+              ) : (
+                <div className="overflow-x-auto border border-[#E5E7EB] rounded-[6px]">
+                  <table className="w-full text-left border-collapse text-[12px] min-w-[780px]">
+                    <thead>
+                      <tr className="bg-[#F3F4F6] border-b border-[#E5E7EB] text-[11px] font-semibold text-[#4B5563]">
+                        <th scope="col" className="py-2 px-3 w-[22%]">
+                          Study &amp; Source
+                        </th>
+                        <th scope="col" className="py-2 px-2.5 w-[18%]">
+                          Material / Metal
+                        </th>
+                        <th scope="col" className="py-2 px-2.5 text-right w-[17%]">
+                          Reported Value (Original Unit)
+                        </th>
+                        <th scope="col" className="py-2 px-2.5 w-[11%]">
+                          Compatibility
+                        </th>
+                        <th scope="col" className="py-2 px-2.5 w-[26%]">
+                          Context, Verification &amp; Differences
+                        </th>
+                        <th scope="col" className="py-2 px-2.5 text-right w-[6%]">
+                          Inspect
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E5E7EB]">
+                      {literatureComparison.entries.map((entry) => (
+                        <tr key={entry.observationId} className="hover:bg-[#F8F9FA]">
+                          <td className="py-2.5 px-3 align-top max-w-[230px]">
+                            <div className="font-medium text-[#111827] leading-snug">
+                              {entry.citationLabel}
+                            </div>
+                            <div className="text-[10.5px] font-mono text-[#6B7280] leading-snug mt-0.5 break-words">
+                              {entry.sourceLocation}
+                            </div>
+                            {entry.doi && (
+                              <a
+                                href={`https://doi.org/${entry.doi}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-0.5 text-[10.5px] font-mono text-[#0F52BA] hover:underline mt-0.5 break-all"
+                              >
+                                {entry.doi}
+                                <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                              </a>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-2.5 align-top max-w-[200px]">
+                            <div className="text-[#111827] font-medium leading-snug">
+                              {entry.materialLabel}
+                            </div>
+                            <div className="text-[11px] text-[#6B7280] font-mono mt-0.5">
+                              {entry.metalIdentity} · {entry.quantityLabel}
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-2.5 align-top text-right font-mono tabular-nums">
+                            <div className="font-semibold text-[#111827] whitespace-nowrap">
+                              {entry.reportedValue !== null
+                                ? `${entry.isApproximate ? '~' : ''}${entry.reportedValue}${entry.reportedUncertainty !== null ? ` ± ${entry.reportedUncertainty}` : ''} ${entry.originalUnit}`
+                                : entry.reportedValueRange
+                                  ? `${entry.isApproximate ? '~' : ''}${entry.reportedValueRange} ${entry.originalUnit}`
+                                  : 'null (not extracted)'}
+                            </div>
+                            <div className="text-[10.5px] text-[#6B7280] mt-0.5">
+                              {LITERATURE_VERIFICATION_LABELS[entry.verificationStatus]} ·{' '}
+                              {LITERATURE_FULL_TEXT_SHORT_LABELS[entry.fullTextAccess]}
+                            </div>
+                            <div className="text-[10px] text-[#6B7280] leading-snug">
+                              {LITERATURE_EXTRACTION_LABELS[entry.extractionMethod]}
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-2.5 align-top whitespace-nowrap">
+                            {entry.compatibilityStatus === 'compatible_reference' ? (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#15803D]">
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                Compatible ref
+                              </span>
+                            ) : entry.compatibilityStatus === 'context_caution' ? (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#92400E]">
+                                <AlertTriangle className="w-3.5 h-3.5" />
+                                Context caution
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#991B1B]">
+                                <AlertTriangle className="w-3.5 h-3.5" />
+                                Incompatible
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-2.5 align-top text-[11px] text-[#4B5563] max-w-[340px] space-y-0.5">
+                            {entry.measurementMethod && (
+                              <div className="text-[#111827] leading-snug">
+                                <span className="text-[#6B7280]">Method:</span>{' '}
+                                {entry.measurementMethod}
+                              </div>
+                            )}
+                            {entry.measurementContext && (
+                              <div className="text-[#374151] leading-snug">
+                                <span className="text-[#6B7280]">Context:</span>{' '}
+                                {entry.measurementContext}
+                              </div>
+                            )}
+                            {entry.compatibilityNotes.length > 0 && (
+                              <ul className="list-disc pl-4 mt-0.5 space-y-0.5 text-[#6B7280]">
+                                {entry.compatibilityNotes.slice(0, 3).map((n, i) => (
+                                  <li key={i}>{n}</li>
+                                ))}
+                              </ul>
+                            )}
+                            {entry.limitations.length > 0 && (
+                              <div className="text-[10.5px] text-[#92400E] pt-0.5 leading-snug">
+                                <span className="font-medium">Limitation:</span>{' '}
+                                {entry.limitations[0]}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-2.5 align-top text-right whitespace-nowrap">
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() =>
+                                navigateToContext({
+                                  module: 'databases',
+                                  databasesTab: 'literature',
+                                  highlightRecordId: entry.publicationId,
+                                })
+                              }
+                            >
+                              Source
+                            </Button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </CardBody>
+          </Card>
+        )}
+
+      {scopeSummary.counts.experimentCount > 0 &&
+        activeTab === 'comparison' &&
+        analyticsLiteratureScope !== 'published_literature' && (
         <div className="space-y-3">
           {/* Compact Inline Comparison Controls Bar */}
           <div className="bg-white border border-[#E5E7EB] rounded-[6px] px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2">

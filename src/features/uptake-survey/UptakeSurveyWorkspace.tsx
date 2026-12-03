@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
+  ArrowUpRight,
   BarChart3,
   BookOpen,
   Copy,
@@ -15,11 +16,14 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
+  AnalyticalWorkspaceTab,
   DatasetComparisonConfig,
   Experiment,
   FigureConfiguration,
   ReferencePzcMarker,
   ReplicateGroupMeta,
+  ActiveModule,
+  ResearchAnalyticsTab,
   ResearchAnnotation,
   SurveyAnalysisConfiguration,
   SurveyConfiguration,
@@ -47,6 +51,16 @@ export interface UptakeSurveyWorkspaceProps {
   allExperiments: Experiment[];
   requestedTab?: SurveyWorkspaceTab | null;
   navigationNonce?: number;
+  highlightRecordId?: string | null;
+  onNavigateToContext?: (target: {
+    module: ActiveModule;
+    surveyDatasetId?: string;
+    analyticalSessionId?: string;
+    surveyTab?: SurveyWorkspaceTab;
+    analyticalTab?: AnalyticalWorkspaceTab;
+    analyticsTab?: ResearchAnalyticsTab;
+    highlightRecordId?: string | null;
+  }) => void;
   onSelectDataset: (datasetId: string) => void;
   onCreateDataset: (input: {
     datasetId?: string;
@@ -81,6 +95,9 @@ export interface UptakeSurveyWorkspaceProps {
   onAddRowsBulk: (rows: SurveyMeasurement[]) => void;
   onDuplicateRows: (rowIds: string[]) => void;
   onUpdateRow: (rowId: string, patch: Partial<SurveyMeasurement>) => void;
+  onApplyRowPatches: (
+    patches: Array<{ rowId: string; patch: Partial<SurveyMeasurement> }>
+  ) => void;
   onDeleteRow: (rowId: string) => void;
   onDeleteRowsBulk: (rowIds: string[]) => void;
   onCreateReplicateGroup: (group: ReplicateGroupMeta) => void;
@@ -397,6 +414,88 @@ export function UptakeSurveyWorkspace(props: UptakeSurveyWorkspaceProps) {
         </nav>
       </div>
 
+      {/* Compact Read-Only Mode & Authoritative Material Snapshot Reference Strip */}
+      {(() => {
+        const support = experiment.batch.supportSnapshot?.supportData;
+        const precursor = experiment.batch.precursorSnapshot?.precursorData;
+        const isPzcMode = activeDataset.mode === 'pzc';
+        return (
+          <div
+            data-testid="survey-material-context-strip"
+            className="bg-[#F8F9FA] border border-[#E5E7EB] rounded-[6px] px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11.5px]"
+          >
+            <div className="flex flex-wrap xl:flex-nowrap items-center gap-x-2 gap-y-1 min-w-0 overflow-hidden">
+              <span
+                className={`inline-flex items-center px-1.5 py-0.5 text-[10.5px] font-medium rounded-[4px] border shrink-0 ${
+                  isPzcMode
+                    ? 'bg-white border-[#D1D5DB] text-[#374151]'
+                    : 'bg-[#EFF6FF] border-[#BFDBFE] text-[#0F52BA]'
+                }`}
+              >
+                {isPzcMode
+                  ? 'PZC / pH Shift · Support Surface Charge'
+                  : 'Uptake Survey · Adsorption Series'}
+              </span>
+              {support && (
+                <span className="text-[#374151] truncate min-w-0">
+                  <span className="text-[#6B7280]">Support:</span>{' '}
+                  <span className="font-medium text-[#111827]">{support.name}</span>
+                  {support.betSurfaceArea?.value !== null &&
+                    support.betSurfaceArea?.value !== undefined && (
+                      <span className="font-mono text-[#4B5563]">
+                        {' '}
+                        · BET {support.betSurfaceArea.value}{' '}
+                        {support.betSurfaceArea.unit || 'm²/g'}
+                      </span>
+                    )}
+                  {support.pzc?.value !== null &&
+                    support.pzc?.value !== undefined && (
+                      <span className="font-mono text-[#4B5563]">
+                        {' '}
+                        · Ref. PZC {support.pzc.value}
+                      </span>
+                    )}
+                </span>
+              )}
+              {precursor && !isPzcMode && (
+                <span className="text-[#374151] truncate shrink-0">
+                  <span className="text-[#6B7280]">Precursor:</span>{' '}
+                  <span className="font-mono font-medium text-[#111827]">
+                    {precursor.formula}
+                  </span>
+                  <span className="font-mono text-[#4B5563]">
+                    {' '}
+                    ({precursor.metalIdentity}
+                    {precursor.molarMass?.value !== null &&
+                    precursor.molarMass?.value !== undefined
+                      ? ` · ${precursor.molarMass.value} ${precursor.molarMass.unit || 'g/mol'}`
+                      : ''}
+                    )
+                  </span>
+                </span>
+              )}
+              {!support && !precursor && (
+                <span className="text-[#6B7280]">
+                  No material snapshot assigned yet.
+                </span>
+              )}
+            </div>
+            {props.onNavigateToContext && (
+              <button
+                type="button"
+                onClick={() =>
+                  props.onNavigateToContext?.({ module: 'batch-synthesis' })
+                }
+                className="inline-flex items-center gap-0.5 text-[11px] font-medium text-[#0F52BA] hover:underline shrink-0 cursor-pointer"
+              >
+                <span>Materials</span>
+                <ArrowUpRight className="w-3 h-3" strokeWidth={1.75} />
+              </button>
+            )}
+          </div>
+        );
+      })()}
+
       {/* Active View Panel */}
       <div>
         {activeTab === 'overview' && (
@@ -414,10 +513,15 @@ export function UptakeSurveyWorkspace(props: UptakeSurveyWorkspaceProps) {
           <MeasurementDataTab
             experiment={experiment}
             dataset={activeDataset}
+            highlightRecordId={props.highlightRecordId}
+            navigationNonce={props.navigationNonce}
+            onNavigateToContext={props.onNavigateToContext}
+            onSwitchSurveyTab={setActiveTab}
             onAddRow={props.onAddRow}
             onAddRowsBulk={props.onAddRowsBulk}
             onDuplicateRows={props.onDuplicateRows}
             onUpdateRow={props.onUpdateRow}
+            onApplyRowPatches={props.onApplyRowPatches}
             onDeleteRow={props.onDeleteRow}
             onDeleteRowsBulk={props.onDeleteRowsBulk}
           />

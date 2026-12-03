@@ -480,36 +480,132 @@ export function computeAnalyticalReplicateGroups(
   }
 
   return Array.from(groups.entries()).map(([groupKey, rows]) => {
-    const valid = rows.filter((r) => r.qualityStatus !== 'excluded_by_user');
+    const valid = rows.filter(
+      (r) =>
+        r.qualityStatus !== 'excluded_by_user' &&
+        r.valueQualifier !== 'excluded_by_user'
+    );
     const first = rows[0];
     const containsSynthetic = rows.some((r) => r.provenance === 'synthetic_demo');
+
+    const nonComparableQualifiers = new Set([
+      'below_lod',
+      'below_loq',
+      'not_detected',
+      'instrument_invalid',
+      'missing',
+      'not_measured',
+      'excluded_by_user',
+    ]);
+
+    const concValues = valid.map((r) =>
+      r.valueQualifier && nonComparableQualifiers.has(r.valueQualifier)
+        ? null
+        : r.reportedConc
+    );
+    const distinctConcUnits = Array.from(
+      new Set(
+        valid
+          .filter(
+            (r, idx) =>
+              typeof concValues[idx] === 'number' &&
+              Number.isFinite(concValues[idx] as number)
+          )
+          .map((r) => (r.concUnit || 'ppm').trim() || 'ppm')
+      )
+    );
+
+    const distinctSignalUnits = Array.from(
+      new Set(
+        valid
+          .filter(
+            (r) =>
+              typeof r.rawSignal === 'number' && Number.isFinite(r.rawSignal)
+          )
+          .map((r) => (r.signalUnit || 'cps').trim() || 'cps')
+      )
+    );
+
+    const makeMixedUnitResult = (
+      calculationId: string,
+      label: string,
+      units: string[],
+      missingCount: number
+    ): CalculationResult<DescriptiveStatsData> => ({
+      calculationId,
+      calculationVersion: CALC_ENGINE_VERSION,
+      inputRefs: valid.map((r) => r.id),
+      value: {
+        validCount: 0,
+        missingCount,
+        invalidCount: 0,
+        mean: null,
+        median: null,
+        min: null,
+        max: null,
+        range: null,
+        sampleVariance: null,
+        sampleStdDev: null,
+        sem: null,
+        rsdPercent: null,
+      },
+      unit: 'mixed',
+      status: 'incompatible_units',
+      provenance: 'unavailable',
+      assumptions: [
+        `Analytical replicate ${label} aggregation requires homogeneous units across replicates.`,
+      ],
+      validationMessages: [
+        `Mixed ${label} units detected in replicate group ${first.sampleId} (${units.join(' vs. ')}); numerical aggregation blocked.`,
+      ],
+      reviewStatus: 'general_numerical',
+    });
+
+    const concUnit =
+      distinctConcUnits.length > 1
+        ? 'mixed'
+        : distinctConcUnits[0] || first.concUnit || 'ppm';
+
     return {
       groupKey,
       sampleId: first.sampleId,
       analyte: first.analyte || 'Unspecified',
       stage: first.stage,
-      unit: first.concUnit || 'ppm',
+      unit: concUnit,
       totalCount: rows.length,
       includedCount: valid.length,
       excludedCount: rows.length - valid.length,
-      concStats: computeDescriptiveStatistics(
-        valid.map((r) => r.reportedConc),
-        {
-          calculationId: `ana-rep-conc-${groupKey}`,
-          unit: first.concUnit || 'ppm',
-          inputRefs: valid.map((r) => r.id),
-          containsSynthetic,
-        }
-      ),
-      signalStats: computeDescriptiveStatistics(
-        valid.map((r) => r.rawSignal),
-        {
-          calculationId: `ana-rep-sig-${groupKey}`,
-          unit: first.signalUnit || 'cps',
-          inputRefs: valid.map((r) => r.id),
-          containsSynthetic,
-        }
-      ),
+      concStats:
+        distinctConcUnits.length > 1
+          ? makeMixedUnitResult(
+              `ana-rep-conc-${groupKey}`,
+              'concentration',
+              distinctConcUnits,
+              concValues.filter((v) => v === null).length
+            )
+          : computeDescriptiveStatistics(concValues, {
+              calculationId: `ana-rep-conc-${groupKey}`,
+              unit: concUnit,
+              inputRefs: valid.map((r) => r.id),
+              containsSynthetic,
+            }),
+      signalStats:
+        distinctSignalUnits.length > 1
+          ? makeMixedUnitResult(
+              `ana-rep-sig-${groupKey}`,
+              'signal',
+              distinctSignalUnits,
+              valid.filter((r) => r.rawSignal === null).length
+            )
+          : computeDescriptiveStatistics(
+              valid.map((r) => r.rawSignal),
+              {
+                calculationId: `ana-rep-sig-${groupKey}`,
+                unit: distinctSignalUnits[0] || first.signalUnit || 'cps',
+                inputRefs: valid.map((r) => r.id),
+                containsSynthetic,
+              }
+            ),
     };
   });
 }
