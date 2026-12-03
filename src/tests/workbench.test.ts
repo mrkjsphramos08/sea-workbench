@@ -213,11 +213,15 @@ import {
   addSynthesisMetalComponent,
   addSynthesisTrial,
   applyBatchConfigurationPatch,
+  buildConsolidatedResearchResults,
+  buildConsolidatedResultComparisonData,
   buildConsolidatedSynthesisSummaryMatrix,
   buildIntegratedTrialMeasurementRows,
   buildTrialComponentResultMatrix,
   duplicateSynthesisTrialStructure,
   ensureNormalizedSynthesisRecords,
+  exportConsolidatedResearchResultsCsv,
+  filterConsolidatedResearchResults,
   formatCatalystShorthandIdentity,
   lookupElementReference,
   removeSynthesisMetalComponent,
@@ -7388,4 +7392,960 @@ test('Test 106: Phase 10.1 Consolidated Catalyst & Trial Summary Matrix, bidirec
     snapBeforeLoading
   );
 });
+
+test('Test 107: Phase 10.2 trial/replicate isolation, concentration-basis guardrails, missing/qualified non-zero preservation, and compatible vs incompatible unit handling', () => {
+  const demo = createInitialDemoWorkspace();
+  const exp = structuredClone(demo.experiments[0]); // SEA-DEMO-001
+  exp.isDemonstration = false;
+  exp.batch.dataProvenance = 'measured_experimental';
+
+  // 1. Add second component (Pd) and second trial (Trial 2)
+  exp.batch = addSynthesisMetalComponent(exp.batch, demo.precursors, {
+    elementSymbol: 'Pd',
+    plannedMetalLoadingWtPct: 0.75,
+  });
+  const t2 = addSynthesisTrial(exp.batch, demo.precursors, {
+    trialLabel: 'Trial 2 (Replicate Synthesis)',
+    initialPh: 10.4,
+  });
+  exp.batch = t2.batch;
+
+  const compPt = exp.batch.metalComponents![0];
+  const compPd = exp.batch.metalComponents![1];
+  const trial1 = exp.batch.trials![0];
+  const trial2 = exp.batch.trials![1];
+
+  // Record distinct component/trial values (high precision)
+  exp.batch = updateSynthesisTrialComponent(
+    exp.batch,
+    trial1.id,
+    compPt.id,
+    {
+      recordedWeightLoadingWtPct: 1.847293,
+      recordedSurfaceDensityUmolM2: 1.425,
+      recordedDepositionMg: 18.472,
+      initialMeasurementIds: ['im-p102-t1-pt-i1', 'im-p102-t1-pt-i2'],
+      finalMeasurementIds: ['im-p102-t1-pt-f1', 'im-p102-t1-pt-f2', 'im-p102-t1-pt-f3'],
+    },
+    demo.precursors
+  );
+  exp.batch = updateSynthesisTrialComponent(
+    exp.batch,
+    trial2.id,
+    compPd.id,
+    {
+      recordedWeightLoadingWtPct: 0.6825,
+      recordedSurfaceDensityUmolM2: 0.512,
+      initialMeasurementIds: ['im-p102-t2-pd-i1', 'im-p102-t2-pd-i2'],
+      finalMeasurementIds: ['im-p102-t2-pd-f1', 'im-p102-t2-pd-f2'],
+    },
+    demo.precursors
+  );
+
+  // Inject controlled analytical measurements testing compatible units (ppm + mg/L),
+  // qualified (<LOD) + excluded rows, incompatible units (ppm + µmol/m²), and ambiguous basis (unspecified + DF=10)
+  const sess = exp.analyticalSessions[0];
+  sess.sampleMeasurements.push(
+    // Trial 1 Pt Initial: compatible ppm + mg/L (both 100 undiluted, assumes dilute aqueous density)
+    {
+      id: 'im-p102-t1-pt-i1',
+      sampleId: 'T1-PT-I1',
+      sessionId: sess.id,
+      analyte: 'Pt',
+      stage: 'Initial',
+      replicateId: 'R1',
+      dilutionFactor: 10,
+      reportedValueBasis: 'as_measured_diluted',
+      rawSignal: null,
+      signalUnit: 'cps',
+      reportedConc: 20.0, // 200 ppm undiluted
+      concUnit: 'ppm',
+      provenance: 'measured_experimental',
+      qualityStatus: 'valid',
+      measurementDate: '2026-12-01',
+      linkedSurveySampleId: '',
+      notes: '',
+    },
+    {
+      id: 'im-p102-t1-pt-i2',
+      sampleId: 'T1-PT-I2',
+      sessionId: sess.id,
+      analyte: 'Pt',
+      stage: 'Initial',
+      replicateId: 'R2',
+      dilutionFactor: 1,
+      reportedValueBasis: 'already_dilution_corrected',
+      rawSignal: null,
+      signalUnit: 'cps',
+      reportedConc: 204.0, // 204 mg/L undiluted
+      concUnit: 'mg/L',
+      provenance: 'measured_experimental',
+      qualityStatus: 'valid',
+      measurementDate: '2026-12-01',
+      linkedSurveySampleId: '',
+      notes: '',
+    },
+    // Trial 1 Pt Final: 1 valid (90 ppm), 1 <LOD (must NOT coerce to 0!), 1 excluded_by_user
+    {
+      id: 'im-p102-t1-pt-f1',
+      sampleId: 'T1-PT-F1',
+      sessionId: sess.id,
+      analyte: 'Pt',
+      stage: 'Final',
+      replicateId: 'R1',
+      dilutionFactor: 10,
+      reportedValueBasis: 'as_measured_diluted',
+      rawSignal: null,
+      signalUnit: 'cps',
+      reportedConc: 9.0, // 90 ppm undiluted
+      concUnit: 'ppm',
+      provenance: 'measured_experimental',
+      qualityStatus: 'valid',
+      measurementDate: '2026-12-01',
+      linkedSurveySampleId: '',
+      notes: '',
+    },
+    {
+      id: 'im-p102-t1-pt-f2',
+      sampleId: 'T1-PT-F2',
+      sessionId: sess.id,
+      analyte: 'Pt',
+      stage: 'Final',
+      replicateId: 'R2',
+      dilutionFactor: 10,
+      reportedValueBasis: 'as_measured_diluted',
+      rawSignal: null,
+      signalUnit: 'cps',
+      reportedConc: null,
+      concUnit: 'ppm',
+      valueQualifier: 'below_lod',
+      originalValueToken: '<0.05',
+      suppliedLimitValue: 0.05,
+      suppliedLimitType: 'LOD',
+      provenance: 'measured_experimental',
+      qualityStatus: 'valid',
+      measurementDate: '2026-12-01',
+      linkedSurveySampleId: '',
+      notes: '',
+    },
+    {
+      id: 'im-p102-t1-pt-f3',
+      sampleId: 'T1-PT-F3',
+      sessionId: sess.id,
+      analyte: 'Pt',
+      stage: 'Final',
+      replicateId: 'R3',
+      dilutionFactor: 10,
+      reportedValueBasis: 'as_measured_diluted',
+      rawSignal: null,
+      signalUnit: 'cps',
+      reportedConc: 50.0,
+      concUnit: 'ppm',
+      provenance: 'measured_experimental',
+      qualityStatus: 'excluded_by_user',
+      exclusionReason: 'Contaminated vial',
+      measurementDate: '2026-12-01',
+      linkedSurveySampleId: '',
+      notes: '',
+    },
+    // Trial 2 Pd Initial: INCOMPATIBLE units (ppm vs µmol/m²) -> must block averaging
+    {
+      id: 'im-p102-t2-pd-i1',
+      sampleId: 'T2-PD-I1',
+      sessionId: sess.id,
+      analyte: 'Pd',
+      stage: 'Initial',
+      replicateId: 'R1',
+      dilutionFactor: 1,
+      reportedValueBasis: 'already_dilution_corrected',
+      rawSignal: null,
+      signalUnit: 'cps',
+      reportedConc: 150.0,
+      concUnit: 'ppm',
+      provenance: 'measured_experimental',
+      qualityStatus: 'valid',
+      measurementDate: '2026-12-01',
+      linkedSurveySampleId: '',
+      notes: '',
+    },
+    {
+      id: 'im-p102-t2-pd-i2',
+      sampleId: 'T2-PD-I2',
+      sessionId: sess.id,
+      analyte: 'Pd',
+      stage: 'Initial',
+      replicateId: 'R2',
+      dilutionFactor: 1,
+      reportedValueBasis: 'already_dilution_corrected',
+      rawSignal: null,
+      signalUnit: 'cps',
+      reportedConc: 2.5,
+      concUnit: 'µmol/m²',
+      provenance: 'measured_experimental',
+      qualityStatus: 'valid',
+      measurementDate: '2026-12-01',
+      linkedSurveySampleId: '',
+      notes: '',
+    },
+    // Trial 2 Pd Final: AMBIGUOUS concentration basis (unspecified + DF=10) -> must block averaging
+    {
+      id: 'im-p102-t2-pd-f1',
+      sampleId: 'T2-PD-F1',
+      sessionId: sess.id,
+      analyte: 'Pd',
+      stage: 'Final',
+      replicateId: 'R1',
+      dilutionFactor: 10,
+      reportedValueBasis: 'unspecified',
+      rawSignal: null,
+      signalUnit: 'cps',
+      reportedConc: 12.0,
+      concUnit: 'ppm',
+      provenance: 'measured_experimental',
+      qualityStatus: 'valid',
+      measurementDate: '2026-12-01',
+      linkedSurveySampleId: '',
+      notes: '',
+    },
+    {
+      id: 'im-p102-t2-pd-f2',
+      sampleId: 'T2-PD-F2',
+      sessionId: sess.id,
+      analyte: 'Pd',
+      stage: 'Final',
+      replicateId: 'R2',
+      dilutionFactor: 10,
+      reportedValueBasis: 'as_measured_diluted',
+      rawSignal: null,
+      signalUnit: 'cps',
+      reportedConc: 11.5,
+      concUnit: 'ppm',
+      provenance: 'measured_experimental',
+      qualityStatus: 'valid',
+      measurementDate: '2026-12-01',
+      linkedSurveySampleId: '',
+      notes: '',
+    }
+  );
+
+  const matrix = buildTrialComponentResultMatrix(exp);
+  // 2 trials × 2 components = 4 strictly independent rows
+  assert.equal(matrix.length, 4);
+
+  const t1Pt = matrix.find(
+    (r) => r.trialId === trial1.id && r.componentId === compPt.id
+  )!;
+  const t2Pd = matrix.find(
+    (r) => r.trialId === trial2.id && r.componentId === compPd.id
+  )!;
+  const t2Pt = matrix.find(
+    (r) => r.trialId === trial2.id && r.componentId === compPt.id
+  )!;
+
+  // Compatible ppm + mg/L combined explicitly with assumption disclosure: mean(200, 204) = 202
+  assert.equal(t1Pt.initialSummary.status, 'ready');
+  assert.equal(t1Pt.initialSummary.n, 2);
+  assert.equal(t1Pt.initialSummary.mean, 202);
+  assert.ok(t1Pt.initialSummary.assumptionNote?.includes('dilute aqueous'));
+  assert.ok(t1Pt.initialSummary.assumptionNote?.includes('undiluted'));
+
+  // Final Pt omits <LOD and excluded_by_user without coercing to 0: mean = 90 (n=1/3)
+  assert.equal(t1Pt.finalSummary.status, 'ready');
+  assert.equal(t1Pt.finalSummary.n, 1);
+  assert.equal(t1Pt.finalSummary.replicateCount, 3);
+  assert.equal(t1Pt.finalSummary.excludedOrQualifiedCount, 2);
+  assert.equal(t1Pt.finalSummary.mean, 90);
+  assert.equal(t1Pt.verifiedDeltaConc, 112); // 202 - 90
+
+  // Trial 2 Pt has NO linked measurements and must NOT inherit Trial 1's measurements
+  assert.equal(t2Pt.initialSummary.status, 'no_measurements');
+  assert.equal(t2Pt.initialSummary.mean, null);
+  assert.equal(t2Pt.recordedWeightLoadingWtPct, null);
+
+  // Trial 2 Pd Initial blocked by incompatible units
+  assert.equal(t2Pd.initialSummary.status, 'incompatible_units');
+  assert.equal(t2Pd.initialSummary.mean, null);
+
+  // Trial 2 Pd Final blocked by ambiguous/mixed concentration basis
+  assert.equal(t2Pd.finalSummary.status, 'incompatible_basis');
+  assert.equal(t2Pd.finalSummary.mean, null);
+  assert.equal(t2Pd.verifiedDeltaConc, null);
+});
+
+test('Test 108: Phase 10.2 Consolidated Research Results projection, default demo exclusion, multi-facet filtering, and source navigation anchors', () => {
+  const demo = createInitialDemoWorkspace();
+  const userExp = structuredClone(demo.experiments[0]);
+  userExp.uuid = 'exp-user-p102';
+  userExp.experimentId = 'SEA-USER-102';
+  userExp.title = 'Pt-Cu Bimetallic Silica Study';
+  userExp.isDemonstration = false;
+  userExp.scientificReviewStatus = 'Reviewed';
+  userExp.batch.dataProvenance = 'measured_experimental';
+  userExp.batch.supportBatchInstance = {
+    batchNo: 'LOT-SIO2-88B',
+    commercialGradeNote: 'Aerosil 300',
+    lotHistoryOrPretreatment: 'Dried 120 °C',
+    measuredBetSurfaceAreaM2G: 298.5,
+    measuredPzcPh: 3.7,
+    measuredPoreVolumeCm3G: 1.1,
+    measurementConditions: 'N2 BET',
+    provenance: 'measured_experimental',
+    verificationStatus: 'internal_check',
+    notes: '',
+  };
+  userExp.batch = addSynthesisMetalComponent(userExp.batch, demo.precursors, {
+    elementSymbol: 'Cu',
+    plannedMetalLoadingWtPct: 1.0,
+  });
+  const cuComp = userExp.batch.metalComponents![1];
+  userExp.batch = updateSynthesisTrialComponent(
+    userExp.batch,
+    userExp.batch.trials![0].id,
+    cuComp.id,
+    { recordedWeightLoadingWtPct: 0.945 },
+    demo.precursors
+  );
+
+  const allExperiments = [...demo.experiments, userExp];
+
+  // 1. Synthetic demonstration fixtures are excluded by default
+  const defaultRows = buildConsolidatedResearchResults(
+    allExperiments,
+    demo.projects,
+    demo.supports,
+    demo.precursors
+  );
+  assert.ok(defaultRows.length > 0);
+  assert.ok(defaultRows.every((r) => !r.isDemonstration));
+  assert.ok(defaultRows.every((r) => r.experimentUuid === 'exp-user-p102'));
+
+  // 2. Including demo explicitly projects both user & demo experiments without pooling literature
+  const withDemoRows = buildConsolidatedResearchResults(
+    allExperiments,
+    demo.projects,
+    demo.supports,
+    demo.precursors,
+    { includeDemo: true }
+  );
+  assert.ok(withDemoRows.some((r) => r.isDemonstration));
+  assert.ok(withDemoRows.some((r) => !r.isDemonstration));
+
+  // 3. Multi-facet filtering (lot, metal, quantity, review status, project)
+  const cuLoadingFiltered = filterConsolidatedResearchResults(withDemoRows, {
+    supportGradeOrLot: 'LOT-SIO2-88B',
+    elementSymbol: 'Cu',
+    quantityKey: 'recorded_metal_loading_wt_pct',
+    reviewStatus: 'Reviewed',
+  });
+  assert.equal(cuLoadingFiltered.length, 1);
+  assert.equal(cuLoadingFiltered[0].value, 0.945);
+  assert.equal(cuLoadingFiltered[0].unit, 'wt%');
+  assert.equal(cuLoadingFiltered[0].resultKind, 'recorded_result');
+
+  // 4. Cross-workspace source navigation anchors are populated
+  const ptInitRow = defaultRows.find(
+    (r) => r.elementSymbol === 'Pt' && r.quantityKey === 'initial_conc_mean'
+  )!;
+  assert.ok(ptInitRow);
+  assert.equal(ptInitRow.experimentUuid, 'exp-user-p102');
+  assert.ok(ptInitRow.trialId);
+  assert.ok(ptInitRow.componentId);
+  assert.ok(ptInitRow.sourceAnalyticalSessionId);
+  assert.ok(ptInitRow.sourceAnalyticalMeasurementId);
+  assert.ok(ptInitRow.sourceSurveyDatasetId);
+  assert.equal(ptInitRow.hasFigures, true);
+  assert.equal(ptInitRow.figureTargetModule, 'uptake-survey');
+});
+
+test('Test 109: Phase 10.2 live synchronization across edits, qualifier/exclusion changes, trial archival, source deletion, and undo/redo', () => {
+  const demo = createInitialDemoWorkspace();
+  const exp = structuredClone(demo.experiments[0]);
+  exp.isDemonstration = false;
+  exp.batch.dataProvenance = 'measured_experimental';
+
+  const getInitialMean = () =>
+    buildConsolidatedResearchResults([exp], demo.projects, demo.supports, demo.precursors).find(
+      (r) => r.quantityKey === 'initial_conc_mean'
+    );
+
+  // Baseline initial mean from im-demo-1 (20.02 * 10 = 200.2 ppm)
+  assert.equal(getInitialMean()?.value, 200.2);
+
+  // 1. Live edit on authoritative analytical measurement immediately updates consolidated projection
+  const im1 = exp.analyticalSessions[0].sampleMeasurements.find(
+    (m) => m.id === 'im-demo-1'
+  )!;
+  const previousConc = im1.reportedConc;
+  im1.reportedConc = 21.5; // 215 ppm effective
+  assert.equal(getInitialMean()?.value, 215);
+
+  // 2. Changing qualifier to <LOD removes numeric mean without coercing to 0
+  im1.reportedConc = null;
+  im1.valueQualifier = 'below_lod';
+  const qualRow = getInitialMean()!;
+  assert.equal(qualRow.value, null);
+  assert.equal(qualRow.qualifier, 'qualified_only');
+
+  // 3. Undo-equivalent restoration restores original measurement and projected result
+  im1.reportedConc = previousConc;
+  im1.valueQualifier = 'valid_numeric';
+  assert.equal(getInitialMean()?.value, 200.2);
+
+  // 4. Deleting the source analytical measurement removes phantom derived values cleanly
+  exp.analyticalSessions[0].sampleMeasurements =
+    exp.analyticalSessions[0].sampleMeasurements.filter(
+      (m) => m.id !== 'im-demo-1'
+    );
+  assert.equal(getInitialMean(), undefined);
+
+  // 5. Archiving Trial 1 removes it from active consolidated results unless includeArchivedTrials=true
+  exp.batch = updateSynthesisTrial(
+    exp.batch,
+    exp.batch.trials![0].id,
+    { status: 'Archived' },
+    demo.precursors
+  );
+  const activeOnly = buildConsolidatedResearchResults(
+    [exp],
+    demo.projects,
+    demo.supports,
+    demo.precursors,
+    { includeArchivedTrials: false }
+  );
+  const withArchived = buildConsolidatedResearchResults(
+    [exp],
+    demo.projects,
+    demo.supports,
+    demo.precursors,
+    { includeArchivedTrials: true }
+  );
+  assert.equal(activeOnly.length, 0);
+  assert.ok(withArchived.length > 0);
+  assert.ok(withArchived.every((r) => r.trialStatus === 'Archived'));
+});
+
+test('Test 110: Phase 10.2 compatible result comparison integration and full-precision CSV export with formula-injection sanitization', () => {
+  const demo = createInitialDemoWorkspace();
+  const expA = structuredClone(demo.experiments[0]);
+  const expB = structuredClone(demo.experiments[1]);
+  expA.isDemonstration = false;
+  expB.isDemonstration = false;
+  expA.batch.dataProvenance = 'measured_experimental';
+  expB.batch.dataProvenance = 'measured_experimental';
+  expA.title = '=CMD|\' /C calc\'!A0'; // Adversarial formula-injection attempt in title
+  expA.batch.supportBatchInstance = {
+    batchNo: '+SUM(A1:A5)',
+    commercialGradeNote: '@IMPORTXML(A1)',
+    lotHistoryOrPretreatment: '',
+    measuredBetSurfaceAreaM2G: 300,
+    measuredPzcPh: null,
+    measuredPoreVolumeCm3G: null,
+    measurementConditions: '',
+    provenance: 'measured_experimental',
+    verificationStatus: 'internal_check',
+    notes: '',
+  };
+
+  // High-precision stored loading values (must NOT be truncated in CSV export)
+  expA.batch = updateSynthesisTrialComponent(
+    expA.batch,
+    expA.batch.trials![0].id,
+    expA.batch.metalComponents![0].id,
+    {
+      recordedWeightLoadingWtPct: 1.847293,
+      provenance: 'measured_experimental',
+    },
+    demo.precursors
+  );
+  expB.batch = updateSynthesisTrialComponent(
+    expB.batch,
+    expB.batch.trials![0].id,
+    expB.batch.metalComponents![0].id,
+    {
+      recordedWeightLoadingWtPct: 2.152707,
+      provenance: 'measured_experimental',
+    },
+    demo.precursors
+  );
+
+  const rows = buildConsolidatedResearchResults(
+    [expA, expB],
+    demo.projects,
+    demo.supports,
+    demo.precursors
+  );
+
+  // 1. Compatible comparison across two experiments for recorded_metal_loading_wt_pct
+  const loadingRows = rows.filter(
+    (r) => r.quantityKey === 'recorded_metal_loading_wt_pct'
+  );
+  assert.equal(loadingRows.length, 2);
+  const compOk = buildConsolidatedResultComparisonData(
+    rows,
+    loadingRows.map((r) => r.rowKey)
+  );
+  assert.equal(compOk.isCompatible, true);
+  assert.equal(compOk.points.length, 2);
+  assert.equal(compOk.targetUnit, 'wt%');
+  assert.ok(
+    compOk.descriptiveStats?.mean !== null &&
+      Math.abs((compOk.descriptiveStats?.mean ?? 0) - 2.0) < 1e-6
+  );
+
+  // 2. Incompatible quantity selection (wt% + pH) is blocked cleanly
+  const phRow = rows.find((r) => r.quantityKey === 'trial_initial_ph')!;
+  const compBlocked = buildConsolidatedResultComparisonData(rows, [
+    loadingRows[0].rowKey,
+    phRow.rowKey,
+  ]);
+  assert.equal(compBlocked.isCompatible, false);
+  assert.ok(compBlocked.incompatibilityReason?.includes('incompatible'));
+
+  // 3. CSV export preserves full numeric precision AND neutralizes formula injection
+  const csv = exportConsolidatedResearchResultsCsv(loadingRows);
+  assert.ok(csv.includes('1.847293'), 'Full unrounded precision preserved in CSV');
+  assert.ok(csv.includes('2.152707'), 'Full unrounded precision preserved in CSV');
+  assert.ok(csv.includes('wt%'), 'Scientific unit preserved in CSV');
+  assert.ok(csv.includes('measured_experimental'), 'Provenance preserved in CSV');
+  assert.ok(
+    csv.includes("'=CMD|"),
+    'Leading = formula injection neutralized in CSV'
+  );
+  assert.ok(
+    csv.includes("'@IMPORTXML(A1)"),
+    'Leading @ formula injection neutralized in CSV'
+  );
+});
+
+test('Test 111: Phase 10.2 JSON backup/restore preserves multi-component & multi-trial results while finalized reports remain immutable', () => {
+  const demo = createInitialDemoWorkspace();
+  const exp = demo.experiments[0];
+
+  // Add second component + second trial with recorded values
+  exp.batch = addSynthesisMetalComponent(exp.batch, demo.precursors, {
+    elementSymbol: 'Au',
+    plannedMetalLoadingWtPct: 0.5,
+  });
+  const t2 = addSynthesisTrial(exp.batch, demo.precursors, {
+    trialLabel: 'Trial 2 Gold Co-Adsorption',
+  });
+  exp.batch = updateSynthesisTrialComponent(
+    t2.batch,
+    t2.createdTrialId,
+    exp.batch.metalComponents![1].id,
+    { recordedWeightLoadingWtPct: 0.4875, recordedSurfaceDensityUmolM2: 0.315 },
+    demo.precursors
+  );
+
+  // 1. Export & re-import full workspace JSON backup
+  const backupJson = serializeWorkspaceBackup(demo);
+  const restored = parseWorkspaceBackup(backupJson);
+  assert.equal(restored.valid, true);
+  assert.ok(restored.data?.workspace);
+
+  const restoredWorkspace = restored.data!.workspace;
+  const restoredExp = restoredWorkspace.experiments.find(
+    (e) => e.uuid === exp.uuid
+  )!;
+  const restoredResults = buildConsolidatedResearchResults(
+    [restoredExp],
+    restoredWorkspace.projects,
+    restoredWorkspace.supports,
+    restoredWorkspace.precursors,
+    { includeDemo: true }
+  );
+  const restoredAuRow = restoredResults.find(
+    (r) =>
+      r.trialId === t2.createdTrialId &&
+      r.elementSymbol === 'Au' &&
+      r.quantityKey === 'recorded_metal_loading_wt_pct'
+  );
+  assert.ok(restoredAuRow);
+  assert.equal(restoredAuRow.value, 0.4875);
+
+  // 2. Historical finalized report bound to pre-edit snapshot stays completely unchanged
+  const reportCtx = resolveFinalizedReportContext(
+    restoredExp,
+    restoredExp.finalizedReports![0],
+    restoredWorkspace.experiments
+  );
+  const frozenMatrix = buildTrialComponentResultMatrix(
+    reportCtx.effectiveExperiment
+  );
+  assert.equal(
+    frozenMatrix.some((r) => r.elementSymbol === 'Au'),
+    false,
+    'Finalized report snapshot must not inherit live post-finalization Au component edits'
+  );
+  assert.equal(
+    frozenMatrix.some((r) => r.trialId === t2.createdTrialId),
+    false,
+    'Finalized report snapshot must not inherit live post-finalization Trial 2 additions'
+  );
+});
+
+test('Test 112: Phase 10.3 D-01 sample-coherent Trial 1 auto-discovery plus distinct_samples and incompatible_methods guardrails', () => {
+  const demo = createInitialDemoWorkspace();
+  const exp = structuredClone(demo.experiments[0]); // SEA-DEMO-001
+
+  // 1. SEA-DEMO-001 Trial 1 auto-discovery anchors cleanly to UPT-04 without averaging UPT-04B or UPT-05
+  const autoRows = buildIntegratedTrialMeasurementRows(exp);
+  const autoInit = autoRows.filter((r) => r.stage === 'Initial');
+  const autoFin = autoRows.filter((r) => r.stage === 'Final');
+  assert.equal(autoInit.length, 1);
+  assert.equal(autoInit[0].linkedSurveySampleId, 'UPT-04');
+  assert.equal(autoFin.length, 1);
+  assert.equal(autoFin[0].linkedSurveySampleId, 'UPT-04');
+
+  const matrixAuto = buildTrialComponentResultMatrix(exp);
+  assert.equal(matrixAuto[0].initialSummary.status, 'ready');
+  assert.equal(matrixAuto[0].initialSummary.mean, 200.2);
+  assert.equal(matrixAuto[0].finalSummary.status, 'ready');
+  assert.equal(matrixAuto[0].finalSummary.mean, 94.6);
+  assert.ok(
+    matrixAuto[0].verifiedDeltaConc !== null &&
+      Math.abs(matrixAuto[0].verifiedDeltaConc - 105.6) < 1e-6
+  );
+
+  // 2. Explicitly linking distinct survey samples (UPT-04 and UPT-05) blocks silent averaging with distinct_samples
+  const expDistinct = structuredClone(demo.experiments[0]);
+  expDistinct.batch = updateSynthesisTrialComponent(
+    expDistinct.batch,
+    expDistinct.batch.trials![0].id,
+    expDistinct.batch.metalComponents![0].id,
+    {
+      initialMeasurementIds: ['im-demo-1'],
+      finalMeasurementIds: ['im-demo-2', 'im-demo-5'], // UPT-04 + UPT-05
+    },
+    demo.precursors
+  );
+  const distinctMatrix = buildTrialComponentResultMatrix(expDistinct);
+  assert.equal(distinctMatrix[0].finalSummary.status, 'distinct_samples');
+  assert.equal(distinctMatrix[0].finalSummary.mean, null);
+  assert.equal(distinctMatrix[0].verifiedDeltaConc, null);
+
+  // 3. Explicitly linking distinct non-replicate sample IDs (SAMP-A and SAMP-B) also blocks with distinct_samples
+  const expDistinctIds = structuredClone(demo.experiments[0]);
+  const s0 = expDistinctIds.analyticalSessions[0];
+  s0.sampleMeasurements.push(
+    {
+      id: 'im-p103-samp-a',
+      sampleId: 'SAMP-A',
+      sessionId: s0.id,
+      analyte: 'Pt',
+      stage: 'Final',
+      replicateId: 'R1',
+      dilutionFactor: 1,
+      reportedValueBasis: 'already_dilution_corrected',
+      rawSignal: null,
+      signalUnit: 'cps',
+      reportedConc: 80,
+      concUnit: 'ppm',
+      provenance: 'measured_experimental',
+      qualityStatus: 'valid',
+      measurementDate: '2026-12-03',
+      linkedSurveySampleId: '',
+      notes: '',
+    },
+    {
+      id: 'im-p103-samp-b',
+      sampleId: 'SAMP-B',
+      sessionId: s0.id,
+      analyte: 'Pt',
+      stage: 'Final',
+      replicateId: 'R1',
+      dilutionFactor: 1,
+      reportedValueBasis: 'already_dilution_corrected',
+      rawSignal: null,
+      signalUnit: 'cps',
+      reportedConc: 110,
+      concUnit: 'ppm',
+      provenance: 'measured_experimental',
+      qualityStatus: 'valid',
+      measurementDate: '2026-12-03',
+      linkedSurveySampleId: '',
+      notes: '',
+    }
+  );
+  expDistinctIds.batch = updateSynthesisTrialComponent(
+    expDistinctIds.batch,
+    expDistinctIds.batch.trials![0].id,
+    expDistinctIds.batch.metalComponents![0].id,
+    {
+      initialMeasurementIds: ['im-demo-1'],
+      finalMeasurementIds: ['im-p103-samp-a', 'im-p103-samp-b'],
+    },
+    demo.precursors
+  );
+  assert.equal(
+    buildTrialComponentResultMatrix(expDistinctIds)[0].finalSummary.status,
+    'distinct_samples'
+  );
+
+  // 4. Mixing distinct analytical methods (ICP-OES vs Flame AAS) blocks silent averaging with incompatible_methods
+  const expMixedMethod = structuredClone(demo.experiments[0]);
+  const aasSession = structuredClone(expMixedMethod.analyticalSessions[0]);
+  aasSession.id = 'sess-p103-aas';
+  aasSession.sessionId = 'ANA-AAS-02';
+  aasSession.technique = 'Flame AAS';
+  aasSession.sampleMeasurements = [
+    {
+      id: 'im-p103-aas-r2',
+      sampleId: 'ICP-UPT04-INIT',
+      sessionId: aasSession.id,
+      analyte: 'Pt',
+      stage: 'Initial',
+      replicateId: 'R2',
+      dilutionFactor: 1,
+      reportedValueBasis: 'already_dilution_corrected',
+      rawSignal: null,
+      signalUnit: 'Abs',
+      reportedConc: 198.0,
+      concUnit: 'ppm',
+      provenance: 'measured_experimental',
+      qualityStatus: 'valid',
+      measurementDate: '2026-12-03',
+      linkedSurveySampleId: 'UPT-04',
+      notes: '',
+    },
+  ];
+  expMixedMethod.analyticalSessions.push(aasSession);
+  expMixedMethod.batch = updateSynthesisTrialComponent(
+    expMixedMethod.batch,
+    expMixedMethod.batch.trials![0].id,
+    expMixedMethod.batch.metalComponents![0].id,
+    {
+      initialMeasurementIds: ['im-demo-1', 'im-p103-aas-r2'],
+      finalMeasurementIds: ['im-demo-2'],
+    },
+    demo.precursors
+  );
+  const mixedMethodMatrix = buildTrialComponentResultMatrix(expMixedMethod);
+  assert.equal(mixedMethodMatrix[0].initialSummary.status, 'incompatible_methods');
+  assert.equal(mixedMethodMatrix[0].initialSummary.mean, null);
+  assert.equal(mixedMethodMatrix[0].verifiedDeltaConc, null);
+});
+
+test('Test 113: Phase 10.3 D-02 strict Trial 1 legacy scalar isolation on archival/reordering/deletion and planned-vs-recorded ratio separation', () => {
+  const demo = createInitialDemoWorkspace();
+  const exp = structuredClone(demo.experiments[0]);
+  exp.isDemonstration = false;
+  exp.batch.dataProvenance = 'measured_experimental';
+
+  // Set Trial 1 recorded loading = 1.75 wt% and planned M2 ratio = 0.5
+  exp.batch = addSynthesisMetalComponent(exp.batch, demo.precursors, {
+    elementSymbol: 'Cu',
+    targetRatioWrtM1: 0.5,
+    plannedMetalLoadingWtPct: 0.85,
+  });
+  const m1Id = exp.batch.metalComponents![0].id;
+  const m2Id = exp.batch.metalComponents![1].id;
+  exp.batch = updateSynthesisTrialComponent(
+    exp.batch,
+    'trial-1',
+    m1Id,
+    { recordedWeightLoadingWtPct: 1.75, recordedSurfaceDensityUmolM2: 1.2 },
+    demo.precursors
+  );
+
+  // 1. Planned targetRatioWrtM1 must NOT be copied into recordedCompositionRatio
+  const matrixInitial = buildTrialComponentResultMatrix(exp);
+  const m2Row = matrixInitial.find((r) => r.componentId === m2Id)!;
+  assert.equal(m2Row.recordedCompositionRatio, null);
+
+  // 2. Add Trial 2 with null recorded loading, then archive Trial 1 and reorder Trial 2 first
+  const t2Res = addSynthesisTrial(exp.batch, demo.precursors, {
+    trialLabel: 'Trial 2 Fresh Run',
+  });
+  exp.batch = updateSynthesisTrial(
+    t2Res.batch,
+    'trial-1',
+    { status: 'Archived', trialLabel: 'Trial 1 (Archived Baseline)' },
+    demo.precursors
+  );
+  // Simulate reordering Trial 2 into index 0 so Trial 2 gets trialNumber === 1
+  const reorderedTrials = [
+    exp.batch.trials!.find((t) => t.id === t2Res.createdTrialId)!,
+    exp.batch.trials!.find((t) => t.id === 'trial-1')!,
+  ];
+  exp.batch = ensureNormalizedSynthesisRecords(
+    { ...exp.batch, trials: reorderedTrials },
+    demo.precursors
+  );
+
+  const matrixAfterReorder = buildTrialComponentResultMatrix(exp);
+  const t2M1 = matrixAfterReorder.find(
+    (r) => r.trialId === t2Res.createdTrialId && r.componentId === m1Id
+  )!;
+  assert.equal(t2M1.trialNumber, 1);
+  assert.equal(
+    t2M1.recordedWeightLoadingWtPct,
+    null,
+    'Trial 2 promoted to positional trialNumber 1 must NOT inherit Trial 1 legacy scalar loading'
+  );
+  assert.equal(t2M1.recordedSurfaceDensityUmolM2, null);
+
+  // 3. Summary matrix also keeps Trial 2 completely isolated from Trial 1 scalar values
+  const summaryAfterReorder = buildConsolidatedSynthesisSummaryMatrix(
+    [exp],
+    demo.supports,
+    demo.precursors,
+    { includeDemo: true }
+  );
+  const t2Summary = summaryAfterReorder.find(
+    (r) => r.trialId === t2Res.createdTrialId
+  )!;
+  assert.equal(t2Summary.totalRecordedWeightLoadingWtPct, null);
+  assert.equal(t2Summary.totalRecordedSurfaceDensityUmolM2, null);
+});
+
+test('Test 114: Phase 10.3 D-03 comparison zero-value unit scaling, comparability warnings, and unweighted-mean transparency', () => {
+  const demo = createInitialDemoWorkspace();
+  const expA = structuredClone(demo.experiments[0]);
+  const expB = structuredClone(demo.experiments[1]);
+  expA.isDemonstration = false;
+  expB.isDemonstration = false;
+  expA.batch.dataProvenance = 'measured_experimental';
+  expB.batch.dataProvenance = 'measured_experimental';
+
+  // Construct two compatible initial_conc_mean rows:
+  // Row A: 200 ppm ± 4 ppm (n=2, ICP-OES, SiO2)
+  // Row B: 0 ppb ± 50 ppb (n=2, Flame AAS, Al2O3) -> converts cleanly to 0 ppm ± 0.05 ppm!
+  const baseRows = buildConsolidatedResearchResults(
+    [expA, expB],
+    demo.projects,
+    demo.supports,
+    demo.precursors
+  );
+  const rowA = structuredClone(
+    baseRows.find(
+      (r) => r.experimentUuid === expA.uuid && r.quantityKey === 'initial_conc_mean'
+    )!
+  );
+  const rowB = structuredClone(rowA);
+  rowB.rowKey = `${expB.uuid}:trial-1:comp-m1:initial_conc_mean`;
+  rowB.experimentUuid = expB.uuid;
+  rowB.experimentId = expB.experimentId;
+  rowB.supportName = 'Gamma Alumina (γ-Al2O3)';
+  rowA.value = 200;
+  rowA.unit = 'ppm';
+  rowA.sd = 4;
+  rowA.sem = 2.828;
+  rowA.validReplicateCount = 2;
+  rowA.aggregationLevel = 'analytical_replicate_summary';
+  rowA.measurementMethod = 'ICP-OES';
+
+  rowB.value = 0; // Valid zero in ppb!
+  rowB.unit = 'ppb';
+  rowB.sd = 50; // Must scale by 0.001 -> 0.05 ppm even when value === 0
+  rowB.sem = 35; // Must scale by 0.001 -> 0.035 ppm
+  rowB.validReplicateCount = 2;
+  rowB.aggregationLevel = 'analytical_replicate_summary';
+  rowB.measurementMethod = 'Flame AAS';
+
+  const report = buildConsolidatedResultComparisonData(
+    [rowA, rowB],
+    [rowA.rowKey, rowB.rowKey]
+  );
+
+  assert.equal(report.isCompatible, true);
+  assert.equal(report.targetUnit, 'ppm');
+  assert.equal(report.points.length, 2);
+  assert.equal(report.points[1].value, 0);
+  assert.ok(
+    report.points[1].sd !== null && Math.abs(report.points[1].sd - 0.05) < 1e-9,
+    'Zero-value ppb SD (50 ppb) must scale to 0.05 ppm rather than staying 50'
+  );
+  assert.ok(
+    report.points[1].sem !== null && Math.abs(report.points[1].sem - 0.035) < 1e-9,
+    'Zero-value ppb SEM (35 ppb) must scale to 0.035 ppm'
+  );
+  assert.equal(report.containsPreAggregatedSummaries, true);
+  assert.ok(report.summaryMeanBasisLabel.includes('Unweighted mean'));
+  assert.ok(
+    report.comparabilityWarnings.some((w) => w.includes('Mixed measurement methods')),
+    'Must flag differing analytical methods (ICP-OES vs Flame AAS)'
+  );
+  assert.ok(
+    report.comparabilityWarnings.some((w) => w.includes('Multiple support materials')),
+    'Must flag differing support materials'
+  );
+});
+
+test('Test 115: Phase 10.3 bracket- and hydrate-dot-insensitive Materials formula search preserves exact 47 supports / 38 precursors catalog integrity', () => {
+  const demo = createInitialDemoWorkspace();
+  assert.equal(demo.supports.length, 47);
+  assert.equal(demo.precursors.length, 38);
+
+  const queriesToResolve: Array<[string, string]> = [
+    ['Pt(NH3)4(NO3)2', 'Pt'],
+    ['Pt(NH3)4Cl2', 'Pt'],
+    ['Pd(NH3)4(NO3)2', 'Pd'],
+    ['Ru(NH3)6Cl3', 'Ru'],
+    ['Co(NH3)6Cl3', 'Co'],
+    ['Cu(NO3)2.3H2O', 'Cu'],
+  ];
+  for (const [query, expectedMetal] of queriesToResolve) {
+    const matches = filterPrecursorsCatalog(demo.precursors, {
+      searchQuery: query,
+    });
+    assert.ok(
+      matches.length >= 1,
+      `Formula search "${query}" must match curated precursor entry`
+    );
+    assert.ok(
+      matches.some((p) => p.metalIdentity === expectedMetal),
+      `Formula search "${query}" must resolve metal ${expectedMetal}`
+    );
+  }
+
+  const integrity = auditMaterialsDatabaseIntegrity(
+    demo.supports,
+    demo.precursors
+  );
+  assert.equal(integrity.isValid, true);
+  assert.equal(integrity.errors.length, 0);
+});
+
+test('Test 116: Phase 10.3 CSV export preserves full-precision negative numbers (ΔpH), method/aggregation/uncertainty metadata, and formula-injection safety', () => {
+  const demo = createInitialDemoWorkspace();
+  const exp = structuredClone(demo.experiments[0]);
+  exp.isDemonstration = false;
+  exp.batch.dataProvenance = 'measured_experimental';
+  exp.batch = updateSynthesisTrial(
+    exp.batch,
+    'trial-1',
+    { initialPh: 10.8, finalPh: 10.26 }, // ΔpH = -0.54
+    demo.precursors
+  );
+  exp.title = '-CMD|calc';
+
+  const rows = buildConsolidatedResearchResults(
+    [exp],
+    demo.projects,
+    demo.supports,
+    demo.precursors
+  );
+  const deltaPhRow = rows.find((r) => r.quantityKey === 'trial_delta_ph')!;
+  assert.ok(deltaPhRow);
+  assert.equal(deltaPhRow.value, -0.54);
+
+  const csv = exportConsolidatedResearchResultsCsv(rows);
+  const headerLine = csv.split('\r\n')[0];
+  assert.ok(headerLine.includes('Measurement Method'));
+  assert.ok(headerLine.includes('Aggregation Level'));
+  assert.ok(headerLine.includes('Uncertainty Type'));
+
+  // Negative numeric value -0.54 must NOT be apostrophe-prefixed, whereas leading -CMD text MUST be neutralized
+  assert.ok(
+    csv.includes(',-0.54,pH,'),
+    'Negative numeric ΔpH (-0.54) must serialize cleanly as raw number'
+  );
+  assert.ok(
+    csv.includes("'-CMD|calc"),
+    'Adversarial text beginning with minus sign must be neutralized'
+  );
+});
+
+
 

@@ -14,7 +14,6 @@ import {
   Trash2,
   Bookmark,
   RefreshCw,
-  ArrowRight,
   Layers,
   Activity,
   Calculator,
@@ -57,13 +56,12 @@ import {
   exportUncertaintyRecordsCsv,
   filterWorkspaceByResearchScope,
   formatMatrixCellValue,
-  formatScientificNumber,
   formatUncertaintyTypeLabel,
   getComparisonQuantityMeta,
   propagateLinearCombinationUncertainty,
   propagateMultiplicativeUncertainty,
 } from '../../domain/calculations/seaMath';
-import { buildConsolidatedSynthesisSummaryMatrix } from '../../domain/synthesis/synthesisWorksheetEngine';
+import { ConsolidatedResearchResultsPanel } from './ConsolidatedResearchResultsPanel';
 import {
   AnalyticsLiteratureScope,
   LITERATURE_EXTRACTION_LABELS,
@@ -1218,302 +1216,113 @@ export function ResearchAnalyticsWorkspace() {
       )}
 
       {/* =====================================================================
-       * VIEW 1: RESEARCH OVERVIEW (§6)
+       * VIEW 1: RESEARCH SUMMARY & CONSOLIDATED RESULTS (§5–§10, §12)
        * ===================================================================== */}
       {scopeSummary.counts.experimentCount > 0 && activeTab === 'overview' && (
-        <div className="space-y-6">
-          {/* Factual Portfolio Metric Grid (12 Factual Cards — No Quality Score or Lab Rating) */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-            {[
-              {
-                label: 'Scoped Projects',
-                value: scopeSummary.counts.projectCount,
-                sub: `${projects.length} total in workspace`,
-                onClick: () => navigateToContext({ module: 'library' }),
-              },
-              {
-                label: 'Experiments',
-                value: scopeSummary.counts.experimentCount,
-                sub: `${nonDemoExperimentCount} user · ${demoExperimentCount} demo`,
-                onClick: () => navigateToContext({ module: 'library' }),
-              },
-              {
-                label: 'Survey Datasets',
-                value: scopeSummary.counts.surveyDatasetCount,
-                sub: `${scopeSummary.counts.surveyMeasurementCount} survey points`,
-                onClick: () => navigateToContext({ module: 'uptake-survey' }),
-              },
-              {
-                label: 'Analytical Sessions',
-                value: scopeSummary.counts.analyticalSessionCount,
-                sub: `${scopeSummary.counts.analyticalMeasurementCount} sample assays`,
-                onClick: () => navigateToContext({ module: 'analytical' }),
-              },
-              {
-                label: 'Replicate Groups',
-                value: scopeSummary.counts.replicateGroupCount,
-                sub: 'Explicitly assigned groups',
-                onClick: () => setAnalyticsTab('comparison'),
-              },
-              {
-                label: 'Uncertainty Records',
-                value: scopeSummary.counts.uncertaintyRecordCount,
-                sub: 'Externally supplied records',
-                onClick: () => setAnalyticsTab('uncertainty'),
-              },
-              {
-                label: 'Associated Supports',
-                value: scopeSummary.counts.associatedSupportCount,
-                sub: `${supports.length} in material DB`,
-                onClick: () => navigateToContext({ module: 'databases' }),
-              },
-              {
-                label: 'Associated Precursors',
-                value: scopeSummary.counts.associatedPrecursorCount,
-                sub: `${precursors.length} in material DB`,
-                onClick: () => navigateToContext({ module: 'databases' }),
-              },
-              {
-                label: 'Observations Logged',
-                value: scopeSummary.counts.observationCount,
-                sub: 'Timestamped records',
-                onClick: () =>
-                  navigateToContext({
-                    module: 'overview',
-                    overviewTab: 'timeline',
-                  }),
-              },
-              {
-                label: 'Saved Figures',
-                value: scopeSummary.counts.savedFigureCount,
-                sub: 'Survey & analytical presets',
-                onClick: () => navigateToContext({ module: 'uptake-survey' }),
-              },
-              {
-                label: 'Open Review Flags',
-                value: scopeSummary.counts.openQualityIssueCount,
-                sub: 'Flagged rows & open issues',
-                onClick: () =>
-                  navigateToContext({
-                    module: 'overview',
-                    overviewTab: 'review',
-                  }),
-              },
-              {
-                label: 'Snapshots & Reports',
-                value: `${scopeSummary.counts.snapshotCount} / ${scopeSummary.counts.finalizedReportCount}`,
-                sub: 'Snapshots / Finalized Reports',
-                onClick: () =>
+        <div className="space-y-4">
+          {/* Compact Factual Portfolio Strip (No Large KPI Dashboard Clutter — §12) */}
+          <div className="bg-white border border-[#E5E7EB] rounded-[6px] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[#374151]">
+              <button
+                type="button"
+                onClick={() => navigateToContext({ module: 'library' })}
+                className="hover:text-[#0F52BA] cursor-pointer"
+              >
+                <strong className="text-[#111827]">
+                  {scopeSummary.counts.experimentCount}
+                </strong>{' '}
+                Exp ({scopeSummary.counts.projectCount} Proj)
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateToContext({ module: 'uptake-survey' })}
+                className="hover:text-[#0F52BA] cursor-pointer"
+              >
+                <strong className="text-[#111827]">
+                  {scopeSummary.counts.surveyDatasetCount}
+                </strong>{' '}
+                Surveys ({scopeSummary.counts.surveyMeasurementCount} pts)
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateToContext({ module: 'analytical' })}
+                className="hover:text-[#0F52BA] cursor-pointer"
+              >
+                <strong className="text-[#111827]">
+                  {scopeSummary.counts.analyticalSessionCount}
+                </strong>{' '}
+                Assays ({scopeSummary.counts.analyticalMeasurementCount} rows)
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateToContext({ module: 'databases' })}
+                className="hover:text-[#0F52BA] cursor-pointer"
+              >
+                <strong className="text-[#111827]">
+                  {scopeSummary.counts.associatedSupportCount}
+                </strong>{' '}
+                Supports ·{' '}
+                <strong className="text-[#111827]">
+                  {scopeSummary.counts.associatedPrecursorCount}
+                </strong>{' '}
+                Precursors
+              </button>
+              <button
+                type="button"
+                onClick={() => setAnalyticsTab('uncertainty')}
+                className="hover:text-[#0F52BA] cursor-pointer"
+              >
+                <strong className="text-[#111827]">
+                  {scopeSummary.counts.uncertaintyRecordCount}
+                </strong>{' '}
+                Uncertainty
+              </button>
+              <button
+                type="button"
+                onClick={() =>
                   navigateToContext({
                     module: 'overview',
                     overviewTab: 'snapshots',
-                  }),
-              },
-            ].map((item) => (
-              <button
-                key={item.label}
-                type="button"
-                onClick={item.onClick}
-                className="text-left p-3.5 bg-white border border-[#E5E7EB] rounded-[8px] hover:border-[#0F52BA] transition-colors flex flex-col justify-between cursor-pointer"
+                  })
+                }
+                className="hover:text-[#0F52BA] cursor-pointer"
               >
-                <span className="text-[11px] font-medium text-[#4B5563] uppercase tracking-wider leading-snug">
-                  {item.label}
-                </span>
-                <span className="text-xl font-semibold font-mono tabular-nums text-[#111827] mt-1.5">
-                  {item.value}
-                </span>
-                <span className="text-[11px] text-[#6B7280] mt-1 flex items-center justify-between gap-1.5">
-                  <span className="whitespace-normal leading-snug">
-                    {item.sub}
-                  </span>
-                  <ArrowRight className="w-3 h-3 text-[#0F52BA] shrink-0" />
-                </span>
+                <strong className="text-[#111827]">
+                  {scopeSummary.counts.snapshotCount}
+                </strong>{' '}
+                Snapshots /{' '}
+                <strong className="text-[#111827]">
+                  {scopeSummary.counts.finalizedReportCount}
+                </strong>{' '}
+                Reports
               </button>
-            ))}
+            </div>
+            {scopeSummary.counts.openQualityIssueCount > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  navigateToContext({
+                    module: 'overview',
+                    overviewTab: 'review',
+                  })
+                }
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-[#B45309] hover:underline cursor-pointer"
+              >
+                <AlertTriangle className="w-3 h-3" />
+                {scopeSummary.counts.openQualityIssueCount} Open Flags
+              </button>
+            )}
           </div>
 
-          {/* §12 Improved Summary Data Functionality (Read-Only Projection Over Stable UUIDs) */}
-          {(() => {
-            const summaryMatrixRows = buildConsolidatedSynthesisSummaryMatrix(
-              scopeSummary.filteredExperiments,
-              supports,
-              precursors
-            );
-            return (
-              <Card>
-                <CardHeader
-                  title={`Consolidated Catalyst & Trial Summary Matrix (${summaryMatrixRows.length} Trial Records)`}
-                  subtitle="Read-only projection over stable experiment, trial, and component UUIDs (replaces fragile Excel tab-name INDIRECT/VLOOKUP references). Click any row to open its Unified Synthesis Worksheet."
-                />
-                {summaryMatrixRows.length === 0 ? (
-                  <div className="p-4 text-xs text-[#6B7280]">
-                    No synthesis trials in current scope.
-                  </div>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table
-                      aria-label="Consolidated Catalyst and Trial Summary Matrix"
-                      className="w-full text-xs text-left border-collapse"
-                    >
-                      <thead>
-                        <tr className="bg-[#F3F4F6] border-b border-[#E5E7EB] font-mono text-[11px] font-semibold text-[#4B5563]">
-                          <th scope="col" className="py-2 px-2.5">
-                            Experiment / Batch
-                          </th>
-                          <th scope="col" className="py-2 px-2.5">
-                            Catalyst Shorthand
-                          </th>
-                          <th scope="col" className="py-2 px-2.5">
-                            Trial
-                          </th>
-                          <th scope="col" className="py-2 px-2.5">
-                            Support &amp; Effective BET
-                          </th>
-                          <th scope="col" className="py-2 px-2.5">
-                            Active Components
-                          </th>
-                          <th scope="col" className="py-2 px-2.5 text-right">
-                            Component Wt%
-                          </th>
-                          <th scope="col" className="py-2 px-2.5 text-right">
-                            Component Γ (µmol/m²)
-                          </th>
-                          <th scope="col" className="py-2 px-2.5 text-right">
-                            Total Wt% / Total Γ
-                          </th>
-                          <th scope="col" className="py-2 px-2.5">
-                            Ratios (wrt M1)
-                          </th>
-                          <th scope="col" className="py-2 px-2.5 text-right">
-                            pH (pHi → pHf)
-                          </th>
-                          <th scope="col" className="py-2 px-2.5 text-right">
-                            Action
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#E5E7EB]">
-                        {summaryMatrixRows.map((row) => (
-                          <tr
-                            key={`${row.experimentUuid}-${row.trialId}`}
-                            className="hover:bg-[#F8F9FA]"
-                          >
-                            <td className="py-2 px-2.5 font-mono whitespace-nowrap">
-                              <div className="font-semibold text-[#111827]">
-                                {row.experimentId}
-                              </div>
-                              {(row.batchNumber || row.setNumber) && (
-                                <div className="text-[10.5px] text-[#6B7280]">
-                                  {[row.batchNumber, row.setNumber]
-                                    .filter(Boolean)
-                                    .join(' · ')}
-                                </div>
-                              )}
-                            </td>
-                            <td className="py-2 px-2.5 font-mono font-semibold text-[#0F52BA] whitespace-nowrap">
-                              {row.catalystShorthand}
-                            </td>
-                            <td className="py-2 px-2.5 font-mono whitespace-nowrap">
-                              #{row.trialNumber} {row.trialLabel}
-                            </td>
-                            <td className="py-2 px-2.5">
-                              <div className="font-medium text-[#111827]">
-                                {row.supportName}
-                              </div>
-                              <div className="font-mono text-[10.5px] text-[#6B7280]">
-                                {row.supportBatchNo
-                                  ? `Lot ${row.supportBatchNo} · `
-                                  : ''}
-                                BET{' '}
-                                {formatScientificNumber(
-                                  row.effectiveBetSurfaceAreaM2G,
-                                  1
-                                )}{' '}
-                                m²/g
-                              </div>
-                            </td>
-                            <td className="py-2 px-2.5 font-mono">
-                              {row.components
-                                .map((c) => `M${c.order}:${c.symbol}`)
-                                .join(', ')}
-                            </td>
-                            <td className="py-2 px-2.5 font-mono text-right whitespace-nowrap">
-                              {row.components
-                                .map(
-                                  (c) =>
-                                    `${c.symbol}: ${formatScientificNumber(
-                                      c.weightLoadingWtPct,
-                                      2
-                                    )}`
-                                )
-                                .join(' | ')}
-                            </td>
-                            <td className="py-2 px-2.5 font-mono text-right whitespace-nowrap">
-                              {row.components
-                                .map(
-                                  (c) =>
-                                    `${c.symbol}: ${formatScientificNumber(
-                                      c.surfaceDensityUmolM2,
-                                      2
-                                    )}`
-                                )
-                                .join(' | ')}
-                            </td>
-                            <td className="py-2 px-2.5 font-mono text-right whitespace-nowrap">
-                              <div>
-                                {formatScientificNumber(
-                                  row.totalRecordedWeightLoadingWtPct,
-                                  2
-                                )}{' '}
-                                wt%
-                              </div>
-                              <div className="text-[10.5px] text-[#6B7280]">
-                                {formatScientificNumber(
-                                  row.totalRecordedSurfaceDensityUmolM2,
-                                  2
-                                )}{' '}
-                                µmol/m²
-                              </div>
-                            </td>
-                            <td className="py-2 px-2.5 font-mono text-[11px]">
-                              {row.components
-                                .map(
-                                  (c) =>
-                                    `${c.symbol}:${formatScientificNumber(
-                                      c.ratioWrtM1,
-                                      2
-                                    )}`
-                                )
-                                .join(' / ')}
-                            </td>
-                            <td className="py-2 px-2.5 font-mono text-right whitespace-nowrap">
-                              {formatScientificNumber(row.initialPh, 2)} →{' '}
-                              {formatScientificNumber(row.finalPh, 2)}
-                            </td>
-                            <td className="py-2 px-2.5 text-right whitespace-nowrap">
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                onClick={() =>
-                                  navigateToContext({
-                                    module: 'batch-synthesis',
-                                    experimentUuid: row.experimentUuid,
-                                  })
-                                }
-                              >
-                                <ExternalLink className="w-3 h-3 mr-1" />
-                                Worksheet
-                              </Button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </Card>
-            );
-          })()}
+          {/* Phase 10.2 Consolidated Research Results Table, Filters, Comparison & Export */}
+          <ConsolidatedResearchResultsPanel
+            experiments={scopeSummary.filteredExperiments}
+            projects={projects}
+            supports={supports}
+            precursors={precursors}
+            includeDemo={scope.includeSyntheticDemo}
+            onNavigateToContext={navigateToContext}
+          />
 
           {/* Descriptive Portfolio Distribution Panels */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">

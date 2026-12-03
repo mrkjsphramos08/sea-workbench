@@ -11,7 +11,9 @@ import {
   MeasurementValueQualifier,
   Precursor,
   PrecursorPhysicalForm,
+  ReportedValueBasis,
   ResearchProject,
+  ScientificReviewStatus,
   Support,
   SupportBatchInstanceRecord,
   SurveyMeasurement,
@@ -27,6 +29,7 @@ import {
 } from '../calculations/statistics';
 import { resolveEffectiveMeasurementQualifier } from '../calculations/workflowEngine';
 import { convertUnit } from '../calculations/units';
+import { sanitizeSpreadsheetCell } from '../calculations/researchAnalytics';
 
 /**
  * Authoritative elemental reference table for the 20 curated SEA catalyst metal identities
@@ -257,8 +260,10 @@ export function createDefaultPostProcessingRecord(
 
 export function createTrialComponentRecordForComponent(
   component: SynthesisMetalComponentRecord,
-  provenance: DataProvenance = 'user_entered'
+  provenance: DataProvenance = 'user_entered',
+  options?: { hydrateLegacyScalars?: boolean }
 ): SynthesisTrialComponentRecord {
+  const hydrateLegacy = options?.hydrateLegacyScalars ?? false;
   return {
     componentId: component.id,
     elementSymbol: component.elementSymbol,
@@ -266,9 +271,13 @@ export function createTrialComponentRecordForComponent(
     finalMeasurementIds: [],
     linkedSurveyMeasurementId: null,
     recordedDepositionMg: null,
-    recordedSurfaceDensityUmolM2: component.recordedSurfaceDensityUmolM2 ?? null,
-    recordedWeightLoadingWtPct: component.recordedMetalLoadingWtPct ?? null,
-    recordedCompositionRatio: component.targetRatioWrtM1 ?? null,
+    recordedSurfaceDensityUmolM2: hydrateLegacy
+      ? (component.recordedSurfaceDensityUmolM2 ?? null)
+      : null,
+    recordedWeightLoadingWtPct: hydrateLegacy
+      ? (component.recordedMetalLoadingWtPct ?? null)
+      : null,
+    recordedCompositionRatio: null,
     recordedRatioBasisLabel: component.componentOrder === 1 ? 'Reference (M1)' : 'wrt M1',
     provenance,
     notes: '',
@@ -405,7 +414,9 @@ export function ensureNormalizedSynthesisRecords(
               elementSymbol: comp.elementSymbol,
             };
           }
-          return createTrialComponentRecordForComponent(comp, batch.dataProvenance);
+          return createTrialComponentRecordForComponent(comp, batch.dataProvenance, {
+            hydrateLegacyScalars: false,
+          });
         });
       return {
         ...trial,
@@ -427,7 +438,9 @@ export function ensureNormalizedSynthesisRecords(
         finalPh: batch.actualFinalPh,
         associatedSampleIds: [],
         componentRecords: metalComponents.map((comp) =>
-          createTrialComponentRecordForComponent(comp, batch.dataProvenance)
+          createTrialComponentRecordForComponent(comp, batch.dataProvenance, {
+            hydrateLegacyScalars: true,
+          })
         ),
         postSynthesisTimestamp: '',
         observations: '',
@@ -436,10 +449,11 @@ export function ensureNormalizedSynthesisRecords(
     ];
   }
 
-  // 3. Mirror Component 1 and Trial 1 back onto scalar BatchConfiguration fields for legacy readers
+  // 3. Mirror Component 1 and canonical 'trial-1' back onto scalar BatchConfiguration fields for legacy readers
+  // Strictly anchored to id === 'trial-1' so archiving, deleting, or reordering Trial 1 never transfers its values onto Trial 2+.
   const primaryComp = metalComponents[0];
-  const primaryTrial = trials.find((t) => t.status === 'Active') ?? trials[0];
-  const primaryTrialComp = primaryTrial?.componentRecords.find(
+  const canonicalTrial1 = trials.find((t) => t.id === 'trial-1') ?? null;
+  const canonicalTrial1Comp = canonicalTrial1?.componentRecords.find(
     (cr) => cr.componentId === primaryComp?.id
   );
 
@@ -452,28 +466,30 @@ export function ensureNormalizedSynthesisRecords(
     plannedTargetMetalLoadingWtPct:
       primaryComp?.plannedMetalLoadingWtPct ?? batch.plannedTargetMetalLoadingWtPct,
     actualMeasuredMetalLoadingWtPct:
-      primaryTrialComp?.recordedWeightLoadingWtPct ??
-      primaryComp?.recordedMetalLoadingWtPct ??
-      batch.actualMeasuredMetalLoadingWtPct,
+      canonicalTrial1
+        ? (canonicalTrial1Comp?.recordedWeightLoadingWtPct ??
+          primaryComp?.recordedMetalLoadingWtPct ??
+          batch.actualMeasuredMetalLoadingWtPct)
+        : batch.actualMeasuredMetalLoadingWtPct,
     plannedPrecursorConcPpm:
       primaryComp?.plannedInitialConcPpm ?? batch.plannedPrecursorConcPpm,
     actualPrecursorConcPpm:
       primaryComp?.recordedInitialConcPpm ?? batch.actualPrecursorConcPpm,
     actualSupportMassG:
-      primaryTrial?.supportMassG !== undefined
-        ? primaryTrial.supportMassG
+      canonicalTrial1 && canonicalTrial1.supportMassG !== undefined
+        ? canonicalTrial1.supportMassG
         : batch.actualSupportMassG,
     actualSolutionVolumeMl:
-      primaryTrial?.solutionVolumeMl !== undefined
-        ? primaryTrial.solutionVolumeMl
+      canonicalTrial1 && canonicalTrial1.solutionVolumeMl !== undefined
+        ? canonicalTrial1.solutionVolumeMl
         : batch.actualSolutionVolumeMl,
     actualInitialPh:
-      primaryTrial?.initialPh !== undefined
-        ? primaryTrial.initialPh
+      canonicalTrial1 && canonicalTrial1.initialPh !== undefined
+        ? canonicalTrial1.initialPh
         : batch.actualInitialPh,
     actualFinalPh:
-      primaryTrial?.finalPh !== undefined
-        ? primaryTrial.finalPh
+      canonicalTrial1 && canonicalTrial1.finalPh !== undefined
+        ? canonicalTrial1.finalPh
         : batch.actualFinalPh,
     supportBatchInstance,
     postProcessing,
@@ -528,32 +544,31 @@ export function applyBatchConfigurationPatch(
   }
 
   if (!patch.trials && nextTrials.length > 0) {
-    const activeIdx = Math.max(
-      0,
-      nextTrials.findIndex((t) => t.status === 'Active')
-    );
-    const t0 = { ...nextTrials[activeIdx] };
-    if ('actualSupportMassG' in patch) {
-      t0.supportMassG = patch.actualSupportMassG ?? null;
+    const canonicalIdx = nextTrials.findIndex((t) => t.id === 'trial-1');
+    if (canonicalIdx >= 0) {
+      const t0 = { ...nextTrials[canonicalIdx] };
+      if ('actualSupportMassG' in patch) {
+        t0.supportMassG = patch.actualSupportMassG ?? null;
+      }
+      if ('actualSolutionVolumeMl' in patch) {
+        t0.solutionVolumeMl = patch.actualSolutionVolumeMl ?? null;
+      }
+      if ('actualInitialPh' in patch) {
+        t0.initialPh = patch.actualInitialPh ?? null;
+      }
+      if ('actualFinalPh' in patch) {
+        t0.finalPh = patch.actualFinalPh ?? null;
+      }
+      if ('actualMeasuredMetalLoadingWtPct' in patch && t0.componentRecords.length > 0) {
+        const nextCompRecs = [...t0.componentRecords];
+        nextCompRecs[0] = {
+          ...nextCompRecs[0],
+          recordedWeightLoadingWtPct: patch.actualMeasuredMetalLoadingWtPct ?? null,
+        };
+        t0.componentRecords = nextCompRecs;
+      }
+      nextTrials[canonicalIdx] = t0;
     }
-    if ('actualSolutionVolumeMl' in patch) {
-      t0.solutionVolumeMl = patch.actualSolutionVolumeMl ?? null;
-    }
-    if ('actualInitialPh' in patch) {
-      t0.initialPh = patch.actualInitialPh ?? null;
-    }
-    if ('actualFinalPh' in patch) {
-      t0.finalPh = patch.actualFinalPh ?? null;
-    }
-    if ('actualMeasuredMetalLoadingWtPct' in patch && t0.componentRecords.length > 0) {
-      const nextCompRecs = [...t0.componentRecords];
-      nextCompRecs[0] = {
-        ...nextCompRecs[0],
-        recordedWeightLoadingWtPct: patch.actualMeasuredMetalLoadingWtPct ?? null,
-      };
-      t0.componentRecords = nextCompRecs;
-    }
-    nextTrials[activeIdx] = t0;
   }
 
   const nextPostProcessing = patch.postProcessing
@@ -736,12 +751,12 @@ export function updateSynthesisMetalComponent(
     return updated;
   });
 
-  // Also synchronize any recorded loading/surface density edits on Component 1 to Trial 1 if Trial 1 had matching values
+  // Also synchronize any recorded loading/surface density edits on Component 1 to canonical 'trial-1' only
   const primaryComp = nextComponents[0];
   let nextTrials = normalized.trials ?? [];
   if (primaryComp && primaryComp.id === componentId && nextTrials.length > 0) {
-    nextTrials = nextTrials.map((t, idx) => {
-      if (idx !== 0) return t;
+    nextTrials = nextTrials.map((t) => {
+      if (t.id !== 'trial-1') return t;
       return {
         ...t,
         componentRecords: t.componentRecords.map((cr) => {
@@ -993,11 +1008,11 @@ export function updateSynthesisTrialComponent(
     };
   });
 
-  // Also mirror Trial 1 / Component 1 recorded weight loading and surface density onto Component 1
-  const isFirstTrial = normalized.trials?.[0]?.id === trialId;
+  // Also mirror canonical 'trial-1' / Component 1 recorded weight loading and surface density onto Component 1
+  const isCanonicalTrial1 = trialId === 'trial-1';
   const isFirstComp = normalized.metalComponents?.[0]?.id === componentId;
   let nextComponents = normalized.metalComponents ?? [];
-  if (isFirstTrial && isFirstComp) {
+  if (isCanonicalTrial1 && isFirstComp) {
     nextComponents = nextComponents.map((c, idx) =>
       idx === 0
         ? {
@@ -1031,6 +1046,7 @@ export function updateSynthesisTrialComponent(
  */
 export interface IntegratedTrialMeasurementRow {
   rowKey: string;
+  experimentUuid: string;
   trialId: string;
   trialLabel: string;
   trialStatus: SynthesisTrialStatus;
@@ -1043,20 +1059,54 @@ export interface IntegratedTrialMeasurementRow {
   sourceSessionOrDatasetId: string;
   sourceSessionOrDatasetLabel: string;
   analyticalSourceLabel: string;
+  measurementMethod: string;
   sourceMeasurementId: string;
   sampleId: string;
   sampleIdentifier: string;
+  linkedSurveySampleId: string;
   replicateId: string;
   recordedValue: number | null;
   effectiveValue: number | null;
+  dilutionFactor: number | null;
+  reportedValueBasis: ReportedValueBasis;
+  basisNormalizedToUndiluted: boolean;
+  basisAmbiguous: boolean;
   originalValueToken: string | null;
   suppliedLimitValue: number | null;
   suppliedLimitType: string | null;
   unit: string;
   qualifier: MeasurementValueQualifier;
   qualityStatus: MeasurementQualityStatus;
+  provenance: DataProvenance;
   reviewStatus: AnalyticalReviewStatus | 'Unreviewed';
   isExplicitlyAssociated: boolean;
+}
+
+/**
+ * Extracts a conservative sample identity stem for replicate grouping.
+ * - Identical sampleIds (e.g., ICP-UPT04-INIT R1 & R2) always share the same stem.
+ * - Explicit replicate/aliquot suffixes (-R1/-R2, _Rep1/_Rep2, -I1/-I2, -F1/-F2, -Dup1/-Dup2)
+ *   strip to a common stem so true replicates of one sample aggregate cleanly.
+ * - Distinct numbered sample IDs (e.g., UPT-04 vs UPT-05, ICP-UPT04-FIN vs ICP-UPT05-FIN,
+ *   SAMP-A vs SAMP-B) keep distinct stems and are blocked from silent cross-sample averaging.
+ */
+function extractSampleReplicateStem(sampleId: string): string {
+  const cleaned = sampleId.trim().toLowerCase();
+  if (!cleaned) return '';
+  // Strip explicit replicate suffix tokens (-R1, _Rep2, -Aliquot1, -Inj2, -Dup1, -Trip3)
+  const strippedExplicit = cleaned.replace(
+    /[-_\s]+(?:r|rep|repl|replicate|aliquot|inj|dup|trip)\d+[a-z]?$/i,
+    ''
+  );
+  if (strippedExplicit && strippedExplicit !== cleaned) {
+    return strippedExplicit;
+  }
+  // Strip explicit stage-replicate index (-I1/-I2, -F1/-F2)
+  const stageRepMatch = cleaned.match(/^(.+[-_\s][if])\d+$/i);
+  if (stageRepMatch && stageRepMatch[1]) {
+    return stageRepMatch[1];
+  }
+  return cleaned;
 }
 
 function analyteMatchesSymbol(analyteStr: string, elementSymbol: string): boolean {
@@ -1137,11 +1187,40 @@ export function buildIntegratedTrialMeasurementRows(
       const explicitInitialIds = new Set(cr.initialMeasurementIds ?? []);
       const explicitFinalIds = new Set(cr.finalMeasurementIds ?? []);
 
-      // If explicit IDs are associated, project them; otherwise on Trial 1 project matching analyte Initial/Final measurements from the active analytical session
+      // If explicit IDs are associated, project them; otherwise on canonical 'trial-1' project
+      // a sample-coherent set of matching analyte Initial/Final measurements from the active analytical session
+      // (never silently pooling distinct samples such as UPT-04, UPT-04B, UPT-05 together).
       const useAutoDiscovery =
-        trial.trialNumber === 1 &&
+        trial.id === 'trial-1' &&
         explicitInitialIds.size === 0 &&
         explicitFinalIds.size === 0;
+
+      const activeSession = useAutoDiscovery
+        ? (allAnalyticalSessions.find(
+            (s) => s.id === experiment.activeAnalyticalSessionId
+          ) ?? allAnalyticalSessions[0] ?? null)
+        : null;
+
+      // Determine sample anchor for auto-discovery so Initial and Final come from the same coherent sample
+      const associatedIdSet = new Set(
+        (trial.associatedSampleIds ?? [])
+          .map((s) => s.trim().toLowerCase())
+          .filter(Boolean)
+      );
+      let autoAnchorSurveySampleId: string | null = null;
+      if (useAutoDiscovery && activeSession && associatedIdSet.size === 0) {
+        const firstMatchingInit = (activeSession.sampleMeasurements ?? []).find(
+          (m) =>
+            m.stage === 'Initial' &&
+            analyteMatchesSymbol(m.analyte, comp.elementSymbol) &&
+            m.qualityStatus !== 'excluded_by_user'
+        );
+        if (firstMatchingInit?.linkedSurveySampleId?.trim()) {
+          autoAnchorSurveySampleId = firstMatchingInit.linkedSurveySampleId
+            .trim()
+            .toLowerCase();
+        }
+      }
 
       for (const stage of ['Initial', 'Final'] as const) {
         const targetExplicitIds =
@@ -1160,24 +1239,54 @@ export function buildIntegratedTrialMeasurementRows(
           }
         }
 
-        if (useAutoDiscovery) {
-          const activeSession =
-            allAnalyticalSessions.find(
-              (s) => s.id === experiment.activeAnalyticalSessionId
-            ) ?? allAnalyticalSessions[0];
-          if (activeSession) {
-            for (const m of activeSession.sampleMeasurements ?? []) {
-              if (
-                m.stage === stage &&
-                analyteMatchesSymbol(m.analyte, comp.elementSymbol)
-              ) {
-                matchedInstEntries.push({
-                  session: activeSession,
-                  measurement: m,
-                  isExplicit: false,
-                });
-              }
+        if (useAutoDiscovery && activeSession) {
+          const stageCandidates = (activeSession.sampleMeasurements ?? []).filter(
+            (m) =>
+              m.stage === stage &&
+              analyteMatchesSymbol(m.analyte, comp.elementSymbol)
+          );
+          let scopedCandidates = stageCandidates;
+          if (associatedIdSet.size > 0) {
+            scopedCandidates = stageCandidates.filter(
+              (m) =>
+                associatedIdSet.has(m.sampleId.trim().toLowerCase()) ||
+                (m.linkedSurveySampleId?.trim() &&
+                  associatedIdSet.has(
+                    m.linkedSurveySampleId.trim().toLowerCase()
+                  ))
+            );
+          } else if (autoAnchorSurveySampleId) {
+            const matchedToAnchor = stageCandidates.filter(
+              (m) =>
+                m.linkedSurveySampleId?.trim().toLowerCase() ===
+                autoAnchorSurveySampleId
+            );
+            if (matchedToAnchor.length > 0) {
+              scopedCandidates = matchedToAnchor;
             }
+          } else if (stageCandidates.length > 1) {
+            // Without an explicit survey-sample anchor, prevent auto-discovery from mixing unrelated samples
+            const firstValid =
+              stageCandidates.find((m) => m.qualityStatus !== 'excluded_by_user') ??
+              stageCandidates[0];
+            const firstLinked = firstValid.linkedSurveySampleId?.trim().toLowerCase();
+            const firstStem = extractSampleReplicateStem(firstValid.sampleId);
+            scopedCandidates = stageCandidates.filter((m) => {
+              if (firstLinked && m.linkedSurveySampleId?.trim()) {
+                return (
+                  m.linkedSurveySampleId.trim().toLowerCase() === firstLinked
+                );
+              }
+              return extractSampleReplicateStem(m.sampleId) === firstStem;
+            });
+          }
+
+          for (const m of scopedCandidates) {
+            matchedInstEntries.push({
+              session: activeSession,
+              measurement: m,
+              isExplicit: false,
+            });
           }
         }
 
@@ -1187,21 +1296,48 @@ export function buildIntegratedTrialMeasurementRows(
             (r) => r.recordId === measurement.id
           );
           const sourceLabel = `${session.sessionId} (${session.technique})`;
-          const dilutionFactor =
-            measurement.reportedValueBasis === 'already_dilution_corrected'
-              ? 1
-              : measurement.dilutionFactor !== null &&
-                  Number.isFinite(measurement.dilutionFactor) &&
-                  measurement.dilutionFactor > 0
-                ? measurement.dilutionFactor
-                : 1;
-          const effectiveValue =
+          const basis: ReportedValueBasis =
+            measurement.reportedValueBasis ?? 'unspecified';
+          const rawDf = measurement.dilutionFactor;
+          const hasPositiveDf =
+            rawDf !== null && Number.isFinite(rawDf) && rawDf > 0;
+
+          let effectiveValue: number | null = null;
+          let basisNormalizedToUndiluted = false;
+          let basisAmbiguous = false;
+
+          if (
             measurement.reportedConc !== null &&
             Number.isFinite(measurement.reportedConc)
-              ? Number((measurement.reportedConc * dilutionFactor).toFixed(6))
-              : null;
+          ) {
+            if (basis === 'already_dilution_corrected') {
+              effectiveValue = measurement.reportedConc;
+              basisNormalizedToUndiluted = true;
+            } else if (basis === 'as_measured_diluted') {
+              if (hasPositiveDf) {
+                effectiveValue = Number(
+                  (measurement.reportedConc * (rawDf as number)).toFixed(6)
+                );
+                basisNormalizedToUndiluted = true;
+              } else {
+                effectiveValue = null;
+                basisAmbiguous = true;
+              }
+            } else {
+              // basis === 'unspecified'
+              if (hasPositiveDf && rawDf !== 1) {
+                // Ambiguous: dilution factor != 1 provided without specifying whether value is diluted or already corrected
+                effectiveValue = null;
+                basisAmbiguous = true;
+              } else {
+                effectiveValue = measurement.reportedConc;
+              }
+            }
+          }
+
           rows.push({
             rowKey: `${trial.id}:${comp.id}:${stage}:inst:${measurement.id}`,
+            experimentUuid: experiment.uuid,
             trialId: trial.id,
             trialLabel: trial.trialLabel,
             trialStatus: trial.status,
@@ -1214,18 +1350,25 @@ export function buildIntegratedTrialMeasurementRows(
             sourceSessionOrDatasetId: session.id,
             sourceSessionOrDatasetLabel: sourceLabel,
             analyticalSourceLabel: sourceLabel,
+            measurementMethod: session.technique || 'Analytical',
             sourceMeasurementId: measurement.id,
             sampleId: measurement.sampleId,
             sampleIdentifier: measurement.sampleId,
+            linkedSurveySampleId: measurement.linkedSurveySampleId?.trim() || '',
             replicateId: measurement.replicateId || 'R1',
             recordedValue: measurement.reportedConc,
             effectiveValue,
+            dilutionFactor: rawDf ?? null,
+            reportedValueBasis: basis,
+            basisNormalizedToUndiluted,
+            basisAmbiguous,
             originalValueToken: measurement.originalValueToken ?? null,
             suppliedLimitValue: measurement.suppliedLimitValue ?? null,
             suppliedLimitType: measurement.suppliedLimitType ?? null,
             unit: measurement.concUnit || 'ppm',
             qualifier: effectiveQual,
             qualityStatus: measurement.qualityStatus,
+            provenance: measurement.provenance,
             reviewStatus: reviewRec?.status ?? 'Unreviewed',
             isExplicitlyAssociated: isExplicit,
           });
@@ -1240,6 +1383,7 @@ export function buildIntegratedTrialMeasurementRows(
               stage === 'Initial' ? sm.initialConcPpm : sm.finalConcPpm;
             rows.push({
               rowKey: `${trial.id}:${comp.id}:${stage}:survey:${sm.id}`,
+              experimentUuid: experiment.uuid,
               trialId: trial.id,
               trialLabel: trial.trialLabel,
               trialStatus: trial.status,
@@ -1252,12 +1396,18 @@ export function buildIntegratedTrialMeasurementRows(
               sourceSessionOrDatasetId: foundSurvey.datasetId,
               sourceSessionOrDatasetLabel: foundSurvey.datasetLabel,
               analyticalSourceLabel: foundSurvey.datasetLabel,
+              measurementMethod: 'Survey Record',
               sourceMeasurementId: sm.id,
               sampleId: sm.sampleId,
               sampleIdentifier: sm.sampleId,
+              linkedSurveySampleId: sm.sampleId?.trim() || '',
               replicateId: sm.replicateId || 'R1',
               recordedValue: val,
               effectiveValue: val,
+              dilutionFactor: null,
+              reportedValueBasis: 'already_dilution_corrected',
+              basisNormalizedToUndiluted: true,
+              basisAmbiguous: false,
               originalValueToken: val !== null ? String(val) : null,
               suppliedLimitValue: null,
               suppliedLimitType: null,
@@ -1271,6 +1421,7 @@ export function buildIntegratedTrialMeasurementRows(
                       : 'valid_numeric'
                     : 'missing',
               qualityStatus: sm.qualityStatus,
+              provenance: sm.provenance,
               reviewStatus: 'Unreviewed',
               isExplicitlyAssociated: true,
             });
@@ -1293,8 +1444,19 @@ export interface StageConcentrationSummary {
   sem: number | null;
   rsdPct: number | null;
   unit: string | null;
-  status: 'ready' | 'no_measurements' | 'incompatible_units' | 'qualified_only';
+  status:
+    | 'ready'
+    | 'no_measurements'
+    | 'incompatible_units'
+    | 'incompatible_basis'
+    | 'incompatible_methods'
+    | 'distinct_samples'
+    | 'qualified_only';
   note: string;
+  assumptionNote: string | null;
+  qualifiersPresent: MeasurementValueQualifier[];
+  distinctBases: ReportedValueBasis[];
+  distinctMethods: string[];
 }
 
 export function summarizeStageMeasurements(
@@ -1304,6 +1466,19 @@ export function summarizeStageMeasurements(
   const stageRows = stageFilter
     ? rows.filter((r) => r.stage === stageFilter)
     : rows;
+
+  const qualifiersPresent = Array.from(new Set(stageRows.map((r) => r.qualifier)));
+  const distinctBases = Array.from(
+    new Set(stageRows.map((r) => r.reportedValueBasis))
+  );
+
+  const distinctMethods = Array.from(
+    new Set(
+      stageRows
+        .map((r) => (r.measurementMethod || r.sourceKind).trim())
+        .filter(Boolean)
+    )
+  );
 
   if (stageRows.length === 0) {
     return {
@@ -1318,21 +1493,24 @@ export function summarizeStageMeasurements(
       unit: null,
       status: 'no_measurements',
       note: 'No linked measurements',
+      assumptionNote: null,
+      qualifiersPresent: [],
+      distinctBases: [],
+      distinctMethods: [],
     };
   }
 
-  const validRows = stageRows.filter((r) => {
-    const val = r.effectiveValue ?? r.recordedValue;
-    return (
-      val !== null &&
-      Number.isFinite(val) &&
+  // Non-excluded rows with valid numeric qualifier (even if basis is ambiguous)
+  const numericCandidateRows = stageRows.filter(
+    (r) =>
       r.qualityStatus !== 'excluded_by_user' &&
-      (r.qualifier === 'valid_numeric' || r.qualifier === 'valid_zero')
-    );
-  });
-  const excludedOrQualifiedCount = stageRows.length - validRows.length;
+      (r.qualifier === 'valid_numeric' || r.qualifier === 'valid_zero') &&
+      r.recordedValue !== null &&
+      Number.isFinite(r.recordedValue)
+  );
+  const excludedOrQualifiedCount = stageRows.length - numericCandidateRows.length;
 
-  if (validRows.length === 0) {
+  if (numericCandidateRows.length === 0) {
     return {
       n: 0,
       replicateCount: stageRows.length,
@@ -1344,38 +1522,249 @@ export function summarizeStageMeasurements(
       rsdPct: null,
       unit: stageRows[0]?.unit ?? null,
       status: 'qualified_only',
-      note: 'All linked measurements are qualified (<LOD/<LOQ/ND) or excluded',
+      note: `All linked measurements are qualified (${qualifiersPresent.join(', ')}) or excluded`,
+      assumptionNote: null,
+      qualifiersPresent,
+      distinctBases,
+      distinctMethods,
     };
   }
 
-  const distinctUnits = Array.from(
-    new Set(validRows.map((r) => (r.unit || 'ppm').trim()))
+  const activeMethods = Array.from(
+    new Set(
+      numericCandidateRows
+        .map((r) => (r.measurementMethod || r.sourceKind).trim())
+        .filter(Boolean)
+    )
   );
-  if (distinctUnits.length > 1) {
+
+  // Guardrail 0A: Incompatible analytical methods / measurement sources cannot be silently averaged
+  if (activeMethods.length > 1) {
     return {
-      n: validRows.length,
+      n: numericCandidateRows.length,
       replicateCount: stageRows.length,
-      validCount: validRows.length,
+      validCount: 0,
       excludedOrQualifiedCount,
       mean: null,
       sd: null,
       sem: null,
       rsdPct: null,
-      unit: null,
-      status: 'incompatible_units',
-      note: `Mixed units (${distinctUnits.join(', ')}) blocked from averaging`,
+      unit: numericCandidateRows[0]?.unit ?? null,
+      status: 'incompatible_methods',
+      note: `Mixed measurement methods (${activeMethods.join(' vs. ')}) blocked from silent averaging`,
+      assumptionNote: null,
+      qualifiersPresent,
+      distinctBases,
+      distinctMethods: activeMethods,
     };
   }
 
+  // Guardrail 0B: Distinct samples cannot be silently averaged as replicates of a single sample
+  if (numericCandidateRows.length > 1) {
+    const distinctSurveySampleIds = Array.from(
+      new Set(
+        numericCandidateRows
+          .map((r) => r.linkedSurveySampleId?.trim().toLowerCase())
+          .filter((s): s is string => Boolean(s))
+      )
+    );
+    const distinctSampleStems = Array.from(
+      new Set(
+        numericCandidateRows
+          .map((r) => extractSampleReplicateStem(r.sampleId))
+          .filter(Boolean)
+      )
+    );
+    if (distinctSurveySampleIds.length > 1) {
+      const displaySamples = Array.from(
+        new Set(
+          numericCandidateRows
+            .map((r) => r.linkedSurveySampleId?.trim())
+            .filter(Boolean)
+        )
+      );
+      return {
+        n: numericCandidateRows.length,
+        replicateCount: stageRows.length,
+        validCount: 0,
+        excludedOrQualifiedCount,
+        mean: null,
+        sd: null,
+        sem: null,
+        rsdPct: null,
+        unit: numericCandidateRows[0]?.unit ?? null,
+        status: 'distinct_samples',
+        note: `Linked measurements span distinct samples (${displaySamples.join(', ')}); blocked from silent replicate averaging`,
+        assumptionNote: null,
+        qualifiersPresent,
+        distinctBases,
+        distinctMethods: activeMethods,
+      };
+    }
+    if (distinctSurveySampleIds.length === 0 && distinctSampleStems.length > 1) {
+      const displaySamples = Array.from(
+        new Set(numericCandidateRows.map((r) => r.sampleId.trim()).filter(Boolean))
+      );
+      return {
+        n: numericCandidateRows.length,
+        replicateCount: stageRows.length,
+        validCount: 0,
+        excludedOrQualifiedCount,
+        mean: null,
+        sd: null,
+        sem: null,
+        rsdPct: null,
+        unit: numericCandidateRows[0]?.unit ?? null,
+        status: 'distinct_samples',
+        note: `Linked measurements belong to distinct sample IDs (${displaySamples.join(', ')}); blocked from silent replicate averaging`,
+        assumptionNote: null,
+        qualifiersPresent,
+        distinctBases,
+        distinctMethods: activeMethods,
+      };
+    }
+  }
+
+  // Guardrail 1: Ambiguous dilution basis (e.g., unspecified basis with DF != 1 or diluted with missing DF)
+  const ambiguousRows = numericCandidateRows.filter((r) => r.basisAmbiguous);
+  if (ambiguousRows.length > 0) {
+    return {
+      n: numericCandidateRows.length,
+      replicateCount: stageRows.length,
+      validCount: 0,
+      excludedOrQualifiedCount,
+      mean: null,
+      sd: null,
+      sem: null,
+      rsdPct: null,
+      unit: numericCandidateRows[0]?.unit ?? null,
+      status: 'incompatible_basis',
+      note: 'Ambiguous concentration basis (dilution factor without explicit basis or missing dilution factor); blocked from silent averaging',
+      assumptionNote: null,
+      qualifiersPresent,
+      distinctBases,
+      distinctMethods: activeMethods,
+    };
+  }
+
+  // Guardrail 2: Mixing unspecified basis with explicitly dilution-normalized basis
+  const activeBases = Array.from(
+    new Set(numericCandidateRows.map((r) => r.reportedValueBasis))
+  );
+  if (activeBases.includes('unspecified') && activeBases.length > 1) {
+    return {
+      n: numericCandidateRows.length,
+      replicateCount: stageRows.length,
+      validCount: 0,
+      excludedOrQualifiedCount,
+      mean: null,
+      sd: null,
+      sem: null,
+      rsdPct: null,
+      unit: numericCandidateRows[0]?.unit ?? null,
+      status: 'incompatible_basis',
+      note: 'Mixed concentration bases (unspecified combined with explicit dilution basis); blocked from silent averaging',
+      assumptionNote: null,
+      qualifiersPresent,
+      distinctBases: activeBases,
+      distinctMethods: activeMethods,
+    };
+  }
+
+  // Guardrail 3: Unit compatibility check (convert compatible units only under explicit supported assumptions; block incompatible units)
+  const distinctUnits = Array.from(
+    new Set(numericCandidateRows.map((r) => (r.unit || 'ppm').trim()))
+  );
   const targetUnit = distinctUnits[0] || 'ppm';
-  const values = validRows.map((r) => (r.effectiveValue ?? r.recordedValue) as number);
-  const statsResult = computeDescriptiveStatistics(values, { unit: targetUnit });
+  const assumptionNotes: string[] = [];
+  const convertedValues: number[] = [];
+
+  for (const row of numericCandidateRows) {
+    const rawVal = row.effectiveValue ?? row.recordedValue;
+    if (rawVal === null || !Number.isFinite(rawVal)) {
+      return {
+        n: numericCandidateRows.length,
+        replicateCount: stageRows.length,
+        validCount: 0,
+        excludedOrQualifiedCount,
+        mean: null,
+        sd: null,
+        sem: null,
+        rsdPct: null,
+        unit: null,
+        status: 'incompatible_basis',
+        note: 'Effective concentration unavailable for one or more measurements',
+        assumptionNote: null,
+        qualifiersPresent,
+        distinctBases: activeBases,
+        distinctMethods: activeMethods,
+      };
+    }
+    const rowUnit = (row.unit || 'ppm').trim();
+    if (rowUnit === targetUnit) {
+      convertedValues.push(rawVal);
+    } else {
+      const conv = convertUnit(rawVal, rowUnit, targetUnit);
+      if (!conv.ok || conv.value === null) {
+        return {
+          n: numericCandidateRows.length,
+          replicateCount: stageRows.length,
+          validCount: numericCandidateRows.length,
+          excludedOrQualifiedCount,
+          mean: null,
+          sd: null,
+          sem: null,
+          rsdPct: null,
+          unit: null,
+          status: 'incompatible_units',
+          note: `Incompatible units (${distinctUnits.join(', ')}) blocked from averaging`,
+          assumptionNote: null,
+          qualifiersPresent,
+          distinctBases: activeBases,
+          distinctMethods: activeMethods,
+        };
+      }
+      convertedValues.push(conv.value);
+      if (conv.assumptionNote) {
+        assumptionNotes.push(conv.assumptionNote);
+      } else {
+        assumptionNotes.push(
+          `Converted compatible unit ${rowUnit} → ${targetUnit} explicitly.`
+        );
+      }
+    }
+  }
+
+  // Disclose explicit dilution-basis normalization when diluted aliquots were scaled to undiluted sample basis
+  const hasDilutedScaled = numericCandidateRows.some(
+    (r) =>
+      r.reportedValueBasis === 'as_measured_diluted' &&
+      r.dilutionFactor !== null &&
+      r.dilutionFactor !== 1
+  );
+  const hasAlreadyCorrected = numericCandidateRows.some(
+    (r) => r.reportedValueBasis === 'already_dilution_corrected'
+  );
+  if (hasDilutedScaled && hasAlreadyCorrected) {
+    assumptionNotes.push(
+      'Normalized diluted aliquots (×DF) to undiluted sample concentration basis alongside already dilution-corrected readings.'
+    );
+  } else if (hasDilutedScaled) {
+    assumptionNotes.push(
+      'Normalized as-measured diluted aliquots by recorded dilution factor (×DF) to undiluted sample basis.'
+    );
+  }
+
+  const uniqueAssumptions = Array.from(new Set(assumptionNotes));
+  const statsResult = computeDescriptiveStatistics(convertedValues, {
+    unit: targetUnit,
+  });
   const stats: DescriptiveStatsData | null = statsResult.value ?? null;
 
   return {
-    n: validRows.length,
+    n: convertedValues.length,
     replicateCount: stageRows.length,
-    validCount: validRows.length,
+    validCount: convertedValues.length,
     excludedOrQualifiedCount,
     mean: stats?.mean ?? null,
     sd: stats?.sampleStdDev ?? null,
@@ -1385,8 +1774,13 @@ export function summarizeStageMeasurements(
     status: 'ready',
     note:
       excludedOrQualifiedCount > 0
-        ? `${validRows.length} valid (${excludedOrQualifiedCount} qualified/excluded omitted)`
-        : `${validRows.length} valid replicate${validRows.length === 1 ? '' : 's'}`,
+        ? `${convertedValues.length} valid (${excludedOrQualifiedCount} qualified/excluded omitted)`
+        : `${convertedValues.length} valid replicate${convertedValues.length === 1 ? '' : 's'}`,
+    assumptionNote:
+      uniqueAssumptions.length > 0 ? uniqueAssumptions.join(' ') : null,
+    qualifiersPresent,
+    distinctBases: activeBases,
+    distinctMethods: activeMethods,
   };
 }
 
@@ -1554,11 +1948,14 @@ export function buildTrialComponentResultMatrix(
         verifiedDeltaConcAssumptionNote,
         recordedDepositionMg: cr.recordedDepositionMg,
         recordedSurfaceDensityUmolM2:
-          cr.recordedSurfaceDensityUmolM2 ?? comp.recordedSurfaceDensityUmolM2 ?? null,
+          cr.recordedSurfaceDensityUmolM2 ??
+          (trial.id === 'trial-1' ? comp.recordedSurfaceDensityUmolM2 : null) ??
+          null,
         recordedWeightLoadingWtPct:
-          cr.recordedWeightLoadingWtPct ?? comp.recordedMetalLoadingWtPct ?? null,
-        recordedCompositionRatio:
-          cr.recordedCompositionRatio ?? comp.targetRatioWrtM1 ?? null,
+          cr.recordedWeightLoadingWtPct ??
+          (trial.id === 'trial-1' ? comp.recordedMetalLoadingWtPct : null) ??
+          null,
+        recordedCompositionRatio: cr.recordedCompositionRatio ?? null,
         recordedRatioBasisLabel: cr.recordedRatioBasisLabel,
         provenance: cr.provenance,
         notes: cr.notes,
@@ -1688,7 +2085,8 @@ export function buildConsolidatedSynthesisSummaryMatrix(
         activeSymbols.push(comp.elementSymbol);
 
         const wt =
-          cr.recordedWeightLoadingWtPct ?? comp.recordedMetalLoadingWtPct;
+          cr.recordedWeightLoadingWtPct ??
+          (trial.id === 'trial-1' ? comp.recordedMetalLoadingWtPct : null);
         if (wt !== null && Number.isFinite(wt)) {
           loadingTokens.push(`${comp.elementSymbol}: ${wt.toFixed(2)} wt%`);
           sumWt += wt;
@@ -1698,7 +2096,8 @@ export function buildConsolidatedSynthesisSummaryMatrix(
         }
 
         const sd =
-          cr.recordedSurfaceDensityUmolM2 ?? comp.recordedSurfaceDensityUmolM2;
+          cr.recordedSurfaceDensityUmolM2 ??
+          (trial.id === 'trial-1' ? comp.recordedSurfaceDensityUmolM2 : null);
         if (sd !== null && Number.isFinite(sd)) {
           sdTokens.push(`${comp.elementSymbol}: ${sd.toFixed(3)} µmol/m²`);
           sumSd += sd;
@@ -1707,7 +2106,7 @@ export function buildConsolidatedSynthesisSummaryMatrix(
           sdTokens.push(`${comp.elementSymbol}: —`);
         }
 
-        const ratio = cr.recordedCompositionRatio ?? comp.targetRatioWrtM1;
+        const ratio = cr.recordedCompositionRatio ?? null;
         if (ratio !== null && Number.isFinite(ratio)) {
           ratioTokens.push(`${comp.elementSymbol}=${ratio}`);
         }
@@ -1765,5 +2164,1302 @@ export function buildConsolidatedSynthesisSummaryMatrix(
   }
 
   return rows;
+}
+
+/* ============================================================================
+ * PHASE 10.2: INTEGRATED CONSOLIDATED RESEARCH RESULTS PROJECTION,
+ * FILTERING, COMPARISON INTEGRATION, AND FULL-PRECISION CSV EXPORT
+ * ============================================================================ */
+
+export type ConsolidatedResearchResultQuantityKey =
+  | 'recorded_metal_loading_wt_pct'
+  | 'recorded_surface_density_umol_m2'
+  | 'recorded_deposition_mg'
+  | 'recorded_composition_ratio'
+  | 'initial_conc_mean'
+  | 'final_conc_mean'
+  | 'verified_delta_conc'
+  | 'trial_initial_ph'
+  | 'trial_final_ph'
+  | 'trial_delta_ph';
+
+export interface ConsolidatedResultQuantityMeta {
+  key: ConsolidatedResearchResultQuantityKey;
+  label: string;
+  shortLabel: string;
+  defaultUnit: string;
+  resultKind: 'recorded_result' | 'derived_statistical_summary';
+  decimals: number;
+}
+
+export const CONSOLIDATED_RESULT_QUANTITY_META: Record<
+  ConsolidatedResearchResultQuantityKey,
+  ConsolidatedResultQuantityMeta
+> = {
+  recorded_metal_loading_wt_pct: {
+    key: 'recorded_metal_loading_wt_pct',
+    label: 'Recorded Metal Loading',
+    shortLabel: 'Metal Loading',
+    defaultUnit: 'wt%',
+    resultKind: 'recorded_result',
+    decimals: 2,
+  },
+  recorded_surface_density_umol_m2: {
+    key: 'recorded_surface_density_umol_m2',
+    label: 'Recorded Surface Density (Γ)',
+    shortLabel: 'Surface Density Γ',
+    defaultUnit: 'µmol/m²',
+    resultKind: 'recorded_result',
+    decimals: 3,
+  },
+  recorded_deposition_mg: {
+    key: 'recorded_deposition_mg',
+    label: 'Recorded Metal Deposition',
+    shortLabel: 'Deposition',
+    defaultUnit: 'mg',
+    resultKind: 'recorded_result',
+    decimals: 3,
+  },
+  recorded_composition_ratio: {
+    key: 'recorded_composition_ratio',
+    label: 'Recorded Composition Ratio',
+    shortLabel: 'Comp. Ratio',
+    defaultUnit: 'ratio',
+    resultKind: 'recorded_result',
+    decimals: 2,
+  },
+  initial_conc_mean: {
+    key: 'initial_conc_mean',
+    label: 'Initial Concentration Summary',
+    shortLabel: 'Initial Conc.',
+    defaultUnit: 'ppm',
+    resultKind: 'derived_statistical_summary',
+    decimals: 2,
+  },
+  final_conc_mean: {
+    key: 'final_conc_mean',
+    label: 'Final Concentration Summary',
+    shortLabel: 'Final Conc.',
+    defaultUnit: 'ppm',
+    resultKind: 'derived_statistical_summary',
+    decimals: 2,
+  },
+  verified_delta_conc: {
+    key: 'verified_delta_conc',
+    label: 'Verified Concentration Change (ΔC)',
+    shortLabel: 'Verified ΔC',
+    defaultUnit: 'ppm',
+    resultKind: 'derived_statistical_summary',
+    decimals: 2,
+  },
+  trial_initial_ph: {
+    key: 'trial_initial_ph',
+    label: 'Trial Initial pH (pHi)',
+    shortLabel: 'Initial pH',
+    defaultUnit: 'pH',
+    resultKind: 'recorded_result',
+    decimals: 2,
+  },
+  trial_final_ph: {
+    key: 'trial_final_ph',
+    label: 'Trial Final pH (pHf)',
+    shortLabel: 'Final pH',
+    defaultUnit: 'pH',
+    resultKind: 'recorded_result',
+    decimals: 2,
+  },
+  trial_delta_ph: {
+    key: 'trial_delta_ph',
+    label: 'Verified pH Shift (ΔpH)',
+    shortLabel: 'ΔpH',
+    defaultUnit: 'pH',
+    resultKind: 'derived_statistical_summary',
+    decimals: 2,
+  },
+};
+
+export type ConsolidatedResultQualifier =
+  | MeasurementValueQualifier
+  | 'derived_summary'
+  | 'incompatible_units'
+  | 'incompatible_basis'
+  | 'incompatible_methods'
+  | 'distinct_samples'
+  | 'qualified_only';
+
+export type ConsolidatedResultAggregationLevel =
+  | 'trial_level_record'
+  | 'single_measurement'
+  | 'analytical_replicate_summary';
+
+export type ConsolidatedResultUncertaintyType =
+  | 'sample_sd_of_replicates'
+  | 'single_observation_no_sd'
+  | 'not_applicable';
+
+export interface ConsolidatedResearchResultRow {
+  rowKey: string;
+  projectId: string | null;
+  projectCode: string;
+  projectName: string;
+  experimentUuid: string;
+  experimentId: string;
+  experimentTitle: string;
+  catalystShorthand: string;
+  catalystCode: string;
+  supportId: string | null;
+  supportName: string;
+  supportComposition: string;
+  supportGradeOrLot: string;
+  effectiveBetSurfaceAreaM2G: number | null;
+  betSurfaceAreaSource: 'researcher_lot' | 'catalog_snapshot' | 'unavailable';
+  trialId: string;
+  trialNumber: number;
+  trialLabel: string;
+  trialStatus: SynthesisTrialStatus;
+  componentId: string | null;
+  componentOrder: number | null;
+  elementSymbol: string;
+  elementName: string;
+  precursorName: string;
+  quantityKey: ConsolidatedResearchResultQuantityKey;
+  quantityLabel: string;
+  resultKind: 'recorded_result' | 'derived_statistical_summary';
+  /** Full-precision stored or verified derived numeric value (null when unavailable/blocked) */
+  value: number | null;
+  unit: string;
+  qualifier: ConsolidatedResultQualifier;
+  measurementMethod: string;
+  reportedValueBasisSummary: string;
+  aggregationLevel: ConsolidatedResultAggregationLevel;
+  uncertaintyType: ConsolidatedResultUncertaintyType;
+  measurementCount: number;
+  validReplicateCount: number;
+  excludedOrQualifiedCount: number;
+  sd: number | null;
+  sem: number | null;
+  rsdPct: number | null;
+  summaryNote: string;
+  assumptionNote: string | null;
+  provenance: DataProvenance;
+  reviewStatus: ScientificReviewStatus;
+  isDemonstration: boolean;
+  /** Direct source navigation anchors (§7) */
+  sourceSurveyDatasetId: string | null;
+  sourceSurveyMeasurementId: string | null;
+  sourceAnalyticalSessionId: string | null;
+  sourceAnalyticalMeasurementId: string | null;
+  hasFigures: boolean;
+  figureTargetModule: 'uptake-survey' | 'analytical' | null;
+}
+
+export interface ConsolidatedResearchResultsFilter {
+  projectId?: string;
+  experimentUuid?: string;
+  supportId?: string;
+  supportGradeOrLot?: string;
+  elementSymbol?: string;
+  trialQuery?: string;
+  quantityKey?: ConsolidatedResearchResultQuantityKey | 'all';
+  qualifier?: ConsolidatedResultQualifier | 'all';
+  reviewStatus?: ScientificReviewStatus | 'all';
+  resultKind?: 'all' | 'recorded_result' | 'derived_statistical_summary';
+  includeEmptyRows?: boolean;
+  searchQuery?: string;
+}
+
+export function buildConsolidatedResearchResults(
+  experiments: Experiment[],
+  projects: ResearchProject[] = [],
+  supports: Support[] = [],
+  precursors: Precursor[] = [],
+  options?: {
+    includeDemo?: boolean;
+    includeArchivedTrials?: boolean;
+    includeEmptyRows?: boolean;
+  }
+): ConsolidatedResearchResultRow[] {
+  const includeDemo = options?.includeDemo ?? false;
+  const includeArchivedTrials = options?.includeArchivedTrials ?? false;
+  const includeEmptyRows = options?.includeEmptyRows ?? false;
+
+  const projMap = new Map(projects.map((p) => [p.id, p]));
+  const rows: ConsolidatedResearchResultRow[] = [];
+
+  for (const exp of experiments) {
+    const isSynthetic =
+      exp.isDemonstration || exp.batch.dataProvenance === 'synthetic_demo';
+    if (!includeDemo && isSynthetic) {
+      continue;
+    }
+
+    const normalized = ensureNormalizedSynthesisRecords(exp.batch, precursors);
+    const supportData =
+      normalized.supportSnapshot?.supportData ??
+      (normalized.supportId
+        ? supports.find((s) => s.id === normalized.supportId) ?? null
+        : null);
+    const lotRecord = normalized.supportBatchInstance;
+    const supportGradeOrLot = [
+      lotRecord?.commercialGradeNote?.trim() ||
+        supportData?.commercialGrade?.trim() ||
+        supportData?.supplierOrGrade?.trim() ||
+        '',
+      lotRecord?.batchNo?.trim() ? `Lot ${lotRecord.batchNo.trim()}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+
+    const effectiveBet =
+      lotRecord?.measuredBetSurfaceAreaM2G !== null &&
+      lotRecord?.measuredBetSurfaceAreaM2G !== undefined
+        ? lotRecord.measuredBetSurfaceAreaM2G
+        : (supportData?.betSurfaceArea.value ?? null);
+    const betSource: 'researcher_lot' | 'catalog_snapshot' | 'unavailable' =
+      lotRecord?.measuredBetSurfaceAreaM2G !== null &&
+      lotRecord?.measuredBetSurfaceAreaM2G !== undefined
+        ? 'researcher_lot'
+        : supportData?.betSurfaceArea.value !== null &&
+            supportData?.betSurfaceArea.value !== undefined
+          ? 'catalog_snapshot'
+          : 'unavailable';
+
+    const catalystShorthand = formatCatalystShorthandIdentity(
+      normalized,
+      supports,
+      precursors
+    );
+    const proj = exp.projectId ? projMap.get(exp.projectId) ?? null : null;
+    const projectCode = proj?.code ?? 'Unassigned';
+    const projectName = proj?.name ?? 'Unassigned Project';
+
+    const hasSurveyFigures = (exp.surveyDatasets ?? []).some(
+      (d) => (d.measurements?.length ?? 0) > 0 || (d.savedFigures?.length ?? 0) > 0
+    );
+    const hasAnalyticalFigures = (exp.analyticalSessions ?? []).some(
+      (s) =>
+        (s.sampleMeasurements?.length ?? 0) > 0 ||
+        (s.savedFigures?.length ?? 0) > 0
+    );
+    const hasFigures = hasSurveyFigures || hasAnalyticalFigures;
+    const figureTargetModule: 'uptake-survey' | 'analytical' | null =
+      hasSurveyFigures
+        ? 'uptake-survey'
+        : hasAnalyticalFigures
+          ? 'analytical'
+          : null;
+
+    const allMeasRows = buildIntegratedTrialMeasurementRows(exp, {
+      includeArchivedTrials,
+    });
+    const trialMatrixRows = buildTrialComponentResultMatrix(exp, {
+      includeArchivedTrials,
+    });
+
+    const baseShared = {
+      projectId: exp.projectId,
+      projectCode,
+      projectName,
+      experimentUuid: exp.uuid,
+      experimentId: exp.experimentId,
+      experimentTitle: exp.title,
+      catalystShorthand,
+      catalystCode: normalized.catalystCode?.trim() || exp.experimentId,
+      supportId: normalized.supportId,
+      supportName: supportData?.name ?? 'Unassigned Support',
+      supportComposition: supportData?.composition ?? '—',
+      supportGradeOrLot: supportGradeOrLot || '—',
+      effectiveBetSurfaceAreaM2G: effectiveBet,
+      betSurfaceAreaSource: betSource,
+      reviewStatus: exp.scientificReviewStatus,
+      isDemonstration: isSynthetic,
+      hasFigures,
+      figureTargetModule,
+    };
+
+    const pushIfEligible = (row: ConsolidatedResearchResultRow) => {
+      if (
+        includeEmptyRows ||
+        row.value !== null ||
+        row.qualifier === 'incompatible_units' ||
+        row.qualifier === 'incompatible_basis' ||
+        row.qualifier === 'incompatible_methods' ||
+        row.qualifier === 'distinct_samples' ||
+        row.qualifier === 'qualified_only' ||
+        row.measurementCount > 0
+      ) {
+        rows.push(row);
+      }
+    };
+
+    // 1. Trial × Component Result Quantities
+    for (const tr of trialMatrixRows) {
+      const compMeas = allMeasRows.filter(
+        (m) => m.trialId === tr.trialId && m.componentId === tr.componentId
+      );
+      const firstInitAna = compMeas.find(
+        (m) => m.stage === 'Initial' && m.sourceKind === 'analytical_session'
+      );
+      const firstFinAna = compMeas.find(
+        (m) => m.stage === 'Final' && m.sourceKind === 'analytical_session'
+      );
+      const anyAna = firstInitAna ?? firstFinAna ?? null;
+      const anySurvey =
+        compMeas.find((m) => m.sourceKind === 'survey_dataset') ?? null;
+
+      const fallbackSurveyDatasetId =
+        anySurvey?.sourceSessionOrDatasetId ??
+        exp.activeSurveyDatasetId ??
+        exp.surveyDatasets?.[0]?.id ??
+        null;
+      const fallbackAnalyticalSessionId =
+        anyAna?.sourceSessionOrDatasetId ??
+        exp.activeAnalyticalSessionId ??
+        exp.analyticalSessions?.[0]?.id ??
+        null;
+
+      const compBase = {
+        ...baseShared,
+        trialId: tr.trialId,
+        trialNumber: tr.trialNumber,
+        trialLabel: tr.trialLabel,
+        trialStatus: tr.trialStatus,
+        componentId: tr.componentId,
+        componentOrder: tr.componentOrder,
+        elementSymbol: tr.elementSymbol,
+        elementName: tr.elementName,
+        precursorName: tr.precursorName,
+        provenance: tr.provenance,
+        sourceSurveyDatasetId: fallbackSurveyDatasetId,
+        sourceSurveyMeasurementId: anySurvey?.sourceMeasurementId ?? null,
+        sourceAnalyticalSessionId: fallbackAnalyticalSessionId,
+        sourceAnalyticalMeasurementId: anyAna?.sourceMeasurementId ?? null,
+      };
+
+      const mapStageStatusToQualifier = (
+        status: StageConcentrationSummary['status']
+      ): ConsolidatedResultQualifier => {
+        switch (status) {
+          case 'ready':
+            return 'derived_summary';
+          case 'incompatible_units':
+            return 'incompatible_units';
+          case 'incompatible_basis':
+            return 'incompatible_basis';
+          case 'incompatible_methods':
+            return 'incompatible_methods';
+          case 'distinct_samples':
+            return 'distinct_samples';
+          case 'qualified_only':
+            return 'qualified_only';
+          default:
+            return 'missing';
+        }
+      };
+
+      // Recorded Metal Loading (wt%)
+      pushIfEligible({
+        ...compBase,
+        rowKey: `${exp.uuid}:${tr.trialId}:${tr.componentId}:recorded_metal_loading_wt_pct`,
+        quantityKey: 'recorded_metal_loading_wt_pct',
+        quantityLabel:
+          CONSOLIDATED_RESULT_QUANTITY_META.recorded_metal_loading_wt_pct.label,
+        resultKind: 'recorded_result',
+        value: tr.recordedWeightLoadingWtPct,
+        unit: 'wt%',
+        qualifier:
+          tr.recordedWeightLoadingWtPct !== null
+            ? tr.recordedWeightLoadingWtPct === 0
+              ? 'valid_zero'
+              : 'valid_numeric'
+            : 'missing',
+        measurementMethod: 'Researcher Record',
+        reportedValueBasisSummary: 'N/A',
+        aggregationLevel: 'trial_level_record',
+        uncertaintyType: 'not_applicable',
+        measurementCount: tr.recordedWeightLoadingWtPct !== null ? 1 : 0,
+        validReplicateCount: tr.recordedWeightLoadingWtPct !== null ? 1 : 0,
+        excludedOrQualifiedCount: 0,
+        sd: null,
+        sem: null,
+        rsdPct: null,
+        summaryNote:
+          tr.recordedWeightLoadingWtPct !== null
+            ? 'Researcher-recorded loading'
+            : 'Not recorded',
+        assumptionNote: null,
+      });
+
+      // Recorded Surface Density (µmol/m²)
+      pushIfEligible({
+        ...compBase,
+        rowKey: `${exp.uuid}:${tr.trialId}:${tr.componentId}:recorded_surface_density_umol_m2`,
+        quantityKey: 'recorded_surface_density_umol_m2',
+        quantityLabel:
+          CONSOLIDATED_RESULT_QUANTITY_META.recorded_surface_density_umol_m2
+            .label,
+        resultKind: 'recorded_result',
+        value: tr.recordedSurfaceDensityUmolM2,
+        unit: 'µmol/m²',
+        qualifier:
+          tr.recordedSurfaceDensityUmolM2 !== null
+            ? tr.recordedSurfaceDensityUmolM2 === 0
+              ? 'valid_zero'
+              : 'valid_numeric'
+            : 'missing',
+        measurementMethod: 'Researcher Record',
+        reportedValueBasisSummary: 'N/A',
+        aggregationLevel: 'trial_level_record',
+        uncertaintyType: 'not_applicable',
+        measurementCount: tr.recordedSurfaceDensityUmolM2 !== null ? 1 : 0,
+        validReplicateCount: tr.recordedSurfaceDensityUmolM2 !== null ? 1 : 0,
+        excludedOrQualifiedCount: 0,
+        sd: null,
+        sem: null,
+        rsdPct: null,
+        summaryNote:
+          tr.recordedSurfaceDensityUmolM2 !== null
+            ? 'Researcher-recorded surface density'
+            : 'Not recorded',
+        assumptionNote: null,
+      });
+
+      // Recorded Metal Deposition (mg)
+      pushIfEligible({
+        ...compBase,
+        rowKey: `${exp.uuid}:${tr.trialId}:${tr.componentId}:recorded_deposition_mg`,
+        quantityKey: 'recorded_deposition_mg',
+        quantityLabel:
+          CONSOLIDATED_RESULT_QUANTITY_META.recorded_deposition_mg.label,
+        resultKind: 'recorded_result',
+        value: tr.recordedDepositionMg,
+        unit: 'mg',
+        qualifier:
+          tr.recordedDepositionMg !== null
+            ? tr.recordedDepositionMg === 0
+              ? 'valid_zero'
+              : 'valid_numeric'
+            : 'missing',
+        measurementMethod: 'Researcher Record',
+        reportedValueBasisSummary: 'N/A',
+        aggregationLevel: 'trial_level_record',
+        uncertaintyType: 'not_applicable',
+        measurementCount: tr.recordedDepositionMg !== null ? 1 : 0,
+        validReplicateCount: tr.recordedDepositionMg !== null ? 1 : 0,
+        excludedOrQualifiedCount: 0,
+        sd: null,
+        sem: null,
+        rsdPct: null,
+        summaryNote:
+          tr.recordedDepositionMg !== null
+            ? 'Researcher-recorded deposition mass'
+            : 'Not recorded',
+        assumptionNote: null,
+      });
+
+      // Recorded Composition Ratio (only include when multi-component or explicitly entered)
+      if (
+        (normalized.metalComponents?.length ?? 1) > 1 ||
+        tr.recordedCompositionRatio !== null
+      ) {
+        pushIfEligible({
+          ...compBase,
+          rowKey: `${exp.uuid}:${tr.trialId}:${tr.componentId}:recorded_composition_ratio`,
+          quantityKey: 'recorded_composition_ratio',
+          quantityLabel:
+            CONSOLIDATED_RESULT_QUANTITY_META.recorded_composition_ratio.label,
+          resultKind: 'recorded_result',
+          value: tr.recordedCompositionRatio,
+          unit: tr.recordedRatioBasisLabel || 'ratio',
+          qualifier:
+            tr.recordedCompositionRatio !== null
+              ? tr.recordedCompositionRatio === 0
+                ? 'valid_zero'
+                : 'valid_numeric'
+              : 'missing',
+          measurementMethod: 'Researcher Record',
+          reportedValueBasisSummary: 'N/A',
+          aggregationLevel: 'trial_level_record',
+          uncertaintyType: 'not_applicable',
+          measurementCount: tr.recordedCompositionRatio !== null ? 1 : 0,
+          validReplicateCount: tr.recordedCompositionRatio !== null ? 1 : 0,
+          excludedOrQualifiedCount: 0,
+          sd: null,
+          sem: null,
+          rsdPct: null,
+          summaryNote: tr.recordedRatioBasisLabel || 'Composition ratio',
+          assumptionNote: null,
+        });
+      }
+
+      // Initial Concentration Summary (Derived Statistical Summary)
+      const initSum = tr.initialSummary;
+      const initQualifier = mapStageStatusToQualifier(initSum.status);
+      pushIfEligible({
+        ...compBase,
+        sourceAnalyticalSessionId:
+          firstInitAna?.sourceSessionOrDatasetId ?? fallbackAnalyticalSessionId,
+        sourceAnalyticalMeasurementId: firstInitAna?.sourceMeasurementId ?? null,
+        rowKey: `${exp.uuid}:${tr.trialId}:${tr.componentId}:initial_conc_mean`,
+        quantityKey: 'initial_conc_mean',
+        quantityLabel:
+          CONSOLIDATED_RESULT_QUANTITY_META.initial_conc_mean.label,
+        resultKind: 'derived_statistical_summary',
+        value: initSum.mean,
+        unit: initSum.unit ?? 'ppm',
+        qualifier: initQualifier,
+        measurementMethod:
+          initSum.distinctMethods.length > 0
+            ? initSum.distinctMethods.join(' / ')
+            : 'Unassigned',
+        reportedValueBasisSummary:
+          initSum.distinctBases.length > 0
+            ? initSum.distinctBases.join(', ')
+            : 'unspecified',
+        aggregationLevel:
+          initSum.validCount >= 2
+            ? 'analytical_replicate_summary'
+            : 'single_measurement',
+        uncertaintyType:
+          initSum.sd !== null
+            ? 'sample_sd_of_replicates'
+            : initSum.validCount === 1
+              ? 'single_observation_no_sd'
+              : 'not_applicable',
+        measurementCount: initSum.replicateCount,
+        validReplicateCount: initSum.validCount,
+        excludedOrQualifiedCount: initSum.excludedOrQualifiedCount,
+        sd: initSum.sd,
+        sem: initSum.sem,
+        rsdPct: initSum.rsdPct,
+        summaryNote: initSum.note,
+        assumptionNote: initSum.assumptionNote,
+      });
+
+      // Final Concentration Summary (Derived Statistical Summary)
+      const finSum = tr.finalSummary;
+      const finQualifier = mapStageStatusToQualifier(finSum.status);
+      pushIfEligible({
+        ...compBase,
+        sourceAnalyticalSessionId:
+          firstFinAna?.sourceSessionOrDatasetId ?? fallbackAnalyticalSessionId,
+        sourceAnalyticalMeasurementId: firstFinAna?.sourceMeasurementId ?? null,
+        rowKey: `${exp.uuid}:${tr.trialId}:${tr.componentId}:final_conc_mean`,
+        quantityKey: 'final_conc_mean',
+        quantityLabel: CONSOLIDATED_RESULT_QUANTITY_META.final_conc_mean.label,
+        resultKind: 'derived_statistical_summary',
+        value: finSum.mean,
+        unit: finSum.unit ?? 'ppm',
+        qualifier: finQualifier,
+        measurementMethod:
+          finSum.distinctMethods.length > 0
+            ? finSum.distinctMethods.join(' / ')
+            : 'Unassigned',
+        reportedValueBasisSummary:
+          finSum.distinctBases.length > 0
+            ? finSum.distinctBases.join(', ')
+            : 'unspecified',
+        aggregationLevel:
+          finSum.validCount >= 2
+            ? 'analytical_replicate_summary'
+            : 'single_measurement',
+        uncertaintyType:
+          finSum.sd !== null
+            ? 'sample_sd_of_replicates'
+            : finSum.validCount === 1
+              ? 'single_observation_no_sd'
+              : 'not_applicable',
+        measurementCount: finSum.replicateCount,
+        validReplicateCount: finSum.validCount,
+        excludedOrQualifiedCount: finSum.excludedOrQualifiedCount,
+        sd: finSum.sd,
+        sem: finSum.sem,
+        rsdPct: finSum.rsdPct,
+        summaryNote: finSum.note,
+        assumptionNote: finSum.assumptionNote,
+      });
+
+      // Verified ΔConc (Initial Mean − Final Mean)
+      const deltaConcAssumptions = [
+        initSum.assumptionNote,
+        finSum.assumptionNote,
+        tr.verifiedDeltaConcAssumptionNote,
+      ].filter((s): s is string => Boolean(s));
+      const deltaConcMethods = Array.from(
+        new Set([...initSum.distinctMethods, ...finSum.distinctMethods])
+      );
+      const deltaConcBases = Array.from(
+        new Set([...initSum.distinctBases, ...finSum.distinctBases])
+      );
+      const deltaQualifier: ConsolidatedResultQualifier =
+        tr.verifiedDeltaConc !== null
+          ? 'derived_summary'
+          : initSum.status === 'incompatible_units' ||
+              finSum.status === 'incompatible_units'
+            ? 'incompatible_units'
+            : initSum.status === 'incompatible_basis' ||
+                finSum.status === 'incompatible_basis'
+              ? 'incompatible_basis'
+              : initSum.status === 'incompatible_methods' ||
+                  finSum.status === 'incompatible_methods'
+                ? 'incompatible_methods'
+                : initSum.status === 'distinct_samples' ||
+                    finSum.status === 'distinct_samples'
+                  ? 'distinct_samples'
+                  : 'missing';
+      pushIfEligible({
+        ...compBase,
+        rowKey: `${exp.uuid}:${tr.trialId}:${tr.componentId}:verified_delta_conc`,
+        quantityKey: 'verified_delta_conc',
+        quantityLabel:
+          CONSOLIDATED_RESULT_QUANTITY_META.verified_delta_conc.label,
+        resultKind: 'derived_statistical_summary',
+        value: tr.verifiedDeltaConc,
+        unit: tr.verifiedDeltaConcUnit ?? initSum.unit ?? finSum.unit ?? 'ppm',
+        qualifier: deltaQualifier,
+        measurementMethod:
+          deltaConcMethods.length > 0
+            ? deltaConcMethods.join(' / ')
+            : 'Unassigned',
+        reportedValueBasisSummary:
+          deltaConcBases.length > 0 ? deltaConcBases.join(', ') : 'unspecified',
+        aggregationLevel:
+          initSum.validCount >= 2 || finSum.validCount >= 2
+            ? 'analytical_replicate_summary'
+            : 'single_measurement',
+        uncertaintyType: 'not_applicable',
+        measurementCount: initSum.replicateCount + finSum.replicateCount,
+        validReplicateCount: initSum.validCount + finSum.validCount,
+        excludedOrQualifiedCount:
+          initSum.excludedOrQualifiedCount + finSum.excludedOrQualifiedCount,
+        sd: null,
+        sem: null,
+        rsdPct: null,
+        summaryNote:
+          tr.verifiedDeltaConc !== null
+            ? `Derived ΔC = Mean(Initial, n=${initSum.validCount}) − Mean(Final, n=${finSum.validCount})`
+            : 'Requires valid compatible Initial & Final concentration summaries',
+        assumptionNote:
+          deltaConcAssumptions.length > 0
+            ? Array.from(new Set(deltaConcAssumptions)).join(' ')
+            : null,
+      });
+    }
+
+    // 2. Trial-Level pH Results (Initial pH, Final pH, Verified ΔpH)
+    const scopedTrials = (normalized.trials ?? []).filter(
+      (t) => includeArchivedTrials || t.status === 'Active'
+    );
+    const primarySymbol =
+      normalized.metalComponents?.map((c) => c.elementSymbol).join('-') || '—';
+
+    for (const trial of scopedTrials) {
+      const trialDeltaPh =
+        trial.initialPh !== null &&
+        trial.finalPh !== null &&
+        Number.isFinite(trial.initialPh) &&
+        Number.isFinite(trial.finalPh)
+          ? Number((trial.finalPh - trial.initialPh).toFixed(4))
+          : null;
+
+      const trialBase = {
+        ...baseShared,
+        trialId: trial.id,
+        trialNumber: trial.trialNumber,
+        trialLabel: trial.trialLabel,
+        trialStatus: trial.status,
+        componentId: null,
+        componentOrder: null,
+        elementSymbol: primarySymbol,
+        elementName: 'Trial-level',
+        precursorName: 'All Trial Components',
+        provenance: normalized.dataProvenance,
+        sourceSurveyDatasetId:
+          exp.activeSurveyDatasetId ?? exp.surveyDatasets?.[0]?.id ?? null,
+        sourceSurveyMeasurementId: null,
+        sourceAnalyticalSessionId:
+          exp.activeAnalyticalSessionId ??
+          exp.analyticalSessions?.[0]?.id ??
+          null,
+        sourceAnalyticalMeasurementId: null,
+      };
+
+      pushIfEligible({
+        ...trialBase,
+        rowKey: `${exp.uuid}:${trial.id}:trial:trial_initial_ph`,
+        quantityKey: 'trial_initial_ph',
+        quantityLabel: CONSOLIDATED_RESULT_QUANTITY_META.trial_initial_ph.label,
+        resultKind: 'recorded_result',
+        value: trial.initialPh,
+        unit: 'pH',
+        qualifier:
+          trial.initialPh !== null
+            ? trial.initialPh === 0
+              ? 'valid_zero'
+              : 'valid_numeric'
+            : 'missing',
+        measurementMethod: 'pH Meter',
+        reportedValueBasisSummary: 'N/A',
+        aggregationLevel: 'trial_level_record',
+        uncertaintyType: 'single_observation_no_sd',
+        measurementCount: trial.initialPh !== null ? 1 : 0,
+        validReplicateCount: trial.initialPh !== null ? 1 : 0,
+        excludedOrQualifiedCount: 0,
+        sd: null,
+        sem: null,
+        rsdPct: null,
+        summaryNote:
+          trial.initialPh !== null ? 'Recorded trial pHi' : 'Not recorded',
+        assumptionNote: null,
+      });
+
+      pushIfEligible({
+        ...trialBase,
+        rowKey: `${exp.uuid}:${trial.id}:trial:trial_final_ph`,
+        quantityKey: 'trial_final_ph',
+        quantityLabel: CONSOLIDATED_RESULT_QUANTITY_META.trial_final_ph.label,
+        resultKind: 'recorded_result',
+        value: trial.finalPh,
+        unit: 'pH',
+        qualifier:
+          trial.finalPh !== null
+            ? trial.finalPh === 0
+              ? 'valid_zero'
+              : 'valid_numeric'
+            : 'missing',
+        measurementMethod: 'pH Meter',
+        reportedValueBasisSummary: 'N/A',
+        aggregationLevel: 'trial_level_record',
+        uncertaintyType: 'single_observation_no_sd',
+        measurementCount: trial.finalPh !== null ? 1 : 0,
+        validReplicateCount: trial.finalPh !== null ? 1 : 0,
+        excludedOrQualifiedCount: 0,
+        sd: null,
+        sem: null,
+        rsdPct: null,
+        summaryNote:
+          trial.finalPh !== null ? 'Recorded trial pHf' : 'Not recorded',
+        assumptionNote: null,
+      });
+
+      if (trialDeltaPh !== null) {
+        pushIfEligible({
+          ...trialBase,
+          rowKey: `${exp.uuid}:${trial.id}:trial:trial_delta_ph`,
+          quantityKey: 'trial_delta_ph',
+          quantityLabel: CONSOLIDATED_RESULT_QUANTITY_META.trial_delta_ph.label,
+          resultKind: 'derived_statistical_summary',
+          value: trialDeltaPh,
+          unit: 'pH',
+          qualifier: 'derived_summary',
+          measurementMethod: 'pH Meter',
+          reportedValueBasisSummary: 'N/A',
+          aggregationLevel: 'trial_level_record',
+          uncertaintyType: 'not_applicable',
+          measurementCount: 2,
+          validReplicateCount: 2,
+          excludedOrQualifiedCount: 0,
+          sd: null,
+          sem: null,
+          rsdPct: null,
+          summaryNote: 'Derived ΔpH = pHf − pHi',
+          assumptionNote: null,
+        });
+      }
+    }
+  }
+
+  return rows;
+}
+
+export function filterConsolidatedResearchResults(
+  rows: ConsolidatedResearchResultRow[],
+  filter: ConsolidatedResearchResultsFilter
+): ConsolidatedResearchResultRow[] {
+  const qSearch = (filter.searchQuery ?? '').trim().toLowerCase();
+  const qLot = (filter.supportGradeOrLot ?? '').trim().toLowerCase();
+  const qTrial = (filter.trialQuery ?? '').trim().toLowerCase();
+  const qMetal = (filter.elementSymbol ?? '').trim().toLowerCase();
+
+  return rows.filter((row) => {
+    if (filter.projectId && filter.projectId !== 'all') {
+      if ((row.projectId ?? 'unassigned') !== filter.projectId) return false;
+    }
+    if (filter.experimentUuid && filter.experimentUuid !== 'all') {
+      if (row.experimentUuid !== filter.experimentUuid) return false;
+    }
+    if (filter.supportId && filter.supportId !== 'all') {
+      if ((row.supportId ?? 'unassigned') !== filter.supportId) return false;
+    }
+    if (qLot && qLot !== 'all') {
+      if (!row.supportGradeOrLot.toLowerCase().includes(qLot)) return false;
+    }
+    if (qMetal && qMetal !== 'all') {
+      const symbols = row.elementSymbol
+        .toLowerCase()
+        .split(/[-+,\s/]+/)
+        .filter(Boolean);
+      if (!symbols.includes(qMetal)) return false;
+    }
+    if (qTrial && qTrial !== 'all') {
+      const trialHay = `${row.trialId} ${row.trialLabel} trial ${row.trialNumber}`.toLowerCase();
+      if (!trialHay.includes(qTrial)) return false;
+    }
+    if (filter.quantityKey && filter.quantityKey !== 'all') {
+      if (row.quantityKey !== filter.quantityKey) return false;
+    }
+    if (filter.qualifier && filter.qualifier !== 'all') {
+      if (row.qualifier !== filter.qualifier) return false;
+    }
+    if (filter.reviewStatus && filter.reviewStatus !== 'all') {
+      if (row.reviewStatus !== filter.reviewStatus) return false;
+    }
+    if (filter.resultKind && filter.resultKind !== 'all') {
+      if (row.resultKind !== filter.resultKind) return false;
+    }
+    if (qSearch) {
+      const haystack = [
+        row.projectCode,
+        row.projectName,
+        row.experimentId,
+        row.experimentTitle,
+        row.catalystShorthand,
+        row.supportName,
+        row.supportGradeOrLot,
+        row.trialLabel,
+        row.elementSymbol,
+        row.precursorName,
+        row.quantityLabel,
+        row.summaryNote,
+      ]
+        .join(' ')
+        .toLowerCase();
+      if (!haystack.includes(qSearch)) return false;
+    }
+    return true;
+  });
+}
+
+export interface ConsolidatedResultComparisonPoint {
+  rowKey: string;
+  label: string;
+  experimentId: string;
+  catalystShorthand: string;
+  trialLabel: string;
+  componentLabel: string;
+  supportLabel: string;
+  value: number;
+  sd: number | null;
+  sem: number | null;
+  unit: string;
+  validReplicateCount: number;
+  resultKind: 'recorded_result' | 'derived_statistical_summary';
+  measurementMethod: string;
+  reportedValueBasisSummary: string;
+  aggregationLevel: ConsolidatedResultAggregationLevel;
+  uncertaintyType: ConsolidatedResultUncertaintyType;
+  provenance: DataProvenance;
+  isDemonstration: boolean;
+}
+
+export interface ConsolidatedResultComparisonReport {
+  isCompatible: boolean;
+  incompatibilityReason: string | null;
+  quantityKey: ConsolidatedResearchResultQuantityKey | null;
+  quantityLabel: string;
+  targetUnit: string | null;
+  assumptionNotes: string[];
+  comparabilityWarnings: string[];
+  containsPreAggregatedSummaries: boolean;
+  summaryMeanBasisLabel: string;
+  distinctMethods: string[];
+  points: ConsolidatedResultComparisonPoint[];
+  omittedCount: number;
+  descriptiveStats: DescriptiveStatsData | null;
+  distinctSupports: string[];
+  containsMixedProvenance: boolean;
+  containsSynthetic: boolean;
+}
+
+/**
+ * Builds a strictly compatible, non-causal comparison dataset from selected
+ * Consolidated Research Result rows (§9 & Phase 10.3 §4). Converts compatible
+ * units only under explicit supported assumptions, scales SD/SEM cleanly even
+ * when value === 0, surfaces structured comparability context warnings, and
+ * distinguishes unweighted means of selected results from pooled underlying replicates.
+ */
+export function buildConsolidatedResultComparisonData(
+  rows: ConsolidatedResearchResultRow[],
+  selectedRowKeys: string[]
+): ConsolidatedResultComparisonReport {
+  const keySet = new Set(selectedRowKeys);
+  const selected = rows.filter((r) => keySet.has(r.rowKey));
+
+  const emptyFailure = (
+    incompatibilityReason: string,
+    quantityKey: ConsolidatedResearchResultQuantityKey | null,
+    quantityLabel: string,
+    targetUnit: string | null,
+    omittedCount: number
+  ): ConsolidatedResultComparisonReport => ({
+    isCompatible: false,
+    incompatibilityReason,
+    quantityKey,
+    quantityLabel,
+    targetUnit,
+    assumptionNotes: [],
+    comparabilityWarnings: [],
+    containsPreAggregatedSummaries: false,
+    summaryMeanBasisLabel: 'Unavailable',
+    distinctMethods: [],
+    points: [],
+    omittedCount,
+    descriptiveStats: null,
+    distinctSupports: [],
+    containsMixedProvenance: false,
+    containsSynthetic: selected.some((r) => r.isDemonstration),
+  });
+
+  if (selected.length === 0) {
+    return emptyFailure(
+      'Select at least one consolidated result row to compare.',
+      null,
+      'None Selected',
+      null,
+      0
+    );
+  }
+
+  const distinctQuantities = Array.from(
+    new Set(selected.map((r) => r.quantityKey))
+  );
+  if (distinctQuantities.length > 1) {
+    const labels = distinctQuantities.map(
+      (k) => CONSOLIDATED_RESULT_QUANTITY_META[k]?.shortLabel ?? k
+    );
+    return emptyFailure(
+      `Cannot compare incompatible result quantities together (${labels.join(', ')}). Select rows sharing the same recorded quantity.`,
+      null,
+      labels.join(' vs. '),
+      null,
+      selected.length
+    );
+  }
+
+  const quantityKey = distinctQuantities[0];
+  const quantityLabel =
+    CONSOLIDATED_RESULT_QUANTITY_META[quantityKey]?.label ?? quantityKey;
+  const numericRows = selected.filter(
+    (r) => r.value !== null && Number.isFinite(r.value)
+  );
+  const omittedCount = selected.length - numericRows.length;
+
+  if (numericRows.length === 0) {
+    return emptyFailure(
+      'Selected rows contain no numeric values (missing, qualified, or blocked).',
+      quantityKey,
+      quantityLabel,
+      selected[0]?.unit ?? null,
+      omittedCount
+    );
+  }
+
+  const targetUnit = (numericRows[0].unit || '').trim();
+  const assumptionNotes: string[] = [];
+  const points: ConsolidatedResultComparisonPoint[] = [];
+
+  for (const row of numericRows) {
+    const rowUnit = (row.unit || '').trim();
+    let val = row.value as number;
+    let sd = row.sd;
+    let sem = row.sem;
+
+    if (rowUnit !== targetUnit) {
+      const conv = convertUnit(val, rowUnit, targetUnit);
+      if (!conv.ok || conv.value === null) {
+        return emptyFailure(
+          `Incompatible scientific units (${rowUnit} vs. ${targetUnit}) cannot be compared on a shared numeric axis.`,
+          quantityKey,
+          quantityLabel,
+          null,
+          selected.length
+        );
+      }
+      // Compute linear scale factor at unit magnitude (1) so SD/SEM scale accurately even when val === 0
+      const unitScaleConv = convertUnit(1, rowUnit, targetUnit);
+      const scaleFactor =
+        unitScaleConv.ok && unitScaleConv.value !== null
+          ? unitScaleConv.value
+          : val !== 0
+            ? conv.value / val
+            : 1;
+      val = conv.value;
+      if (sd !== null) sd = Math.abs(sd * scaleFactor);
+      if (sem !== null) sem = Math.abs(sem * scaleFactor);
+      if (conv.assumptionNote) {
+        assumptionNotes.push(conv.assumptionNote);
+      } else {
+        assumptionNotes.push(
+          `Converted compatible unit ${rowUnit} → ${targetUnit} explicitly.`
+        );
+      }
+    }
+
+    if (row.assumptionNote) {
+      assumptionNotes.push(row.assumptionNote);
+    }
+
+    const componentLabel =
+      row.componentOrder !== null
+        ? `M${row.componentOrder}:${row.elementSymbol}`
+        : row.elementSymbol;
+
+    points.push({
+      rowKey: row.rowKey,
+      label: `${row.experimentId} · ${row.trialLabel} · ${componentLabel}`,
+      experimentId: row.experimentId,
+      catalystShorthand: row.catalystShorthand,
+      trialLabel: row.trialLabel,
+      componentLabel,
+      supportLabel:
+        row.supportGradeOrLot && row.supportGradeOrLot !== '—'
+          ? `${row.supportName} (${row.supportGradeOrLot})`
+          : row.supportName,
+      value: val,
+      sd,
+      sem,
+      unit: targetUnit,
+      validReplicateCount: row.validReplicateCount,
+      resultKind: row.resultKind,
+      measurementMethod: row.measurementMethod,
+      reportedValueBasisSummary: row.reportedValueBasisSummary,
+      aggregationLevel: row.aggregationLevel,
+      uncertaintyType: row.uncertaintyType,
+      provenance: row.provenance,
+      isDemonstration: row.isDemonstration,
+    });
+  }
+
+  const statsRes = computeDescriptiveStatistics(
+    points.map((p) => p.value),
+    { unit: targetUnit }
+  );
+  const distinctSupports = Array.from(
+    new Set(numericRows.map((r) => r.supportName))
+  );
+  const distinctSupportLots = Array.from(
+    new Set(
+      numericRows
+        .map((r) => `${r.supportName} [${r.supportGradeOrLot || '—'}]`)
+    )
+  );
+  const distinctMetals = Array.from(
+    new Set(numericRows.map((r) => r.elementSymbol).filter(Boolean))
+  );
+  const distinctMethods = Array.from(
+    new Set(numericRows.map((r) => r.measurementMethod).filter(Boolean))
+  );
+  const distinctBases = Array.from(
+    new Set(
+      numericRows
+        .map((r) => r.reportedValueBasisSummary)
+        .filter((b) => Boolean(b && b !== 'N/A'))
+    )
+  );
+  const distinctAggregationLevels = Array.from(
+    new Set(numericRows.map((r) => r.aggregationLevel))
+  );
+  const distinctResultKinds = Array.from(
+    new Set(numericRows.map((r) => r.resultKind))
+  );
+  const distinctProvenances = Array.from(
+    new Set(
+      numericRows.map((r) =>
+        r.isDemonstration ? 'synthetic_demo' : r.provenance
+      )
+    )
+  );
+
+  const containsSynthetic = numericRows.some((r) => r.isDemonstration);
+  const containsNonSynthetic = numericRows.some((r) => !r.isDemonstration);
+  const containsMixedProvenance =
+    (containsSynthetic && containsNonSynthetic) || distinctProvenances.length > 1;
+  const containsPreAggregatedSummaries = numericRows.some(
+    (r) =>
+      r.aggregationLevel === 'analytical_replicate_summary' ||
+      r.validReplicateCount >= 2
+  );
+
+  const comparabilityWarnings: string[] = [];
+  if (distinctMethods.length > 1) {
+    comparabilityWarnings.push(
+      `Mixed measurement methods (${distinctMethods.join(' vs. ')}) — compare instrument biases explicitly.`
+    );
+  }
+  if (distinctBases.length > 1) {
+    comparabilityWarnings.push(
+      `Mixed concentration bases (${distinctBases.join(' vs. ')}) across compared records.`
+    );
+  }
+  if (distinctMetals.length > 1) {
+    comparabilityWarnings.push(
+      `Multiple metal identities (${distinctMetals.join(', ')}) are displayed on a shared axis.`
+    );
+  }
+  if (distinctSupports.length > 1) {
+    comparabilityWarnings.push(
+      `Multiple support materials (${distinctSupports.join(', ')}) — non-identical surface chemistry/PZC/BET contexts.`
+    );
+  } else if (distinctSupportLots.length > 1) {
+    comparabilityWarnings.push(
+      `Different support grades/lots (${distinctSupportLots.length} distinct lots) are compared.`
+    );
+  }
+  if (distinctResultKinds.length > 1) {
+    comparabilityWarnings.push(
+      'Mixes researcher-recorded results with derived statistical summaries.'
+    );
+  }
+  if (distinctAggregationLevels.length > 1) {
+    comparabilityWarnings.push(
+      'Mixes single observations/trial records with multi-replicate analytical means.'
+    );
+  }
+  if (containsMixedProvenance) {
+    comparabilityWarnings.push(
+      containsSynthetic
+        ? 'Mixes synthetic demonstration records with experimental/reference records.'
+        : `Mixed data provenance (${distinctProvenances.join(', ')}).`
+    );
+  }
+
+  const summaryMeanBasisLabel = containsPreAggregatedSummaries
+    ? 'Unweighted mean of selected result values (not weighted by underlying replicate counts n; between-result SD ≠ within-sample replicate SD)'
+    : 'Unweighted mean of selected records (between-result sample SD, n−1)';
+
+  return {
+    isCompatible: true,
+    incompatibilityReason: null,
+    quantityKey,
+    quantityLabel,
+    targetUnit,
+    assumptionNotes: Array.from(new Set(assumptionNotes)),
+    comparabilityWarnings,
+    containsPreAggregatedSummaries,
+    summaryMeanBasisLabel,
+    distinctMethods,
+    points,
+    omittedCount,
+    descriptiveStats: statsRes.value ?? null,
+    distinctSupports,
+    containsMixedProvenance,
+    containsSynthetic,
+  };
+}
+
+function escapeCsvField(value: string | number | null | undefined): string {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? String(value) : '';
+  }
+  const safe = sanitizeSpreadsheetCell(String(value));
+  if (/[",\r\n]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
+  }
+  return safe;
+}
+
+/**
+ * Exports Consolidated Research Results to RFC-4180 CSV with full stored numeric
+ * precision (including negative values such as ΔpH), identifiers, units, method,
+ * aggregation/uncertainty type, qualifiers, provenance, review status, and
+ * spreadsheet formula-injection sanitization (§10).
+ */
+export function exportConsolidatedResearchResultsCsv(
+  rows: ConsolidatedResearchResultRow[]
+): string {
+  const headers = [
+    'Project Code',
+    'Project Name',
+    'Experiment ID',
+    'Experiment Title',
+    'Catalyst Shorthand',
+    'Support Identity',
+    'Support Grade / Lot',
+    'Effective BET (m²/g)',
+    'Trial ID',
+    'Trial Number',
+    'Trial Label',
+    'Trial Status',
+    'Component ID',
+    'Metal Identity',
+    'Precursor',
+    'Result Quantity',
+    'Result Category',
+    'Measurement Method',
+    'Aggregation Level',
+    'Uncertainty Type',
+    'Value (Full Precision)',
+    'Scientific Unit',
+    'Valid Replicates (n)',
+    'Total Linked Measurements',
+    'Sample SD',
+    'SEM',
+    'RSD (%)',
+    'Measurement Qualifier',
+    'Summary Note',
+    'Assumption / Basis Note',
+    'Data Provenance',
+    'Scientific Review Status',
+    'Synthetic Demo',
+  ];
+
+  const lines: string[] = [headers.map(escapeCsvField).join(',')];
+
+  for (const row of rows) {
+    lines.push(
+      [
+        row.projectCode,
+        row.projectName,
+        row.experimentId,
+        row.experimentTitle,
+        row.catalystShorthand,
+        row.supportName,
+        row.supportGradeOrLot,
+        row.effectiveBetSurfaceAreaM2G,
+        row.trialId,
+        row.trialNumber,
+        row.trialLabel,
+        row.trialStatus,
+        row.componentId ?? 'trial-level',
+        row.elementSymbol,
+        row.precursorName,
+        row.quantityLabel,
+        row.resultKind === 'recorded_result'
+          ? 'Recorded Result'
+          : 'Verified Derived Statistical Summary',
+        row.measurementMethod,
+        row.aggregationLevel,
+        row.uncertaintyType,
+        row.value,
+        row.unit,
+        row.validReplicateCount,
+        row.measurementCount,
+        row.sd,
+        row.sem,
+        row.rsdPct,
+        row.qualifier,
+        row.summaryNote,
+        row.assumptionNote ?? '',
+        row.provenance,
+        row.reviewStatus,
+        row.isDemonstration ? 'Yes' : 'No',
+      ]
+        .map(escapeCsvField)
+        .join(',')
+    );
+  }
+
+  return lines.join('\r\n');
 }
 

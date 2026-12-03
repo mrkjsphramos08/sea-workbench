@@ -303,11 +303,21 @@ export interface PrecursorCatalogFilterOptions {
   verificationStatus?: VerificationStatus | 'all';
 }
 
+function normalizeFormulaForSearch(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/[·•⋅∙]/g, '.')
+    .replace(/[\[\]]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function filterSupportsCatalog(
   supports: Support[],
   filters: SupportCatalogFilterOptions
 ): Support[] {
   const q = normalizeToken(filters.searchQuery);
+  const qFormula = normalizeFormulaForSearch(filters.searchQuery ?? '');
   return supports.filter((s) => {
     if (filters.materialFamily && filters.materialFamily !== 'all') {
       if (s.materialFamily !== filters.materialFamily) return false;
@@ -358,7 +368,24 @@ export function filterSupportsCatalog(
         .filter(Boolean)
         .join(' ')
         .toLowerCase();
-      if (!haystack.includes(q)) return false;
+      const identityHaystack = [
+        s.name,
+        s.composition,
+        s.supplierOrGrade,
+        s.commercialGrade,
+        ...(s.alternativeNames ?? []),
+      ]
+        .filter(Boolean)
+        .join(' ');
+      if (
+        !haystack.includes(q) &&
+        !(
+          qFormula &&
+          normalizeFormulaForSearch(identityHaystack).includes(qFormula)
+        )
+      ) {
+        return false;
+      }
     }
     return true;
   });
@@ -369,6 +396,7 @@ export function filterPrecursorsCatalog(
   filters: PrecursorCatalogFilterOptions
 ): Precursor[] {
   const q = normalizeToken(filters.searchQuery);
+  const qFormula = normalizeFormulaForSearch(filters.searchQuery ?? '');
   return precursors.filter((p) => {
     if (filters.metalFamily && filters.metalFamily !== 'all') {
       if (p.metalFamily !== filters.metalFamily) return false;
@@ -403,7 +431,23 @@ export function filterPrecursorsCatalog(
         .filter(Boolean)
         .join(' ')
         .toLowerCase();
-      if (!haystack.includes(q)) return false;
+      const identityHaystack = [
+        p.name,
+        p.formula,
+        p.casNumber,
+        ...(p.alternativeNames ?? []),
+      ]
+        .filter(Boolean)
+        .join(' ');
+      if (
+        !haystack.includes(q) &&
+        !(
+          qFormula &&
+          normalizeFormulaForSearch(identityHaystack).includes(qFormula)
+        )
+      ) {
+        return false;
+      }
     }
     return true;
   });

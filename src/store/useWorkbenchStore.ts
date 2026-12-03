@@ -60,6 +60,7 @@ import {
   SurveyDataset,
   SurveyMeasurement,
   SurveyMode,
+  SynthesisWorksheetViewTab,
   WORKSPACE_SCHEMA_VERSION,
   WorkspaceStateData,
 } from '../domain/models/types';
@@ -111,6 +112,9 @@ export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 
 export interface NavigationContextState {
   overviewTab: OverviewWorkspaceTab;
+  synthesisView: SynthesisWorksheetViewTab | null;
+  synthesisTrialId: string | null;
+  synthesisComponentId: string | null;
   surveyTab: string | null;
   analyticalTab: string | null;
   analyticsTab: ResearchAnalyticsTab;
@@ -132,13 +136,16 @@ export interface WorkbenchStore extends WorkspaceStateData {
     message: string;
   } | null;
 
-  // Phase 5 & Phase 6 Cross-Module Navigation
+  // Phase 5, 6 & 10.2 Cross-Module Navigation
   navigateToContext: (target: {
     module: ActiveModule;
     experimentUuid?: string;
     surveyDatasetId?: string;
     analyticalSessionId?: string;
     overviewTab?: OverviewWorkspaceTab;
+    synthesisView?: SynthesisWorksheetViewTab;
+    synthesisTrialId?: string | null;
+    synthesisComponentId?: string | null;
     surveyTab?: string;
     analyticalTab?: string;
     analyticsTab?: ResearchAnalyticsTab;
@@ -988,6 +995,9 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
   storageDiagnostics: null,
   navigationContext: {
     overviewTab: 'summary',
+    synthesisView: null,
+    synthesisTrialId: null,
+    synthesisComponentId: null,
     surveyTab: null,
     analyticalTab: null,
     analyticsTab: 'comparison',
@@ -1045,6 +1055,22 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
         activeModule: target.module,
         navigationContext: {
           overviewTab: target.overviewTab ?? state.navigationContext.overviewTab,
+          synthesisView:
+            target.synthesisView !== undefined
+              ? target.synthesisView
+              : state.navigationContext.synthesisView,
+          synthesisTrialId:
+            target.synthesisTrialId !== undefined
+              ? target.synthesisTrialId
+              : target.module === 'batch-synthesis'
+                ? null
+                : state.navigationContext.synthesisTrialId,
+          synthesisComponentId:
+            target.synthesisComponentId !== undefined
+              ? target.synthesisComponentId
+              : target.module === 'batch-synthesis'
+                ? null
+                : state.navigationContext.synthesisComponentId,
           surveyTab: target.surveyTab ?? state.navigationContext.surveyTab,
           analyticalTab:
             target.analyticalTab ?? state.navigationContext.analyticalTab,

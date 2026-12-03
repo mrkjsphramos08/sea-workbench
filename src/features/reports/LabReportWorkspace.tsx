@@ -2389,20 +2389,66 @@ export function LabReportWorkspace({
                                         M{tr.componentOrder}: {tr.elementSymbol}
                                       </td>
                                       <td className="py-1 px-2 text-right font-mono">
-                                        {tr.initialSummary.mean !== null
+                                        {tr.initialSummary.status === 'ready' &&
+                                        tr.initialSummary.mean !== null
                                           ? `${formatScientificNumber(
                                               tr.initialSummary.mean,
                                               2
-                                            )} ${tr.initialSummary.unit}`
-                                          : '—'}
+                                            )}${
+                                              tr.initialSummary.sd !== null
+                                                ? ` ± ${formatScientificNumber(
+                                                    tr.initialSummary.sd,
+                                                    2
+                                                  )}`
+                                                : ''
+                                            } ${tr.initialSummary.unit} (n=${tr.initialSummary.n})`
+                                          : tr.initialSummary.status ===
+                                              'incompatible_units'
+                                            ? 'Blocked (units)'
+                                            : tr.initialSummary.status ===
+                                                'incompatible_basis'
+                                              ? 'Blocked (basis)'
+                                              : tr.initialSummary.status ===
+                                                  'incompatible_methods'
+                                                ? 'Blocked (methods)'
+                                                : tr.initialSummary.status ===
+                                                    'distinct_samples'
+                                                  ? 'Blocked (samples)'
+                                                  : tr.initialSummary.status ===
+                                                      'qualified_only'
+                                                    ? 'Qualified only'
+                                                    : '—'}
                                       </td>
                                       <td className="py-1 px-2 text-right font-mono">
-                                        {tr.finalSummary.mean !== null
+                                        {tr.finalSummary.status === 'ready' &&
+                                        tr.finalSummary.mean !== null
                                           ? `${formatScientificNumber(
                                               tr.finalSummary.mean,
                                               2
-                                            )} ${tr.finalSummary.unit}`
-                                          : '—'}
+                                            )}${
+                                              tr.finalSummary.sd !== null
+                                                ? ` ± ${formatScientificNumber(
+                                                    tr.finalSummary.sd,
+                                                    2
+                                                  )}`
+                                                : ''
+                                            } ${tr.finalSummary.unit} (n=${tr.finalSummary.n})`
+                                          : tr.finalSummary.status ===
+                                              'incompatible_units'
+                                            ? 'Blocked (units)'
+                                            : tr.finalSummary.status ===
+                                                'incompatible_basis'
+                                              ? 'Blocked (basis)'
+                                              : tr.finalSummary.status ===
+                                                  'incompatible_methods'
+                                                ? 'Blocked (methods)'
+                                                : tr.finalSummary.status ===
+                                                    'distinct_samples'
+                                                  ? 'Blocked (samples)'
+                                                  : tr.finalSummary.status ===
+                                                      'qualified_only'
+                                                    ? 'Qualified only'
+                                                    : '—'}
                                       </td>
                                       <td className="py-1 px-2 text-right font-mono">
                                         {tr.verifiedDeltaConc !== null
@@ -2410,7 +2456,17 @@ export function LabReportWorkspace({
                                               tr.verifiedDeltaConc,
                                               2
                                             )} ${tr.verifiedDeltaConcUnit}`
-                                          : '—'}
+                                          : tr.initialSummary.status ===
+                                                'distinct_samples' ||
+                                              tr.finalSummary.status ===
+                                                'distinct_samples'
+                                            ? 'Blocked (samples)'
+                                            : tr.initialSummary.status ===
+                                                  'incompatible_methods' ||
+                                                tr.finalSummary.status ===
+                                                  'incompatible_methods'
+                                              ? 'Blocked (methods)'
+                                              : '—'}
                                       </td>
                                       <td className="py-1 px-2 text-right font-mono">
                                         {formatScientificNumber(
@@ -2434,6 +2490,26 @@ export function LabReportWorkspace({
                                   ))}
                                 </tbody>
                               </table>
+                              {(() => {
+                                const notes = Array.from(
+                                  new Set(
+                                    trialResultRows
+                                      .flatMap((tr) => [
+                                        tr.initialSummary.assumptionNote,
+                                        tr.finalSummary.assumptionNote,
+                                        tr.verifiedDeltaConcAssumptionNote,
+                                      ])
+                                      .filter((s): s is string => Boolean(s))
+                                  )
+                                );
+                                if (notes.length === 0) return null;
+                                return (
+                                  <p className="text-[10px] text-[#4B5563] mt-1">
+                                    <strong>Statistical Basis &amp; Conversion Notes:</strong>{' '}
+                                    {notes.join(' ')}
+                                  </p>
+                                );
+                              })()}
                             </div>
                           )}
 

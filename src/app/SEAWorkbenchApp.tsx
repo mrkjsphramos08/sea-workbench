@@ -376,6 +376,13 @@ export function SEAWorkbenchApp() {
                 precursors={store.precursors}
                 experimentTemplates={store.experimentTemplates ?? []}
                 saveStatus={store.saveStatus}
+                requestedView={store.navigationContext.synthesisView}
+                requestedTrialId={store.navigationContext.synthesisTrialId}
+                requestedComponentId={
+                  store.navigationContext.synthesisComponentId
+                }
+                navigationNonce={store.navigationContext.navigationNonce}
+                highlightRecordId={store.navigationContext.highlightRecordId}
                 onNavigateToContext={(target) =>
                   store.navigateToContext({
                     ...target,

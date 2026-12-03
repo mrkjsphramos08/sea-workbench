@@ -138,6 +138,11 @@ export function BatchSynthesisWorkspace({
   precursors,
   experimentTemplates = [],
   saveStatus = 'saved',
+  requestedView = null,
+  requestedTrialId = null,
+  requestedComponentId = null,
+  navigationNonce = 0,
+  highlightRecordId = null,
   onNavigateToContext,
   onUpdateMeta,
   onUpdateBatch,
@@ -159,6 +164,11 @@ export function BatchSynthesisWorkspace({
   precursors: Precursor[];
   experimentTemplates?: ExperimentTemplate[];
   saveStatus?: SaveStatus;
+  requestedView?: SynthesisWorksheetViewTab | null;
+  requestedTrialId?: string | null;
+  requestedComponentId?: string | null;
+  navigationNonce?: number;
+  highlightRecordId?: string | null;
   onNavigateToContext?: (target: {
     module: ActiveModule;
     surveyDatasetId?: string;
@@ -238,10 +248,42 @@ export function BatchSynthesisWorkspace({
     trialId: string;
     componentId: string;
   } | null>(null);
+  const [associateShowAllAnalytes, setAssociateShowAllAnalytes] =
+    useState(false);
 
   // Results filter state
   const [resultsTrialFilter, setResultsTrialFilter] = useState<string>('all');
   const [resultsComponentFilter, setResultsComponentFilter] = useState<string>('all');
+  const [showResultsMeasurementDrilldown, setShowResultsMeasurementDrilldown] =
+    useState(false);
+
+  // Sync deep cross-workspace navigation targets (§7) without cascading effect renders
+  const [lastAppliedNavNonce, setLastAppliedNavNonce] = useState<number>(0);
+  if (navigationNonce && navigationNonce !== lastAppliedNavNonce) {
+    setLastAppliedNavNonce(navigationNonce);
+    if (requestedView) {
+      setActiveView(requestedView);
+    }
+    if (requestedTrialId) {
+      const exists = trials.some((t) => t.id === requestedTrialId);
+      if (exists) {
+        setSelectedTrialId(requestedTrialId);
+        if (requestedView === 'results') {
+          setResultsTrialFilter(requestedTrialId);
+        }
+      }
+    } else if (requestedView === 'results') {
+      setResultsTrialFilter('all');
+    }
+    if (requestedComponentId) {
+      const exists = metalComponents.some((c) => c.id === requestedComponentId);
+      if (exists && requestedView === 'results') {
+        setResultsComponentFilter(requestedComponentId);
+      }
+    } else if (requestedView === 'results') {
+      setResultsComponentFilter('all');
+    }
+  }
 
   // Drafts for observations, deviations & templates
   const [obsDraft, setObsDraft] = useState('');
@@ -798,17 +840,27 @@ export function BatchSynthesisWorkspace({
       },
       {
         colId: 'initialSummary',
-        label: 'Initial Conc. (Mean ± SD)',
+        label: 'Initial Conc. (Derived Mean ± SD)',
         editable: false,
         kind: 'readonly',
         getDisplayValue: (r) =>
-          r.initialSummary.n > 0 && r.initialSummary.mean !== null
+          r.initialSummary.status === 'ready' && r.initialSummary.mean !== null
             ? `${formatScientificNumber(r.initialSummary.mean, 2)}${
                 r.initialSummary.sd !== null
                   ? ` ± ${formatScientificNumber(r.initialSummary.sd, 2)}`
                   : ''
               } ${r.initialSummary.unit} (n=${r.initialSummary.n})`
-            : '—',
+            : r.initialSummary.status === 'incompatible_units'
+              ? 'Blocked (units)'
+              : r.initialSummary.status === 'incompatible_basis'
+                ? 'Blocked (basis)'
+                : r.initialSummary.status === 'incompatible_methods'
+                  ? 'Blocked (methods)'
+                  : r.initialSummary.status === 'distinct_samples'
+                    ? 'Blocked (samples)'
+                    : r.initialSummary.status === 'qualified_only'
+                      ? `Qualified (n=0/${r.initialSummary.replicateCount})`
+                      : '—',
         getEditValue: () => '',
         parseAndValidate: () => ({
           ok: false,
@@ -818,17 +870,27 @@ export function BatchSynthesisWorkspace({
       },
       {
         colId: 'finalSummary',
-        label: 'Final Conc. (Mean ± SD)',
+        label: 'Final Conc. (Derived Mean ± SD)',
         editable: false,
         kind: 'readonly',
         getDisplayValue: (r) =>
-          r.finalSummary.n > 0 && r.finalSummary.mean !== null
+          r.finalSummary.status === 'ready' && r.finalSummary.mean !== null
             ? `${formatScientificNumber(r.finalSummary.mean, 2)}${
                 r.finalSummary.sd !== null
                   ? ` ± ${formatScientificNumber(r.finalSummary.sd, 2)}`
                   : ''
               } ${r.finalSummary.unit} (n=${r.finalSummary.n})`
-            : '—',
+            : r.finalSummary.status === 'incompatible_units'
+              ? 'Blocked (units)'
+              : r.finalSummary.status === 'incompatible_basis'
+                ? 'Blocked (basis)'
+                : r.finalSummary.status === 'incompatible_methods'
+                  ? 'Blocked (methods)'
+                  : r.finalSummary.status === 'distinct_samples'
+                    ? 'Blocked (samples)'
+                    : r.finalSummary.status === 'qualified_only'
+                      ? `Qualified (n=0/${r.finalSummary.replicateCount})`
+                      : '—',
         getEditValue: () => '',
         parseAndValidate: () => ({
           ok: false,
@@ -838,13 +900,25 @@ export function BatchSynthesisWorkspace({
       },
       {
         colId: 'verifiedDeltaConc',
-        label: 'Verified ΔConc',
+        label: 'Verified ΔConc (Derived)',
         editable: false,
         kind: 'readonly',
         getDisplayValue: (r) =>
           r.verifiedDeltaConc !== null
             ? `${formatScientificNumber(r.verifiedDeltaConc, 2)} ${r.verifiedDeltaConcUnit}`
-            : '—',
+            : r.initialSummary.status === 'incompatible_units' ||
+                r.finalSummary.status === 'incompatible_units'
+              ? 'Blocked (units)'
+              : r.initialSummary.status === 'incompatible_basis' ||
+                  r.finalSummary.status === 'incompatible_basis'
+                ? 'Blocked (basis)'
+                : r.initialSummary.status === 'incompatible_methods' ||
+                    r.finalSummary.status === 'incompatible_methods'
+                  ? 'Blocked (methods)'
+                  : r.initialSummary.status === 'distinct_samples' ||
+                      r.finalSummary.status === 'distinct_samples'
+                    ? 'Blocked (samples)'
+                    : '—',
         getEditValue: () => '',
         parseAndValidate: () => ({
           ok: false,
@@ -3199,32 +3273,109 @@ export function BatchSynthesisWorkspace({
                     </div>
                   </div>
 
-                  {/* Component Measurement Association Strip for Selected Trial */}
-                  <div className="pt-2 border-t border-[#E5E7EB] flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[11.5px] font-medium text-[#374151]">
-                      Link existing Analytical / Survey measurements to{' '}
-                      <strong>{selectedTrial.trialLabel}</strong> without
-                      duplicate data entry:
-                    </span>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {metalComponents.map((comp) => (
+                  {/* Live Per-Component Stage Summary & Measurement Association Strip for Selected Trial */}
+                  <div className="pt-2 border-t border-[#E5E7EB] space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11.5px] font-medium text-[#374151]">
+                        Link existing Analytical / Survey measurements to{' '}
+                        <strong>{selectedTrial.trialLabel}</strong> without
+                        duplicate data entry:
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {metalComponents.map((comp) => (
+                          <Button
+                            key={comp.id}
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => {
+                              setAssociateShowAllAnalytes(false);
+                              setAssociateModalTarget({
+                                trialId: selectedTrial.id,
+                                componentId: comp.id,
+                              });
+                            }}
+                          >
+                            <Link2 className="w-3.5 h-3.5" />
+                            Associate M{comp.componentOrder} ({comp.elementSymbol})
+                            Measurements
+                          </Button>
+                        ))}
                         <Button
-                          key={comp.id}
                           size="sm"
-                          variant="secondary"
-                          onClick={() =>
-                            setAssociateModalTarget({
-                              trialId: selectedTrial.id,
-                              componentId: comp.id,
-                            })
-                          }
+                          variant="ghost"
+                          onClick={() => {
+                            setResultsTrialFilter(selectedTrial.id);
+                            setActiveView('results');
+                          }}
                         >
-                          <Link2 className="w-3.5 h-3.5" />
-                          Associate M{comp.componentOrder} ({comp.elementSymbol})
-                          Measurements
+                          Open Results Matrix
                         </Button>
-                      ))}
+                      </div>
                     </div>
+
+                    {/* Compact Live Derived Stage Summary Strip for Selected Trial */}
+                    {(() => {
+                      const trialComponentRows = resultMatrixRows.filter(
+                        (r) => r.trialId === selectedTrial.id
+                      );
+                      if (trialComponentRows.length === 0) return null;
+                      const formatStageBadge = (
+                        s: typeof trialComponentRows[number]['initialSummary']
+                      ) => {
+                        if (s.status === 'ready' && s.mean !== null) {
+                          return `${formatScientificNumber(s.mean, 2)}${
+                            s.sd !== null
+                              ? ` ± ${formatScientificNumber(s.sd, 2)}`
+                              : ''
+                          } ${s.unit} (n=${s.n})`;
+                        }
+                        if (s.status === 'incompatible_units') return 'Blocked (units)';
+                        if (s.status === 'incompatible_basis') return 'Blocked (basis)';
+                        if (s.status === 'incompatible_methods') return 'Blocked (methods)';
+                        if (s.status === 'distinct_samples') return 'Blocked (samples)';
+                        if (s.status === 'qualified_only') return 'Qualified only';
+                        return '—';
+                      };
+                      return (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                          {trialComponentRows.map((tr) => {
+                            const hasBlocked =
+                              tr.initialSummary.status.startsWith('incompatible') ||
+                              tr.initialSummary.status === 'distinct_samples' ||
+                              tr.finalSummary.status.startsWith('incompatible') ||
+                              tr.finalSummary.status === 'distinct_samples';
+                            return (
+                              <div
+                                key={tr.rowKey}
+                                className={`px-2.5 py-1.5 rounded-[5px] border text-[11px] font-mono flex flex-wrap items-center justify-between gap-x-3 gap-y-1 ${
+                                  hasBlocked
+                                    ? 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
+                                    : 'bg-white border-[#E5E7EB] text-[#111827]'
+                                }`}
+                              >
+                                <span className="font-semibold text-[#0F52BA]">
+                                  M{tr.componentOrder}:{tr.elementSymbol}
+                                </span>
+                                <span className="text-[#374151]">
+                                  Init: <strong>{formatStageBadge(tr.initialSummary)}</strong>
+                                </span>
+                                <span className="text-[#374151]">
+                                  Final: <strong>{formatStageBadge(tr.finalSummary)}</strong>
+                                </span>
+                                <span className="text-[#065F46]">
+                                  ΔC:{' '}
+                                  <strong>
+                                    {tr.verifiedDeltaConc !== null
+                                      ? `${formatScientificNumber(tr.verifiedDeltaConc, 2)} ${tr.verifiedDeltaConcUnit}`
+                                      : '—'}
+                                  </strong>
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
               )}
@@ -3287,7 +3438,10 @@ export function BatchSynthesisWorkspace({
                           Replicate
                         </th>
                         <th scope="col" className="py-2 px-2.5 text-right">
-                          Recorded Measurement
+                          Effective Undiluted
+                        </th>
+                        <th scope="col" className="py-2 px-2.5">
+                          Basis / DF
                         </th>
                         <th scope="col" className="py-2 px-2.5">
                           Unit
@@ -3330,15 +3484,44 @@ export function BatchSynthesisWorkspace({
                             </span>
                           </td>
                           <td className="py-1.5 px-2.5 font-mono font-medium text-[#111827]">
-                            {row.sampleId}
+                            <div>{row.sampleId}</div>
+                            {row.linkedSurveySampleId &&
+                              row.linkedSurveySampleId !== row.sampleId && (
+                                <div className="text-[10px] text-[#6B7280]">
+                                  Survey: {row.linkedSurveySampleId}
+                                </div>
+                              )}
                           </td>
                           <td className="py-1.5 px-2.5 font-mono text-[#4B5563]">
                             {row.replicateId}
                           </td>
-                          <td className="py-1.5 px-2.5 text-right font-mono tabular-nums font-semibold text-[#111827]">
+                          <td
+                            className="py-1.5 px-2.5 text-right font-mono tabular-nums font-semibold text-[#111827]"
+                            title={
+                              row.recordedValue !== null
+                                ? `Recorded raw: ${row.recordedValue} ${row.unit}${
+                                    row.dilutionFactor !== null
+                                      ? ` (DF=${row.dilutionFactor})`
+                                      : ''
+                                  }`
+                                : undefined
+                            }
+                          >
                             {row.effectiveValue !== null
                               ? formatScientificNumber(row.effectiveValue, 2)
-                              : formatScientificNumber(row.recordedValue, 2)}
+                              : row.basisAmbiguous
+                                ? 'Ambiguous'
+                                : formatScientificNumber(row.recordedValue, 2)}
+                          </td>
+                          <td className="py-1.5 px-2.5 font-mono text-[10.5px] text-[#4B5563] whitespace-nowrap">
+                            {row.reportedValueBasis === 'as_measured_diluted'
+                              ? `Diluted${row.dilutionFactor ? ` ×${row.dilutionFactor}` : ' (DF?)'}`
+                              : row.reportedValueBasis ===
+                                  'already_dilution_corrected'
+                                ? 'Corrected'
+                                : row.basisAmbiguous
+                                  ? 'Unspecified (DF≠1)'
+                                  : 'Unspecified'}
                           </td>
                           <td className="py-1.5 px-2.5 font-mono text-[11px] text-[#6B7280]">
                             {row.unit}
@@ -3347,7 +3530,10 @@ export function BatchSynthesisWorkspace({
                             {row.qualifier}
                           </td>
                           <td className="py-1.5 px-2.5 text-[11.5px] text-[#374151]">
-                            {row.analyticalSourceLabel}
+                            <div>{row.analyticalSourceLabel}</div>
+                            <div className="font-mono text-[10px] text-[#6B7280]">
+                              {row.isExplicitlyAssociated ? 'Explicit link' : 'Auto-linked (sample-coherent)'}
+                            </div>
                           </td>
                           <td className="py-1.5 px-2.5 font-mono text-[11px] text-[#4B5563]">
                             {row.reviewStatus}
@@ -3537,6 +3723,76 @@ export function BatchSynthesisWorkspace({
                 </div>
               )}
 
+              {/* Compact Epistemic Legend & Basis Disclosure Strip (§3) */}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#4B5563] px-2.5 py-1.5 bg-[#F8F9FA] border border-[#E5E7EB] rounded-[5px]">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-[2px] bg-[#EFF6FF] border border-[#BFDBFE] inline-block" />
+                    <strong className="text-[#1E3A8A]">Derived Summary</strong>{' '}
+                    (read-only Mean ± SD, n, Verified ΔConc)
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-[2px] bg-white border border-[#D1D5DB] inline-block" />
+                    <strong className="text-[#111827]">Recorded Result</strong>{' '}
+                    (editable researcher / externally supplied values)
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setShowResultsMeasurementDrilldown((prev) => !prev)
+                  }
+                  aria-expanded={showResultsMeasurementDrilldown}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[#0F52BA] hover:underline cursor-pointer"
+                >
+                  {showResultsMeasurementDrilldown ? (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  )}
+                  Linked Measurements (
+                  {
+                    integratedMeasurementRows.filter(
+                      (m) =>
+                        (resultsTrialFilter === 'all' ||
+                          m.trialId === resultsTrialFilter) &&
+                        (resultsComponentFilter === 'all' ||
+                          m.componentId === resultsComponentFilter)
+                    ).length
+                  }
+                  )
+                </button>
+              </div>
+
+              {(() => {
+                const activeAssumptionNotes = Array.from(
+                  new Set(
+                    resultMatrixRows
+                      .flatMap((r) => [
+                        r.initialSummary.assumptionNote
+                          ? `Initial: ${r.initialSummary.assumptionNote}`
+                          : null,
+                        r.finalSummary.assumptionNote
+                          ? `Final: ${r.finalSummary.assumptionNote}`
+                          : null,
+                        r.verifiedDeltaConcAssumptionNote
+                          ? `ΔConc: ${r.verifiedDeltaConcAssumptionNote}`
+                          : null,
+                      ])
+                      .filter((s): s is string => Boolean(s))
+                  )
+                );
+                if (activeAssumptionNotes.length === 0) return null;
+                return (
+                  <div className="px-2.5 py-1.5 text-[11px] text-[#374151] bg-[#FFFBEB] border border-[#FDE68A] rounded-[5px]">
+                    <strong className="text-[#92400E]">
+                      Explicit Basis / Unit Conversion Note:
+                    </strong>{' '}
+                    {activeAssumptionNotes.join(' · ')}
+                  </div>
+                );
+              })()}
+
               <div
                 ref={resultsGridRef}
                 onKeyDown={resultsGrid.handleGridKeyDown}
@@ -3550,91 +3806,241 @@ export function BatchSynthesisWorkspace({
                 >
                   <thead>
                     <tr className="bg-[#F3F4F6] border-b border-[#E5E7EB] text-[11px] font-semibold text-[#4B5563]">
-                      {resultsColumns.map((col) => (
-                        <th
-                          key={col.colId}
-                          scope="col"
-                          className={`py-2 px-2.5 ${
-                            col.kind === 'number' ||
-                            col.colId === 'initialSummary' ||
-                            col.colId === 'finalSummary' ||
-                            col.colId === 'verifiedDeltaConc' ||
-                            col.colId === 'plannedMetalLoadingWtPct' ||
-                            col.colId === 'plannedSurfaceDensityUmolM2'
-                              ? 'text-right'
-                              : 'text-left'
-                          }`}
-                        >
-                          {col.label}
-                        </th>
-                      ))}
+                      {resultsColumns.map((col) => {
+                        const isDerivedCol =
+                          col.colId === 'initialSummary' ||
+                          col.colId === 'finalSummary' ||
+                          col.colId === 'verifiedDeltaConc';
+                        return (
+                          <th
+                            key={col.colId}
+                            scope="col"
+                            className={`py-2 px-2.5 ${
+                              isDerivedCol ? 'bg-[#EFF6FF]/60 text-[#1E3A8A]' : ''
+                            } ${
+                              col.kind === 'number' ||
+                              isDerivedCol ||
+                              col.colId === 'plannedMetalLoadingWtPct' ||
+                              col.colId === 'plannedSurfaceDensityUmolM2'
+                                ? 'text-right'
+                                : 'text-left'
+                            }`}
+                          >
+                            {col.label}
+                          </th>
+                        );
+                      })}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E5E7EB]">
-                    {resultMatrixRows.map((row, rowIndex) => (
-                      <tr key={row.id} className="hover:bg-[#F8F9FA]/60">
-                        {resultsColumns.map((col, colIndex) => {
-                          const isActive =
-                            resultsGrid.activeCell?.rowId === row.id &&
-                            resultsGrid.activeCell?.colId === col.colId;
-                          const isEditing =
-                            resultsGrid.editingCell?.rowId === row.id &&
-                            resultsGrid.editingCell?.colId === col.colId;
-                          const isSelected = isCellInNormalizedSelection(
-                            rowIndex,
-                            colIndex,
-                            resultsGrid.normalizedSelection
-                          );
-                          const isReadOnly = !col.editable;
+                    {resultMatrixRows.map((row, rowIndex) => {
+                      const isHighlightedRow =
+                        Boolean(highlightRecordId) &&
+                        (highlightRecordId === row.id ||
+                          highlightRecordId === row.trialId ||
+                          highlightRecordId === row.componentId);
+                      return (
+                        <tr
+                          key={row.id}
+                          className={
+                            isHighlightedRow
+                              ? 'bg-[#EFF6FF]/50'
+                              : 'hover:bg-[#F8F9FA]/60'
+                          }
+                        >
+                          {resultsColumns.map((col, colIndex) => {
+                            const isActive =
+                              resultsGrid.activeCell?.rowId === row.id &&
+                              resultsGrid.activeCell?.colId === col.colId;
+                            const isEditing =
+                              resultsGrid.editingCell?.rowId === row.id &&
+                              resultsGrid.editingCell?.colId === col.colId;
+                            const isSelected = isCellInNormalizedSelection(
+                              rowIndex,
+                              colIndex,
+                              resultsGrid.normalizedSelection
+                            );
+                            const isReadOnly = !col.editable;
+                            const isDerivedCol =
+                              col.colId === 'initialSummary' ||
+                              col.colId === 'finalSummary' ||
+                              col.colId === 'verifiedDeltaConc';
 
-                          return (
-                            <SpreadsheetCell
-                              key={col.colId}
-                              rowId={row.id}
-                              colId={col.colId}
-                              ariaLabel={`${row.trialLabel} ${row.elementSymbol} ${col.label}`}
-                              isActive={isActive}
-                              isSelected={isSelected}
-                              isEditing={isEditing}
-                              isReadOnly={isReadOnly}
-                              align={
-                                col.kind === 'number' ||
-                                col.colId === 'initialSummary' ||
-                                col.colId === 'finalSummary' ||
-                                col.colId === 'verifiedDeltaConc' ||
-                                col.colId === 'plannedMetalLoadingWtPct' ||
-                                col.colId === 'plannedSurfaceDensityUmolM2'
-                                  ? 'right'
-                                  : 'left'
-                              }
-                              mono={col.colId !== 'trialLabel'}
-                              editDraft={resultsGrid.editDraft}
-                              editError={resultsGrid.editError}
-                              editInputMode="decimal"
-                              onEditDraftChange={resultsGrid.setEditDraft}
-                              onCommitEdit={() =>
-                                resultsGrid.commitEdit('stay')
-                              }
-                              onMouseDown={resultsGrid.startPointerSelection}
-                              onMouseEnter={resultsGrid.extendPointerSelection}
-                              onDoubleClick={(coord) =>
-                                resultsGrid.beginEdit(coord)
-                              }
-                              className={
-                                isReadOnly
-                                  ? 'bg-[#F8F9FA]/60 text-[#374151]'
-                                  : 'bg-white text-[#111827] font-medium'
-                              }
-                            >
-                              {(col.getDisplayValue ?? col.getEditValue)(row)}
-                            </SpreadsheetCell>
-                          );
-                        })}
-                      </tr>
-                    ))}
+                            return (
+                              <SpreadsheetCell
+                                key={col.colId}
+                                rowId={row.id}
+                                colId={col.colId}
+                                ariaLabel={`${row.trialLabel} ${row.elementSymbol} ${col.label}`}
+                                isActive={isActive}
+                                isSelected={isSelected}
+                                isEditing={isEditing}
+                                isReadOnly={isReadOnly}
+                                align={
+                                  col.kind === 'number' ||
+                                  isDerivedCol ||
+                                  col.colId === 'plannedMetalLoadingWtPct' ||
+                                  col.colId === 'plannedSurfaceDensityUmolM2'
+                                    ? 'right'
+                                    : 'left'
+                                }
+                                mono={col.colId !== 'trialLabel'}
+                                editDraft={resultsGrid.editDraft}
+                                editError={resultsGrid.editError}
+                                editInputMode="decimal"
+                                onEditDraftChange={resultsGrid.setEditDraft}
+                                onCommitEdit={() =>
+                                  resultsGrid.commitEdit('stay')
+                                }
+                                onMouseDown={resultsGrid.startPointerSelection}
+                                onMouseEnter={resultsGrid.extendPointerSelection}
+                                onDoubleClick={(coord) =>
+                                  resultsGrid.beginEdit(coord)
+                                }
+                                className={
+                                  isDerivedCol
+                                    ? 'bg-[#EFF6FF]/40 text-[#1E3A8A] whitespace-nowrap'
+                                    : isReadOnly
+                                      ? 'bg-[#F8F9FA]/60 text-[#374151] whitespace-nowrap'
+                                      : 'bg-white text-[#111827] font-medium whitespace-nowrap'
+                                }
+                              >
+                                {(col.getDisplayValue ?? col.getEditValue)(row)}
+                              </SpreadsheetCell>
+                            );
+                          })}
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
+
+              {/* Collapsible Trial-Specific Measurement Drilldown inside 4. Results (§3) */}
+              {showResultsMeasurementDrilldown && (
+                <div className="border border-[#E5E7EB] rounded-[6px] overflow-hidden">
+                  <div className="px-3 py-1.5 bg-[#F8F9FA] border-b border-[#E5E7EB] flex items-center justify-between text-[11.5px]">
+                    <span className="font-semibold text-[#111827]">
+                      Authoritative Linked Measurements (Projected from Analytical &amp; Survey Workspaces)
+                    </span>
+                    <span className="text-[#6B7280] font-mono text-[10.5px]">
+                      Read-only projection — edit in source workspace
+                    </span>
+                  </div>
+                  {(() => {
+                    const drillRows = integratedMeasurementRows.filter(
+                      (m) =>
+                        (resultsTrialFilter === 'all' ||
+                          m.trialId === resultsTrialFilter) &&
+                        (resultsComponentFilter === 'all' ||
+                          m.componentId === resultsComponentFilter)
+                    );
+                    if (drillRows.length === 0) {
+                      return (
+                        <div className="p-3 text-[11.5px] text-[#6B7280]">
+                          No linked Analytical or Survey measurements for the selected trial/component filter.
+                        </div>
+                      );
+                    }
+                    return (
+                      <div className="overflow-x-auto">
+                        <table
+                          aria-label="Results Linked Measurements Drilldown"
+                          className="w-full text-left border-collapse text-[11.5px]"
+                        >
+                          <thead>
+                            <tr className="bg-[#F3F4F6] border-b border-[#E5E7EB] text-[10.5px] font-semibold text-[#4B5563]">
+                              <th scope="col" className="py-1.5 px-2">Trial</th>
+                              <th scope="col" className="py-1.5 px-2">Component</th>
+                              <th scope="col" className="py-1.5 px-2">Stage</th>
+                              <th scope="col" className="py-1.5 px-2">Sample / Rep</th>
+                              <th scope="col" className="py-1.5 px-2 text-right">Recorded</th>
+                              <th scope="col" className="py-1.5 px-2 text-right">Effective (Undiluted)</th>
+                              <th scope="col" className="py-1.5 px-2">Basis / DF</th>
+                              <th scope="col" className="py-1.5 px-2">Qualifier</th>
+                              <th scope="col" className="py-1.5 px-2">Source</th>
+                              <th scope="col" className="py-1.5 px-2 text-right">Open</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#E5E7EB]">
+                            {drillRows.map((m) => (
+                              <tr key={m.rowKey} className="hover:bg-[#F8F9FA]">
+                                <td className="py-1.5 px-2 font-mono">{m.trialLabel}</td>
+                                <td className="py-1.5 px-2 font-mono font-semibold text-[#0F52BA]">
+                                  M{m.componentOrder}: {m.elementSymbol}
+                                </td>
+                                <td className="py-1.5 px-2 font-mono">{m.stage}</td>
+                                <td className="py-1.5 px-2 font-mono">
+                                  {m.sampleId} ({m.replicateId})
+                                </td>
+                                <td className="py-1.5 px-2 text-right font-mono tabular-nums">
+                                  {m.recordedValue !== null
+                                    ? `${formatScientificNumber(m.recordedValue, 3)} ${m.unit}`
+                                    : m.originalValueToken || '—'}
+                                </td>
+                                <td className="py-1.5 px-2 text-right font-mono tabular-nums font-semibold">
+                                  {m.effectiveValue !== null
+                                    ? `${formatScientificNumber(m.effectiveValue, 3)} ${m.unit}`
+                                    : m.basisAmbiguous
+                                      ? 'Ambiguous basis'
+                                      : '—'}
+                                </td>
+                                <td className="py-1.5 px-2 font-mono text-[10.5px] text-[#4B5563]">
+                                  {m.reportedValueBasis === 'as_measured_diluted'
+                                    ? `Diluted (×${m.dilutionFactor ?? '?'})`
+                                    : m.reportedValueBasis ===
+                                        'already_dilution_corrected'
+                                      ? 'Corrected'
+                                      : 'Unspecified'}
+                                </td>
+                                <td className="py-1.5 px-2 font-mono text-[10.5px]">
+                                  {m.qualifier}
+                                </td>
+                                <td className="py-1.5 px-2 text-[#4B5563]">
+                                  {m.analyticalSourceLabel}
+                                </td>
+                                <td className="py-1.5 px-2 text-right whitespace-nowrap">
+                                  {onNavigateToContext && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (
+                                          m.sourceKind === 'analytical_session'
+                                        ) {
+                                          onNavigateToContext({
+                                            module: 'analytical',
+                                            analyticalSessionId:
+                                              m.sourceParentId ?? undefined,
+                                            analyticalTab: 'samples',
+                                            highlightRecordId:
+                                              m.sourceMeasurementId,
+                                          });
+                                        } else {
+                                          onNavigateToContext({
+                                            module: 'uptake-survey',
+                                            surveyDatasetId:
+                                              m.sourceParentId ?? undefined,
+                                            surveyTab: 'data',
+                                            highlightRecordId:
+                                              m.sourceMeasurementId,
+                                          });
+                                        }
+                                      }}
+                                      className="text-[#0F52BA] hover:underline font-medium cursor-pointer"
+                                    >
+                                      Source
+                                    </button>
+                                  )}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
 
               {/* Associated Scientific Figures & Observations Strip (§11) */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 pt-2">
@@ -3785,95 +4191,267 @@ export function BatchSynthesisWorkspace({
         >
           <div className="space-y-3 text-[12px]">
             {/* Analytical Sessions Sample Measurements */}
-            <div className="space-y-1.5">
-              <div className="font-semibold text-[#111827]">
-                Analytical Session Sample Measurements
-              </div>
-              <div className="max-h-56 overflow-y-auto border border-[#E5E7EB] rounded-[6px] divide-y divide-[#E5E7EB]">
-                {experiment.analyticalSessions.flatMap((sess) =>
+            {(() => {
+              const allCandidates = experiment.analyticalSessions.flatMap(
+                (sess) =>
                   sess.sampleMeasurements
                     .filter(
-                      (m) =>
-                        m.stage === 'Initial' ||
-                        m.stage === 'Final'
+                      (m) => m.stage === 'Initial' || m.stage === 'Final'
                     )
                     .map((m) => {
-                      const isInitLinked =
-                        associatingTrialCompRec?.initialMeasurementIds.includes(
-                          m.id
-                        ) ?? false;
-                      const isFinLinked =
-                        associatingTrialCompRec?.finalMeasurementIds.includes(
-                          m.id
-                        ) ?? false;
-                      const isChecked =
-                        m.stage === 'Initial' ? isInitLinked : isFinLinked;
-
-                      return (
-                        <label
-                          key={m.id}
-                          className="flex items-center justify-between gap-2 px-3 py-1.5 hover:bg-[#F8F9FA] cursor-pointer"
-                        >
-                          <span className="flex items-center gap-2">
-                            <input
-                              type="checkbox"
-                              checked={isChecked}
-                              onChange={(e) => {
-                                const checked = e.target.checked;
-                                const currentInit =
-                                  associatingTrialCompRec?.initialMeasurementIds ??
-                                  [];
-                                const currentFin =
-                                  associatingTrialCompRec?.finalMeasurementIds ??
-                                  [];
-                                const nextPatch: Partial<SynthesisTrialComponentRecord> =
-                                  m.stage === 'Initial'
-                                    ? {
-                                        initialMeasurementIds: checked
-                                          ? [...currentInit, m.id]
-                                          : currentInit.filter(
-                                              (id) => id !== m.id
-                                            ),
-                                      }
-                                    : {
-                                        finalMeasurementIds: checked
-                                          ? [...currentFin, m.id]
-                                          : currentFin.filter(
-                                              (id) => id !== m.id
-                                            ),
-                                      };
-                                onUpdateBatch(
-                                  updateSynthesisTrialComponent(
-                                    normalizedBatch,
-                                    associatingTrial.id,
-                                    associatingComp.id,
-                                    nextPatch,
-                                    precursors
-                                  )
-                                );
-                              }}
-                            />
-                            <span className="font-mono font-semibold text-[#111827]">
-                              {m.sampleId} ({m.replicateId})
-                            </span>
-                            <span className="px-1.5 py-0.2 rounded bg-[#EFF6FF] text-[#0F52BA] font-mono text-[10.5px]">
-                              {m.stage}
-                            </span>
-                            <span className="text-[#6B7280] font-mono text-[11px]">
-                              {m.analyte || sess.analytes[0]?.symbol} ·{' '}
-                              {sess.sessionId}
-                            </span>
-                          </span>
-                          <span className="font-mono font-semibold text-[#111827]">
-                            {formatScientificNumber(m.reportedConc, 2)}{' '}
-                            {m.concUnit}
-                          </span>
-                        </label>
-                      );
+                      const analyteRaw = (
+                        m.analyte ||
+                        sess.analytes[0]?.symbol ||
+                        ''
+                      ).trim();
+                      const firstToken = analyteRaw
+                        .toLowerCase()
+                        .split(/[\s(/-]+/)[0];
+                      const matchesComponent =
+                        firstToken ===
+                        associatingComp.elementSymbol.trim().toLowerCase();
+                      const basis = m.reportedValueBasis ?? 'unspecified';
+                      const df = m.dilutionFactor;
+                      const effectiveConc =
+                        m.reportedConc !== null && Number.isFinite(m.reportedConc)
+                          ? basis === 'as_measured_diluted' &&
+                            df !== null &&
+                            Number.isFinite(df) &&
+                            df > 0
+                            ? m.reportedConc * df
+                            : basis === 'already_dilution_corrected' ||
+                                (basis === 'unspecified' &&
+                                  (df === null || df === 1))
+                              ? m.reportedConc
+                              : null
+                          : null;
+                      return { sess, m, analyteRaw, matchesComponent, basis, df, effectiveConc };
                     })
-                )}
-              </div>
-            </div>
+              );
+
+              const visibleCandidates = associateShowAllAnalytes
+                ? allCandidates
+                : allCandidates.filter((c) => c.matchesComponent);
+              const hiddenOtherCount =
+                allCandidates.length -
+                allCandidates.filter((c) => c.matchesComponent).length;
+
+              const trialSampleSet = new Set(
+                (associatingTrial.associatedSampleIds ?? [])
+                  .map((s) => s.trim().toLowerCase())
+                  .filter(Boolean)
+              );
+              const matchingBySampleIds = allCandidates.filter(
+                (c) =>
+                  c.matchesComponent &&
+                  (trialSampleSet.has(c.m.sampleId.trim().toLowerCase()) ||
+                    (c.m.linkedSurveySampleId?.trim() &&
+                      trialSampleSet.has(
+                        c.m.linkedSurveySampleId.trim().toLowerCase()
+                      )))
+              );
+
+              return (
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="font-semibold text-[#111827]">
+                      Analytical Session Sample Measurements (
+                      {visibleCandidates.length})
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {matchingBySampleIds.length > 0 && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => {
+                            const initIds = Array.from(
+                              new Set([
+                                ...(associatingTrialCompRec?.initialMeasurementIds ??
+                                  []),
+                                ...matchingBySampleIds
+                                  .filter((c) => c.m.stage === 'Initial')
+                                  .map((c) => c.m.id),
+                              ])
+                            );
+                            const finIds = Array.from(
+                              new Set([
+                                ...(associatingTrialCompRec?.finalMeasurementIds ??
+                                  []),
+                                ...matchingBySampleIds
+                                  .filter((c) => c.m.stage === 'Final')
+                                  .map((c) => c.m.id),
+                              ])
+                            );
+                            onUpdateBatch(
+                              updateSynthesisTrialComponent(
+                                normalizedBatch,
+                                associatingTrial.id,
+                                associatingComp.id,
+                                {
+                                  initialMeasurementIds: initIds,
+                                  finalMeasurementIds: finIds,
+                                },
+                                precursors
+                              )
+                            );
+                          }}
+                        >
+                          Match Trial Sample IDs ({matchingBySampleIds.length})
+                        </Button>
+                      )}
+                      {hiddenOtherCount > 0 && (
+                        <label className="inline-flex items-center gap-1.5 text-[11px] text-[#4B5563] cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={associateShowAllAnalytes}
+                            onChange={(e) =>
+                              setAssociateShowAllAnalytes(e.target.checked)
+                            }
+                            className="accent-[#0F52BA]"
+                          />
+                          Show All Analytes (+{hiddenOtherCount})
+                        </label>
+                      )}
+                    </div>
+                  </div>
+
+                  {visibleCandidates.length === 0 ? (
+                    <div className="p-3.5 bg-[#F8F9FA] border border-[#E5E7EB] rounded-[6px] text-center space-y-2">
+                      <p className="text-[11.5px] text-[#4B5563]">
+                        No Initial/Final analytical measurements match{' '}
+                        <strong>{associatingComp.elementSymbol}</strong> yet.
+                      </p>
+                      <div className="flex items-center justify-center gap-2">
+                        {hiddenOtherCount > 0 && !associateShowAllAnalytes && (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => setAssociateShowAllAnalytes(true)}
+                          >
+                            Show Other Analytes ({hiddenOtherCount})
+                          </Button>
+                        )}
+                        {onNavigateToContext && (
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            onClick={() => {
+                              setAssociateModalTarget(null);
+                              onNavigateToContext({
+                                module: 'analytical',
+                                analyticalTab: 'samples',
+                              });
+                            }}
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                            Open Analytical Data
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="max-h-60 overflow-y-auto border border-[#E5E7EB] rounded-[6px] divide-y divide-[#E5E7EB]">
+                      {visibleCandidates.map(
+                        ({ sess, m, analyteRaw, basis, df, effectiveConc }) => {
+                          const isInitLinked =
+                            associatingTrialCompRec?.initialMeasurementIds.includes(
+                              m.id
+                            ) ?? false;
+                          const isFinLinked =
+                            associatingTrialCompRec?.finalMeasurementIds.includes(
+                              m.id
+                            ) ?? false;
+                          const isChecked =
+                            m.stage === 'Initial' ? isInitLinked : isFinLinked;
+
+                          return (
+                            <label
+                              key={m.id}
+                              className="flex items-center justify-between gap-2 px-3 py-1.5 hover:bg-[#F8F9FA] cursor-pointer"
+                            >
+                              <span className="flex flex-wrap items-center gap-1.5 min-w-0">
+                                <input
+                                  type="checkbox"
+                                  checked={isChecked}
+                                  onChange={(e) => {
+                                    const checked = e.target.checked;
+                                    const currentInit =
+                                      associatingTrialCompRec?.initialMeasurementIds ??
+                                      [];
+                                    const currentFin =
+                                      associatingTrialCompRec?.finalMeasurementIds ??
+                                      [];
+                                    const nextPatch: Partial<SynthesisTrialComponentRecord> =
+                                      m.stage === 'Initial'
+                                        ? {
+                                            initialMeasurementIds: checked
+                                              ? [...currentInit, m.id]
+                                              : currentInit.filter(
+                                                  (id) => id !== m.id
+                                                ),
+                                          }
+                                        : {
+                                            finalMeasurementIds: checked
+                                              ? [...currentFin, m.id]
+                                              : currentFin.filter(
+                                                  (id) => id !== m.id
+                                                ),
+                                          };
+                                    onUpdateBatch(
+                                      updateSynthesisTrialComponent(
+                                        normalizedBatch,
+                                        associatingTrial.id,
+                                        associatingComp.id,
+                                        nextPatch,
+                                        precursors
+                                      )
+                                    );
+                                  }}
+                                />
+                                <span className="font-mono font-semibold text-[#111827]">
+                                  {m.sampleId} ({m.replicateId})
+                                </span>
+                                <span
+                                  className={`px-1.5 py-0.2 rounded font-mono text-[10px] ${
+                                    m.stage === 'Initial'
+                                      ? 'bg-[#EFF6FF] text-[#0F52BA]'
+                                      : 'bg-[#ECFDF5] text-[#065F46]'
+                                  }`}
+                                >
+                                  {m.stage}
+                                </span>
+                                {m.linkedSurveySampleId && (
+                                  <span className="px-1.5 py-0.2 rounded bg-[#F3F4F6] text-[#374151] font-mono text-[10px]">
+                                    {m.linkedSurveySampleId}
+                                  </span>
+                                )}
+                                <span className="text-[#6B7280] font-mono text-[10.5px]">
+                                  {analyteRaw} · {sess.sessionId} ({sess.technique})
+                                </span>
+                              </span>
+                              <span className="text-right font-mono shrink-0">
+                                <div className="font-semibold text-[#111827]">
+                                  {effectiveConc !== null
+                                    ? `${formatScientificNumber(effectiveConc, 2)} ${m.concUnit}`
+                                    : `${formatScientificNumber(m.reportedConc, 2)} ${m.concUnit}`}
+                                </div>
+                                <div className="text-[10px] text-[#6B7280]">
+                                  {basis === 'as_measured_diluted'
+                                    ? `Diluted ×${df ?? '?'}`
+                                    : basis === 'already_dilution_corrected'
+                                      ? 'Corrected'
+                                      : 'Unspecified'}
+                                </div>
+                              </span>
+                            </label>
+                          );
+                        }
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* Survey Dataset Measurement Association */}
             <div className="space-y-1.5">
