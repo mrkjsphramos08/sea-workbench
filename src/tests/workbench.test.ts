@@ -6364,7 +6364,7 @@ test('96. Phase 9.3: Side-by-side literature comparison preserves uncertainty, m
 test('97. v1.0.0-rc.4 Release Consolidation: 12-workflow integrated verification, historical calcEngineVersion preservation, schema 6.0.0 compatibility, and literature baseline audit', () => {
   // §2 Versioning & historical provenance checks
   assert.equal(APP_VERSION, '1.0.0-rc.4');
-  assert.equal(CALC_ENGINE_VERSION, '1.0.0-rc.4');
+  assert.equal(CALC_ENGINE_VERSION, '1.0.0-rc.4-phase10.3.1');
   assert.equal(WORKSPACE_SCHEMA_VERSION, '6.0.0');
   assert.equal(CURATED_LITERATURE_SEED_VERSION, '2026.12-phase9.3');
 
@@ -6445,7 +6445,7 @@ test('97. v1.0.0-rc.4 Release Consolidation: 12-workflow integrated verification
     researcher: 'Dr. M. Ramos (Synthetic Verification)',
     type: 'Uptake Survey',
   });
-  assert.equal(newExp.calcEngineVersion, '1.0.0-rc.4');
+  assert.equal(newExp.calcEngineVersion, CALC_ENGINE_VERSION);
   assert.equal(newExp.surveyDatasets.length, 1);
   newExp.surveyDatasets[0].measurements = [
     {
@@ -6696,7 +6696,7 @@ test('97. v1.0.0-rc.4 Release Consolidation: 12-workflow integrated verification
     notes: 'RC.4 verification finalized report',
   };
   newExp.finalizedReports = [...(newExp.finalizedReports ?? []), finalizedReport];
-  assert.equal(reportSnap.calcEngineVersion, '1.0.0-rc.4');
+  assert.equal(reportSnap.calcEngineVersion, CALC_ENGINE_VERSION);
   assert.equal(finalizedReport.literatureCitationsSnapshot?.length, 1);
   assert.equal(finalizedReport.literatureCitationsSnapshot?.[0].doi, '10.1021/acsomega.6c04892');
 
@@ -6704,7 +6704,7 @@ test('97. v1.0.0-rc.4 Release Consolidation: 12-workflow integrated verification
   newExp.title = 'Mutated After Finalization';
   const reopenedCtx = resolveFinalizedReportContext(newExp, finalizedReport, [newExp]);
   assert.equal(reopenedCtx.effectiveExperiment.title, 'Synthetic RC.4 Integrated Verification Run');
-  assert.equal(reopenedCtx.effectiveExperiment.calcEngineVersion, '1.0.0-rc.4');
+  assert.equal(reopenedCtx.effectiveExperiment.calcEngineVersion, CALC_ENGINE_VERSION);
 
   // §5 Workflow 12: Export and restore a complete workspace backup
   const workspaceForBackup = {
@@ -7463,7 +7463,7 @@ test('Test 107: Phase 10.2 trial/replicate isolation, concentration-basis guardr
       provenance: 'measured_experimental',
       qualityStatus: 'valid',
       measurementDate: '2026-12-01',
-      linkedSurveySampleId: '',
+      linkedSurveySampleId: 'T1-PT-PARENT',
       notes: '',
     },
     {
@@ -7482,7 +7482,7 @@ test('Test 107: Phase 10.2 trial/replicate isolation, concentration-basis guardr
       provenance: 'measured_experimental',
       qualityStatus: 'valid',
       measurementDate: '2026-12-01',
-      linkedSurveySampleId: '',
+      linkedSurveySampleId: 'T1-PT-PARENT',
       notes: '',
     },
     // Trial 1 Pt Final: 1 valid (90 ppm), 1 <LOD (must NOT coerce to 0!), 1 excluded_by_user
@@ -7502,7 +7502,7 @@ test('Test 107: Phase 10.2 trial/replicate isolation, concentration-basis guardr
       provenance: 'measured_experimental',
       qualityStatus: 'valid',
       measurementDate: '2026-12-01',
-      linkedSurveySampleId: '',
+      linkedSurveySampleId: 'T1-PT-PARENT',
       notes: '',
     },
     {
@@ -7525,7 +7525,7 @@ test('Test 107: Phase 10.2 trial/replicate isolation, concentration-basis guardr
       provenance: 'measured_experimental',
       qualityStatus: 'valid',
       measurementDate: '2026-12-01',
-      linkedSurveySampleId: '',
+      linkedSurveySampleId: 'T1-PT-PARENT',
       notes: '',
     },
     {
@@ -7545,7 +7545,7 @@ test('Test 107: Phase 10.2 trial/replicate isolation, concentration-basis guardr
       qualityStatus: 'excluded_by_user',
       exclusionReason: 'Contaminated vial',
       measurementDate: '2026-12-01',
-      linkedSurveySampleId: '',
+      linkedSurveySampleId: 'T1-PT-PARENT',
       notes: '',
     },
     // Trial 2 Pd Initial: INCOMPATIBLE units (ppm vs µmol/m²) -> must block averaging
@@ -7565,7 +7565,7 @@ test('Test 107: Phase 10.2 trial/replicate isolation, concentration-basis guardr
       provenance: 'measured_experimental',
       qualityStatus: 'valid',
       measurementDate: '2026-12-01',
-      linkedSurveySampleId: '',
+      linkedSurveySampleId: 'T2-PD-PARENT',
       notes: '',
     },
     {
@@ -7584,7 +7584,7 @@ test('Test 107: Phase 10.2 trial/replicate isolation, concentration-basis guardr
       provenance: 'measured_experimental',
       qualityStatus: 'valid',
       measurementDate: '2026-12-01',
-      linkedSurveySampleId: '',
+      linkedSurveySampleId: 'T2-PD-PARENT',
       notes: '',
     },
     // Trial 2 Pd Final: AMBIGUOUS concentration basis (unspecified + DF=10) -> must block averaging
@@ -7604,7 +7604,7 @@ test('Test 107: Phase 10.2 trial/replicate isolation, concentration-basis guardr
       provenance: 'measured_experimental',
       qualityStatus: 'valid',
       measurementDate: '2026-12-01',
-      linkedSurveySampleId: '',
+      linkedSurveySampleId: 'T2-PD-PARENT',
       notes: '',
     },
     {
@@ -7623,7 +7623,7 @@ test('Test 107: Phase 10.2 trial/replicate isolation, concentration-basis guardr
       provenance: 'measured_experimental',
       qualityStatus: 'valid',
       measurementDate: '2026-12-01',
-      linkedSurveySampleId: '',
+      linkedSurveySampleId: 'T2-PD-PARENT',
       notes: '',
     }
   );
@@ -8001,7 +8001,8 @@ test('Test 112: Phase 10.3 D-01 sample-coherent Trial 1 auto-discovery plus dist
   assert.equal(matrixAuto[0].initialSummary.status, 'ready');
   assert.equal(matrixAuto[0].initialSummary.mean, 200.2);
   assert.equal(matrixAuto[0].finalSummary.status, 'ready');
-  assert.equal(matrixAuto[0].finalSummary.mean, 94.6);
+  // Phase 10.3.1: retain multiplication precision; hand reference is 94.6 ppm.
+  assert.ok(Math.abs(matrixAuto[0].finalSummary.mean! - 94.6) < 1e-12);
   assert.ok(
     matrixAuto[0].verifiedDeltaConc !== null &&
       Math.abs(matrixAuto[0].verifiedDeltaConc - 105.6) < 1e-6
@@ -8328,7 +8329,9 @@ test('Test 116: Phase 10.3 CSV export preserves full-precision negative numbers 
   );
   const deltaPhRow = rows.find((r) => r.quantityKey === 'trial_delta_ph')!;
   assert.ok(deltaPhRow);
-  assert.equal(deltaPhRow.value, -0.54);
+  // Preserve the unrounded binary64 difference while checking the same hand reference.
+  assert.equal(deltaPhRow.value, 10.26 - 10.8);
+  assert.ok(Math.abs(deltaPhRow.value! - (-0.54)) < 1e-12);
 
   const csv = exportConsolidatedResearchResultsCsv(rows);
   const headerLine = csv.split('\r\n')[0];
@@ -8338,8 +8341,8 @@ test('Test 116: Phase 10.3 CSV export preserves full-precision negative numbers 
 
   // Negative numeric value -0.54 must NOT be apostrophe-prefixed, whereas leading -CMD text MUST be neutralized
   assert.ok(
-    csv.includes(',-0.54,pH,'),
-    'Negative numeric ΔpH (-0.54) must serialize cleanly as raw number'
+    csv.includes(`,${String(10.26 - 10.8)},pH,`),
+    'Negative numeric ΔpH must serialize the full unrounded binary64 value without a formula prefix'
   );
   assert.ok(
     csv.includes("'-CMD|calc"),

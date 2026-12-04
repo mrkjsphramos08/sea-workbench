@@ -86,4 +86,15 @@ Navigate to **Materials → Literature** (or press `Ctrl/Cmd+K` for global searc
 ## 6. Local-First Persistence, Demo Separation & Backups
 
 - **Demonstration Fixtures:** The default workspace includes two clearly badged synthetic experiments (`SEA-DEMO-001` and `SEA-DEMO-002`). Synthetic demonstration records are excluded from portfolio analytics by default unless explicitly toggled on.
-- **Full Workspace Backup & Restore:** Use **Export JSON Backup** and **Import / Restore** in the bottom sidebar footer to save or restore a complete, checksum-validated workspace archive (`.json`) containing all experiments, survey datasets, analytical sessions, snapshots, finalized reports, and literature records.
+- **Full Workspace Backup & Restore:** Use **Export JSON Backup** and **Import / Restore** in the bottom sidebar footer to save or restore a structurally validated full workspace backup (`.json`) containing all experiments, survey datasets, analytical sessions, snapshots, finalized reports, and literature records.
+
+
+### Phase 10.3.1 result integrity and historical reports
+
+Live synthesis projections revalidate the current source owner, analyte, stage, sample context, method, basis and units. A blocked association is retained for inspection and correction; it is never converted to zero. Separate Initial/Final aliquots can use different labels when their recorded common parent sample link establishes their relationship. Similar-looking labels alone do not establish a parent. Unreviewed cross-method differences are blocked; individual valid stage means remain available.
+
+Calculation engine `1.0.0-rc.4-phase10.3.1` preserves available binary64 precision. Display rounding is separate from stored precision and measurement significance; very small nonzero values use scientific notation. It is not arbitrary decimal arithmetic.
+
+Existing finalized reports keep their captured engine identifier and pre-hotfix synthesis projection. An archive notice outside the frozen report identifies historical RC.4 behavior that may be affected by the integrity findings. Review the Live sources and create a new report revision after correction; the hotfix does not retroactively certify the old report.
+
+JSON validation checks structure and supported schema; it is not a checksum or cryptographic signature. Research ZIP exports contain selected research CSV/JSON/figures and entry CRC integrity checks, not a full workspace restore envelope. Restore complete workspaces using JSON backups; ZIP is not accepted as a full-workspace import.

@@ -1,5 +1,7 @@
 'use client';
 
+import { usesLegacySynthesisProjection } from '../../domain/synthesis/synthesisCalculationContext';
+
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -63,7 +65,7 @@ import {
   evaluateDilutionConsistency,
   evaluateSurveyCompleteness,
   formatQualifiedMeasurementValue,
-  formatScientificNumber,
+  formatScientificNumber as formatCurrentScientificNumber,
   formatUncertaintyTypeLabel,
   formatWithScientificNotation,
   hasExperimentChangedSinceSnapshot,
@@ -81,6 +83,7 @@ import { ANNOTATION_CATEGORY_LABELS } from '../uptake-survey/ResearchInterpretat
 import {
   buildIntegratedTrialMeasurementRows,
   buildTrialComponentResultMatrix,
+  synthesisStatusLabel,
   ensureNormalizedSynthesisRecords,
   formatCatalystShorthandIdentity,
 } from '../../domain/synthesis/synthesisWorksheetEngine';
@@ -182,6 +185,11 @@ export function LabReportWorkspace({
     : experiment.reportConfig;
 
   const isViewingFinalized = Boolean(activeFinalizedReport);
+  const legacySynthesis = usesLegacySynthesisProjection(effectiveExperiment);
+  const reportCalculationEngine = boundSnapshot?.calcEngineVersion ?? CALC_ENGINE_VERSION;
+  const formatScientificNumber = legacySynthesis
+    ? (v: number | null | undefined, decimals = 2, missing = '—') => v == null || !Number.isFinite(v) ? missing : v.toFixed(decimals)
+    : formatCurrentScientificNumber;
 
   const liveChangedSinceFinalized = useMemo(() => {
     if (!boundSnapshot) return false;
@@ -868,6 +876,9 @@ export function LabReportWorkspace({
           </div>
         )}
 
+        {legacySynthesis && <p className="text-[11px] text-[#92400E]">
+          Archived with {reportCalculationEngine}. Original RC.4 projection is preserved; Phase 10.3.1 integrity corrections do not certify this historical result. Review the source in Live and create a new revision if needed.
+        </p>}
         {/* Locked Finalized Report Archival Banner */}
         {isViewingFinalized && activeFinalizedReport && (
           <div className="p-2.5 rounded-[6px] bg-[#F8F9FA] border border-[#D1D5DB] space-y-2 text-[12px]">
@@ -2330,7 +2341,7 @@ export function LabReportWorkspace({
                             <div className="overflow-x-auto print:overflow-visible pt-1">
                               <div className="text-[11px] font-semibold text-[#374151] mb-1">
                                 Synthesis Trial &amp; Component Execution Results (
-                                {integratedMeasRows.length} Linked Measurements)
+                                {integratedMeasRows.filter(r => r.sourceExists !== false).length} Linked Measurements)
                               </div>
                               <table className="w-full text-left border-collapse text-[11px] border border-[#D1D5DB]">
                                 <thead>
@@ -2402,22 +2413,7 @@ export function LabReportWorkspace({
                                                   )}`
                                                 : ''
                                             } ${tr.initialSummary.unit} (n=${tr.initialSummary.n})`
-                                          : tr.initialSummary.status ===
-                                              'incompatible_units'
-                                            ? 'Blocked (units)'
-                                            : tr.initialSummary.status ===
-                                                'incompatible_basis'
-                                              ? 'Blocked (basis)'
-                                              : tr.initialSummary.status ===
-                                                  'incompatible_methods'
-                                                ? 'Blocked (methods)'
-                                                : tr.initialSummary.status ===
-                                                    'distinct_samples'
-                                                  ? 'Blocked (samples)'
-                                                  : tr.initialSummary.status ===
-                                                      'qualified_only'
-                                                    ? 'Qualified only'
-                                                    : '—'}
+                                          : synthesisStatusLabel(tr.initialSummary.status, tr.initialSummary.invalidAssociationCount)}
                                       </td>
                                       <td className="py-1 px-2 text-right font-mono">
                                         {tr.finalSummary.status === 'ready' &&
@@ -2433,22 +2429,7 @@ export function LabReportWorkspace({
                                                   )}`
                                                 : ''
                                             } ${tr.finalSummary.unit} (n=${tr.finalSummary.n})`
-                                          : tr.finalSummary.status ===
-                                              'incompatible_units'
-                                            ? 'Blocked (units)'
-                                            : tr.finalSummary.status ===
-                                                'incompatible_basis'
-                                              ? 'Blocked (basis)'
-                                              : tr.finalSummary.status ===
-                                                  'incompatible_methods'
-                                                ? 'Blocked (methods)'
-                                                : tr.finalSummary.status ===
-                                                    'distinct_samples'
-                                                  ? 'Blocked (samples)'
-                                                  : tr.finalSummary.status ===
-                                                      'qualified_only'
-                                                    ? 'Qualified only'
-                                                    : '—'}
+                                          : synthesisStatusLabel(tr.finalSummary.status, tr.finalSummary.invalidAssociationCount)}
                                       </td>
                                       <td className="py-1 px-2 text-right font-mono">
                                         {tr.verifiedDeltaConc !== null
@@ -2456,17 +2437,7 @@ export function LabReportWorkspace({
                                               tr.verifiedDeltaConc,
                                               2
                                             )} ${tr.verifiedDeltaConcUnit}`
-                                          : tr.initialSummary.status ===
-                                                'distinct_samples' ||
-                                              tr.finalSummary.status ===
-                                                'distinct_samples'
-                                            ? 'Blocked (samples)'
-                                            : tr.initialSummary.status ===
-                                                  'incompatible_methods' ||
-                                                tr.finalSummary.status ===
-                                                  'incompatible_methods'
-                                              ? 'Blocked (methods)'
-                                              : '—'}
+                                          : synthesisStatusLabel(tr.verifiedDeltaConcStatus)}
                                       </td>
                                       <td className="py-1 px-2 text-right font-mono">
                                         {formatScientificNumber(
@@ -2495,7 +2466,9 @@ export function LabReportWorkspace({
                                   new Set(
                                     trialResultRows
                                       .flatMap((tr) => [
+                                        tr.initialSummary.status !== 'ready' ? tr.initialSummary.note : null,
                                         tr.initialSummary.assumptionNote,
+                                        tr.finalSummary.status !== 'ready' ? tr.finalSummary.note : null,
                                         tr.finalSummary.assumptionNote,
                                         tr.verifiedDeltaConcAssumptionNote,
                                       ])
@@ -2546,7 +2519,7 @@ export function LabReportWorkspace({
                           Derived SEA domain outputs (
                           {calcBoundary.fields.map((f) => f.label).join(', ')}):{' '}
                           <strong>Pending Independent Scientific Review</strong>{' '}
-                          ({calcBoundary.engineVersion}).
+                          ({reportCalculationEngine}).
                         </div>
                       </section>
                     )}
@@ -4760,7 +4733,7 @@ export function LabReportWorkspace({
                         Software: SEA Workbench v{APP_VERSION} (Schema v
                         {WORKSPACE_SCHEMA_VERSION})
                       </div>
-                      <div>Engine: {CALC_ENGINE_VERSION}</div>
+                      <div>Engine: {reportCalculationEngine}</div>
                       <div>
                         Report State:{' '}
                         {activeFinalizedReport

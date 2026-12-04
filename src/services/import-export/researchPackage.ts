@@ -48,6 +48,7 @@ import {
   exportStatisticalAnalysisCsv,
   exportSurveyMeasurementsCsv,
 } from './backup';
+import { withFrozenSynthesisContext } from '../../domain/synthesis/synthesisCalculationContext';
 import { ZipInputEntry, buildZipArchive } from './zipArchive';
 
 function sanitizeFileSegment(raw: string): string {
@@ -190,6 +191,8 @@ export function buildResearchExportPackage(
       }
     : sourceExperiment;
 
+  if (snapshot) withFrozenSynthesisContext(exp, snapshot.calcEngineVersion);
+  const exportEngineVersion = snapshot?.calcEngineVersion ?? CALC_ENGINE_VERSION;
   const exportedAt = new Date().toISOString();
   const zipEntries: ZipInputEntry[] = [];
   const manifestFiles: ResearchExportManifestFile[] = [];
@@ -528,7 +531,7 @@ export function buildResearchExportPackage(
     snapshot
       ? `- **Exported Snapshot**: ${snapshot.name} (\`${snapshot.snapshotId}\`, captured ${snapshot.capturedAt})`
       : `- **Export Source**: Live Experiment Record (updated ${exp.updatedAt})`,
-    `- **SEA Workbench Version**: v${APP_VERSION} (Schema ${WORKSPACE_SCHEMA_VERSION}, Engine ${CALC_ENGINE_VERSION})`,
+    `- **SEA Workbench Version**: v${APP_VERSION} (Schema ${WORKSPACE_SCHEMA_VERSION}, Engine ${exportEngineVersion})`,
     `- **Exported At**: ${exportedAt}`,
     containsSynthetic
       ? `- **SYNTHETIC DATA NOTICE**: This package contains synthetic demonstration records and must not be cited as validated laboratory measurements.`
@@ -561,7 +564,7 @@ export function buildResearchExportPackage(
     snapshotName: snapshot?.name ?? null,
     appVersion: APP_VERSION,
     schemaVersion: WORKSPACE_SCHEMA_VERSION,
-    calcEngineVersion: CALC_ENGINE_VERSION,
+    calcEngineVersion: exportEngineVersion,
     exportedAt,
     dataProvenance: Array.from(provenanceSet),
     scientificReviewStatus: exp.scientificReviewStatus,

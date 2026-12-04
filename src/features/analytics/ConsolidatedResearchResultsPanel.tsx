@@ -76,6 +76,7 @@ const QUALIFIER_LABELS: Record<ConsolidatedResultQualifier, string> = {
   incompatible_units: 'Blocked (Units)',
   incompatible_basis: 'Blocked (Basis)',
   incompatible_methods: 'Blocked (Methods)',
+  invalid_association: 'Blocked (Association)',
   distinct_samples: 'Blocked (Samples)',
 };
 
@@ -324,6 +325,7 @@ export function ConsolidatedResearchResultsPanel({
     }
     if (row.qualifier === 'incompatible_units') return 'Blocked (units)';
     if (row.qualifier === 'incompatible_basis') return 'Blocked (basis)';
+    if (row.qualifier === 'invalid_association') return 'Blocked (association)';
     if (row.qualifier === 'incompatible_methods') return 'Blocked (methods)';
     if (row.qualifier === 'distinct_samples') return 'Blocked (samples)';
     if (row.qualifier === 'qualified_only') return 'Qualified only';
@@ -585,6 +587,7 @@ export function ConsolidatedResearchResultsPanel({
                     <option value="qualified_only">Qualified Only (&lt;LOD/ND)</option>
                     <option value="incompatible_units">Blocked (Units)</option>
                     <option value="incompatible_basis">Blocked (Basis)</option>
+                    <option value="invalid_association">Blocked (Association)</option>
                     <option value="incompatible_methods">Blocked (Methods)</option>
                     <option value="distinct_samples">Blocked (Samples)</option>
                   </select>
@@ -1154,6 +1157,7 @@ export function ConsolidatedResearchResultsPanel({
                               className={`py-1.5 px-2 text-right font-mono tabular-nums whitespace-nowrap font-semibold ${
                                 row.qualifier === 'incompatible_units' ||
                                 row.qualifier === 'incompatible_basis' ||
+                                row.qualifier === 'invalid_association' ||
                                 row.qualifier === 'incompatible_methods' ||
                                 row.qualifier === 'distinct_samples'
                                   ? 'text-[#B91C1C]'

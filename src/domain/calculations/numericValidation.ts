@@ -38,7 +38,8 @@ export function formatScientificNumber(
   if (value === null || value === undefined || !Number.isFinite(value)) {
     return missingSymbol;
   }
-  return value.toFixed(decimals);
+  const fixed = value.toFixed(decimals);
+  return value !== 0 && Number(fixed) === 0 ? value.toExponential(Math.max(1, decimals)) : fixed;
 }
 
 /**

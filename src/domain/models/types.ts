@@ -1,7 +1,7 @@
 export const APP_VERSION = '1.0.0-rc.4';
 export const WORKSPACE_SCHEMA_VERSION = '6.0.0';
 export const EXPERIMENT_DATA_VERSION = '6.0.0';
-export const CALC_ENGINE_VERSION = '1.0.0-rc.4';
+export const CALC_ENGINE_VERSION = '1.0.0-rc.4-phase10.3.1';
 
 export type ActiveModule =
   | 'library'

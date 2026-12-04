@@ -2,7 +2,7 @@
 
 **Version:** `1.0.0-rc.4` (Release Candidate 4)  
 **Workspace Schema Version:** `6.0.0`  
-**Calculation Engine Version:** `1.0.0-rc.4`  
+**Calculation Engine Version:** `1.0.0-rc.4-phase10.3.1`  
 **Curated Literature Corpus Version:** `2026.12-phase9.3`
 
 SEA Workbench is a local-first scientific research workbench for **Strong Electrostatic Adsorption (SEA)** catalyst preparation, oxide/carbon support Point of Zero Charge (PZC) characterization, uptake survey recording, analytical instrument measurement tracking, curated SEA literature comparison, and reproducible A4 laboratory reporting.
@@ -55,17 +55,21 @@ SEA Workbench strictly separates **implemented calculations** from **deferred la
 ## 3. Development & Verification
 
 ```bash
-# Run automated scientific, persistence, spreadsheet, and literature test suite (97 tests)
-npx tsx --test src/tests/workbench.test.ts
+# Reproduce the Phase 10.3.1 verification environment (Node 24.19.0, Bun 1.4.5)
+bun install --frozen-lockfile
+
+# Run all 134 tests (116 retained cases + 18 focused integrity regressions)
+# tsx is pinned to 4.23.15 in devDependencies and bun.lock.
+bun run test
 
 # Run TypeScript type checking
-npx tsc --noEmit
+bun run typecheck
 
 # Run ESLint validation
-npm run lint
+bun run lint
 
 # Build production bundle
-npm run build
+bun run build
 ```
 
 ## 4. Documentation Index
@@ -75,3 +79,6 @@ npm run build
 - [`docs/RELEASE_NOTES_v1.0.0-rc.4.md`](./docs/RELEASE_NOTES_v1.0.0-rc.4.md) — Consolidated release notes for `v1.0.0-rc.4`.
 - [`docs/SCIENTIFIC_FUNCTIONALITY_ASSESSMENT_PHASE_9_0.md`](./docs/SCIENTIFIC_FUNCTIONALITY_ASSESSMENT_PHASE_9_0.md) — Mathematical verification and implemented vs. deferred calculation boundary ledger.
 - [`docs/SEA_LITERATURE_CURATION_LEDGER_PHASE_9_3.md`](./docs/SEA_LITERATURE_CURATION_LEDGER_PHASE_9_3.md) — Programmatically verified literature corpus and evidence classification ledger.
+
+Phase 10.3.1 preserves app RC.4 and schema 6.0.0; its calculation revision is not an RC.5 release. See `docs/PHASE_10_3_1_SCIENTIFIC_INTEGRITY_HOTFIX.md` for scope, evidence and historical-report handling.
+

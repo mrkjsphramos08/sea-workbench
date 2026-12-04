@@ -13,6 +13,7 @@
  * - Shared Report Builder presets & Finalized Report revision checks (Sections 14-15)
  */
 
+import { withFrozenSynthesisContext } from '../synthesis/synthesisCalculationContext';
 import {
   APP_VERSION,
   ActiveModule,
@@ -2075,12 +2076,12 @@ export function resolveFinalizedReportContext(
     ) ?? null;
 
   const effectiveExperiment: Experiment = boundSnapshot
-    ? {
+    ? withFrozenSynthesisContext({
         ...boundSnapshot.payload,
         snapshots: experiment.snapshots,
         finalizedReports: experiment.finalizedReports,
         reportConfig: finalizedReport.reportConfig,
-      }
+      }, boundSnapshot.calcEngineVersion)
     : experiment;
 
   const hasFrozenComparisonSnapshots = Array.isArray(
@@ -2088,11 +2089,11 @@ export function resolveFinalizedReportContext(
   );
 
   const frozenCompanions: Experiment[] = hasFrozenComparisonSnapshots
-    ? finalizedReport.crossExperimentSnapshots!.map((snap) => ({
+    ? finalizedReport.crossExperimentSnapshots!.map((snap) => withFrozenSynthesisContext({
         ...snap.payload,
         snapshots: [],
         finalizedReports: [],
-      }))
+      }, snap.calcEngineVersion))
     : [];
 
   return {

@@ -56,6 +56,8 @@ import {
   addSynthesisMetalComponent,
   addSynthesisTrial,
   buildIntegratedTrialMeasurementRows,
+  synthesisStatusLabel,
+  validateTrialMeasurementAssociation,
   buildTrialComponentResultMatrix,
   duplicateSynthesisTrialStructure,
   ensureNormalizedSynthesisRecords,
@@ -850,17 +852,7 @@ export function BatchSynthesisWorkspace({
                   ? ` ± ${formatScientificNumber(r.initialSummary.sd, 2)}`
                   : ''
               } ${r.initialSummary.unit} (n=${r.initialSummary.n})`
-            : r.initialSummary.status === 'incompatible_units'
-              ? 'Blocked (units)'
-              : r.initialSummary.status === 'incompatible_basis'
-                ? 'Blocked (basis)'
-                : r.initialSummary.status === 'incompatible_methods'
-                  ? 'Blocked (methods)'
-                  : r.initialSummary.status === 'distinct_samples'
-                    ? 'Blocked (samples)'
-                    : r.initialSummary.status === 'qualified_only'
-                      ? `Qualified (n=0/${r.initialSummary.replicateCount})`
-                      : '—',
+            : synthesisStatusLabel(r.initialSummary.status, r.initialSummary.invalidAssociationCount),
         getEditValue: () => '',
         parseAndValidate: () => ({
           ok: false,
@@ -880,17 +872,7 @@ export function BatchSynthesisWorkspace({
                   ? ` ± ${formatScientificNumber(r.finalSummary.sd, 2)}`
                   : ''
               } ${r.finalSummary.unit} (n=${r.finalSummary.n})`
-            : r.finalSummary.status === 'incompatible_units'
-              ? 'Blocked (units)'
-              : r.finalSummary.status === 'incompatible_basis'
-                ? 'Blocked (basis)'
-                : r.finalSummary.status === 'incompatible_methods'
-                  ? 'Blocked (methods)'
-                  : r.finalSummary.status === 'distinct_samples'
-                    ? 'Blocked (samples)'
-                    : r.finalSummary.status === 'qualified_only'
-                      ? `Qualified (n=0/${r.finalSummary.replicateCount})`
-                      : '—',
+            : synthesisStatusLabel(r.finalSummary.status, r.finalSummary.invalidAssociationCount),
         getEditValue: () => '',
         parseAndValidate: () => ({
           ok: false,
@@ -906,19 +888,7 @@ export function BatchSynthesisWorkspace({
         getDisplayValue: (r) =>
           r.verifiedDeltaConc !== null
             ? `${formatScientificNumber(r.verifiedDeltaConc, 2)} ${r.verifiedDeltaConcUnit}`
-            : r.initialSummary.status === 'incompatible_units' ||
-                r.finalSummary.status === 'incompatible_units'
-              ? 'Blocked (units)'
-              : r.initialSummary.status === 'incompatible_basis' ||
-                  r.finalSummary.status === 'incompatible_basis'
-                ? 'Blocked (basis)'
-                : r.initialSummary.status === 'incompatible_methods' ||
-                    r.finalSummary.status === 'incompatible_methods'
-                  ? 'Blocked (methods)'
-                  : r.initialSummary.status === 'distinct_samples' ||
-                      r.finalSummary.status === 'distinct_samples'
-                    ? 'Blocked (samples)'
-                    : '—',
+            : synthesisStatusLabel(r.verifiedDeltaConcStatus),
         getEditValue: () => '',
         parseAndValidate: () => ({
           ok: false,
@@ -1657,7 +1627,7 @@ export function BatchSynthesisWorkspace({
               {
                 id: 'trials',
                 label: '3. Trials',
-                badge: `${activeTrials.length} Trial${activeTrials.length === 1 ? '' : 's'} · ${integratedMeasurementRows.length} Meas.`,
+                badge: `${activeTrials.length} Trial${activeTrials.length === 1 ? '' : 's'} · ${integratedMeasurementRows.filter(r => r.sourceExists !== false).length} Meas.`,
                 icon: Table2,
               },
               {
@@ -2971,7 +2941,7 @@ export function BatchSynthesisWorkspace({
                   .map((trial) => {
                     const isSelected = selectedTrial?.id === trial.id;
                     const measCount = integratedMeasurementRows.filter(
-                      (r) => r.trialId === trial.id
+                      (r) => r.trialId === trial.id && r.sourceExists !== false
                     ).length;
                     return (
                       <button
@@ -3329,12 +3299,7 @@ export function BatchSynthesisWorkspace({
                               : ''
                           } ${s.unit} (n=${s.n})`;
                         }
-                        if (s.status === 'incompatible_units') return 'Blocked (units)';
-                        if (s.status === 'incompatible_basis') return 'Blocked (basis)';
-                        if (s.status === 'incompatible_methods') return 'Blocked (methods)';
-                        if (s.status === 'distinct_samples') return 'Blocked (samples)';
-                        if (s.status === 'qualified_only') return 'Qualified only';
-                        return '—';
+                        return synthesisStatusLabel(s.status, s.invalidAssociationCount);
                       };
                       return (
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
@@ -3343,10 +3308,12 @@ export function BatchSynthesisWorkspace({
                               tr.initialSummary.status.startsWith('incompatible') ||
                               tr.initialSummary.status === 'distinct_samples' ||
                               tr.finalSummary.status.startsWith('incompatible') ||
-                              tr.finalSummary.status === 'distinct_samples';
+                              tr.finalSummary.status === 'distinct_samples' ||
+                              tr.verifiedDeltaConcStatus !== 'ready' && tr.verifiedDeltaConcStatus !== 'no_measurements' && tr.verifiedDeltaConcStatus !== 'missing';
                             return (
                               <div
                                 key={tr.rowKey}
+                                title={tr.verifiedDeltaConcReason || undefined}
                                 className={`px-2.5 py-1.5 rounded-[5px] border text-[11px] font-mono flex flex-wrap items-center justify-between gap-x-3 gap-y-1 ${
                                   hasBlocked
                                     ? 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
@@ -3367,7 +3334,7 @@ export function BatchSynthesisWorkspace({
                                   <strong>
                                     {tr.verifiedDeltaConc !== null
                                       ? `${formatScientificNumber(tr.verifiedDeltaConc, 2)} ${tr.verifiedDeltaConcUnit}`
-                                      : '—'}
+                                      : synthesisStatusLabel(tr.verifiedDeltaConcStatus)}
                                   </strong>
                                 </span>
                               </div>
@@ -3385,7 +3352,7 @@ export function BatchSynthesisWorkspace({
           {/* §10 Integrated Measurement Table (Read-Only Projection Over Authoritative Analytical/Survey Records) */}
           <Panel>
             <PanelHeader
-              title={`Integrated Trial Measurement Table (${filteredIntegratedMeasurementRows.length} Linked Replicates)`}
+              title={`Integrated Trial Measurement Table (${filteredIntegratedMeasurementRows.filter(r => r.sourceExists !== false).length} Linked Replicates)`}
               subtitle="Direct read-only projection over authoritative Analytical Data (ICP-OES/AAS) and Survey Data records. Edit raw values in their authoritative workspace via 1-click navigation."
               actions={
                 <div className="flex items-center gap-2">
@@ -3399,7 +3366,7 @@ export function BatchSynthesisWorkspace({
                       Selected Trial ({selectedTrial?.trialLabel ?? 'Trial 1'})
                     </option>
                     <option value="all">
-                      All Active Trials ({integratedMeasurementRows.length})
+                      All Active Trials ({integratedMeasurementRows.filter(r => r.sourceExists !== false).length})
                     </option>
                   </select>
                 </div>
@@ -3480,11 +3447,13 @@ export function BatchSynthesisWorkspace({
                                   : 'bg-[#ECFDF5] text-[#065F46]'
                               }`}
                             >
-                              {row.stage}
+                              {row.sourceStage || row.stage}
                             </span>
                           </td>
                           <td className="py-1.5 px-2.5 font-mono font-medium text-[#111827]">
-                            <div>{row.sampleId}</div>
+                            <div>{row.sampleId || row.sourceMeasurementId || "Unresolved sample"}</div>
+                            {row.associationIssue && <div className="text-[10px] text-[#991B1B]">{row.associationIssue}</div>}
+                            {row.sourceAnalyte && row.sourceAnalyte !== row.elementSymbol && <div className="text-[10px]">Source analyte: {row.sourceAnalyte}</div>}
                             {row.linkedSurveySampleId &&
                               row.linkedSurveySampleId !== row.sampleId && (
                                 <div className="text-[10px] text-[#6B7280]">
@@ -3754,6 +3723,7 @@ export function BatchSynthesisWorkspace({
                   {
                     integratedMeasurementRows.filter(
                       (m) =>
+                        m.sourceExists !== false &&
                         (resultsTrialFilter === 'all' ||
                           m.trialId === resultsTrialFilter) &&
                         (resultsComponentFilter === 'all' ||
@@ -3769,6 +3739,8 @@ export function BatchSynthesisWorkspace({
                   new Set(
                     resultMatrixRows
                       .flatMap((r) => [
+                        r.initialSummary.status !== 'ready' ? r.initialSummary.note : null,
+                        r.finalSummary.status !== 'ready' ? r.finalSummary.note : null,
                         r.initialSummary.assumptionNote
                           ? `Initial: ${r.initialSummary.assumptionNote}`
                           : null,
@@ -4361,8 +4333,9 @@ export function BatchSynthesisWorkspace({
                             associatingTrialCompRec?.finalMeasurementIds.includes(
                               m.id
                             ) ?? false;
-                          const isChecked =
-                            m.stage === 'Initial' ? isInitLinked : isFinLinked;
+                          const associationIssue = validateTrialMeasurementAssociation(experiment, associatingTrial, associatingComp, sess, m,
+                            isInitLinked ? 'Initial' : isFinLinked ? 'Final' : m.stage === 'Initial' ? 'Initial' : 'Final');
+                          const isChecked = isInitLinked || isFinLinked;
 
                           return (
                             <label
@@ -4373,6 +4346,8 @@ export function BatchSynthesisWorkspace({
                                 <input
                                   type="checkbox"
                                   checked={isChecked}
+                                  disabled={Boolean(associationIssue) && !isChecked}
+                                  title={associationIssue || undefined}
                                   onChange={(e) => {
                                     const checked = e.target.checked;
                                     const currentInit =
@@ -4382,7 +4357,10 @@ export function BatchSynthesisWorkspace({
                                       associatingTrialCompRec?.finalMeasurementIds ??
                                       [];
                                     const nextPatch: Partial<SynthesisTrialComponentRecord> =
-                                      m.stage === 'Initial'
+                                      !checked ? {
+                                        initialMeasurementIds: currentInit.filter(id => id !== m.id),
+                                        finalMeasurementIds: currentFin.filter(id => id !== m.id),
+                                      } : m.stage === 'Initial'
                                         ? {
                                             initialMeasurementIds: checked
                                               ? [...currentInit, m.id]
@@ -4427,6 +4405,7 @@ export function BatchSynthesisWorkspace({
                                 )}
                                 <span className="text-[#6B7280] font-mono text-[10.5px]">
                                   {analyteRaw} · {sess.sessionId} ({sess.technique})
+                                  {associationIssue && <span className="block text-[#991B1B]">{associationIssue}</span>}
                                 </span>
                               </span>
                               <span className="text-right font-mono shrink-0">
