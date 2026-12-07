@@ -46,6 +46,7 @@ import {
   SynthesisTrialComponentRecord,
   SynthesisTrialRecord,
   SynthesisWorksheetViewTab,
+  WORKSPACE_SCHEMA_VERSION,
 } from '../../domain/models/types';
 import {
   evaluateBatchSynthesisBoundary,
@@ -1673,7 +1674,7 @@ export function BatchSynthesisWorkspace({
         </div>
 
         <div className="px-2 text-[11px] font-mono text-[#6B7280] hidden xl:block">
-          Calc Engine {calcBoundary.engineVersion} · Schema 6.0.0
+          Calc Engine {calcBoundary.engineVersion} · Schema {WORKSPACE_SCHEMA_VERSION}
         </div>
       </div>
 
@@ -2836,13 +2837,13 @@ export function BatchSynthesisWorkspace({
               <div className="pt-2.5 border-t border-[#E5E7EB] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#4B5563]">
                 <div>
                   <span className="font-semibold text-[#111827]">
-                    Deferred Stoichiometry &amp; Dosing Boundary:
+                    Deferred predictions:
                   </span>{' '}
-                  {calcBoundary.fields.map((f) => f.label).join(', ')} remain{' '}
+                  {calcBoundary.fields.filter((f) => f.key === 'theoretical_monolayer_uptake' || f.key === 'electrostatic_regime').map((f) => f.label).join(', ')} remain{' '}
                   <span className="font-mono text-[#92400E]">
                     Unavailable — Pending Scientific Review
                   </span>
-                  . Enter externally supplied targets/results directly above.
+                  . Preparation calculations appear in the worksheet above when their inputs are complete.
                 </div>
                 {experiment.isDemonstration && (
                   <span className="inline-flex items-center gap-1 text-[#92400E] font-medium">

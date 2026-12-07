@@ -2,7 +2,7 @@ import type { BatchConfiguration, Experiment, MetalBalanceBasis, ScientificPlann
 import type { IntegratedTrialMeasurementRow, TrialComponentResultMatrixRow } from './synthesisWorksheetEngine';
 import { convertUnit } from '../calculations/units';
 import { calculateApparentMetalRemoval, calculateComposition, calculateFixedBaseStock, calculatePrecursorRequirement, calculateSupportSizing, calculateVolumes, deriveRetainedMetalProperties, modelValue, nonnegative, positive, unavailable } from '../calculations/synthesisModels';
-import { supportsScientificModels } from './synthesisCalculationContext';
+import { supportsScientificModels, synthesisCalculationVersion } from './synthesisCalculationContext';
 
 export function defaultPlanningBasis(batch: BatchConfiguration): ScientificPlanningBasis {
   return { revision: '10.4b', solveFor: 'surface_loading', volumeMode: 'prepared', preparedVolumeMl: batch.plannedSolutionVolumeMl,
@@ -81,8 +81,8 @@ function nativeReason(batch: BatchConfiguration, comp: SynthesisMetalComponentRe
   const support = batch.supportSnapshot?.supportData;
   const symbols = batch.supportBatchInstance?.nativeElementSymbols ?? [];
   const formulaElements: string[] = support?.composition.match(/[A-Z][a-z]?/g) ?? [];
-  const atRisk = support?.materialFamily === 'Battery-Derived' || symbols.includes(comp.elementSymbol) || formulaElements.includes(comp.elementSymbol);
   const assessment = basis.nativeMetalAssessment?.[comp.elementSymbol];
+  const atRisk = assessment?.conclusion === 'known_risk' || support?.materialFamily === 'Battery-Derived' || symbols.includes(comp.elementSymbol) || formulaElements.includes(comp.elementSymbol);
   return atRisk && !(assessment && ['absent', 'negligible_supported'].includes(assessment.conclusion) && typeof assessment.source === 'string' && assessment.source.trim())
     ? 'Native support metal unresolved: removal cannot be attributed to newly retained metal' : '';
 }
@@ -139,6 +139,12 @@ export function buildScientificTrialResults(experiment: Experiment, matrix: Tria
     for (const item of [...composition, ...initialComposition]) {
       if (batch.scientificPlanningBasis?.synthesisMode === 'sequential') for (const key of ['loading','massRatio','molarRatio','massFraction','amountFraction'] as const) item[key] = unavailable(item[key].unit, 'Sequential composition requires compatible step-specific inventory evidence');
       for (const value of [item.loading,item.massRatio,item.molarRatio,item.massFraction,item.amountFraction]) value.inputRefs = trialRows.flatMap(x => x.apparent.inputRefs);
+    }
+    for (const value of [...Object.values(r.volumes), r.actualSurfaceLoading, r.apparent, r.inferredMass, r.amount, r.density, r.supportLoading,
+      ...composition.flatMap(x => [x.loading,x.massRatio,x.molarRatio,x.massFraction,x.amountFraction]),
+      ...initialComposition.flatMap(x => [x.loading,x.massRatio,x.molarRatio,x.massFraction,x.amountFraction])]) {
+      value.engineVersion = synthesisCalculationVersion(experiment);
+      value.calculationVersion = synthesisCalculationVersion(experiment);
     }
     return { ...r, context, initialComposition: initialComposition.find(x => x.id === r.row.componentId)!, composition: composition.find(x => x.id === r.row.componentId)! };
   });

@@ -21,5 +21,5 @@ export function synthesisCalculationVersion(experiment: Experiment): string {
 
 export function supportsScientificModels(experiment: Experiment): boolean {
   const captured = frozenEngineVersions.get(experiment);
-  return !captured || captured === '1.0.0-rc.4-phase10.4b';
+  return !captured || captured === '1.0.0-rc.4-phase10.4b' || captured === CALC_ENGINE_VERSION;
 }

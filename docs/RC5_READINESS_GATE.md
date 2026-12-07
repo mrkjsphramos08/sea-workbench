@@ -1,3 +1,71 @@
+# SEA Workbench — RC.5 current readiness gate
+
+2026-12-07 (Asia/Manila). This entry supersedes earlier gate decisions below for the identified RC.5 candidate only.
+
+**RC.5 CONDITIONAL — SPECIFIC RELEASE LIMITATIONS REMAIN.** Local researcher acceptance is prepared and the tested software gates pass. Vercel platform build/deployment packaging has not been executed; the verified Windows standalone package is a separate artifact. Actual researcher acceptance and scientific method validation remain unperformed, as expected for this candidate.
+
+Application `1.0.0-rc.5` · engine `1.0.0-rc.5-phase10.4b-r1` · workspace/experiment schema `7.0.0`.
+
+Source identity: **`eda316df0d12e0da997f9b2e4d3a8fd2558fa510ce2cacefa64a9c6ae143c746`**, 109 inputs in [RC5_TESTED_SOURCE.json](RC5_TESTED_SOURCE.json). Recheck with `python scripts/release_manifest.py --check docs/RC5_TESTED_SOURCE.json`. The Phase 10.4B checkpoint is `68ce58912a481b2ce49a1b3743b67436dbc006a3`; the RC.5 commit containing this gate is reported in the final Git receipt and completion response. Release narrative documents are outside the source fingerprint to avoid circular hashes; Git identifies their final contents.
+
+## Production packaging
+
+- Production compilation: PASS, Next.js 15.5.29; types enforced and 4/4 static pages generated. ESLint runs separately.
+- Locally served production behavior: PASS in Chromium against the generated standalone package, with project-local physical dependencies and static/public assets included.
+- Windows standalone package: PASS after replacing dependency junctions in the disposable build copy with physical same-drive dependencies. No administrator, Windows symlink policy or security setting change.
+- Vercel: standard Next.js/Node 24/Bun lock configuration reviewed against official documentation; no demonstrated application configuration blocker. An actual project-linked Linux/Vercel build, `.vercel/output` artifact and hosted behavior remain UNVERIFIED. No push/deployment occurred.
+- Existing IBM Plex Sans static-instance URLs triggered a real Next font-loader failure. The same family's variable face fixes the build; representative A4 rendering is checked separately.
+
+## Scientific metadata compatibility
+
+PASS: legacy schemas 1.0.0–6.0.0, new metadata round trips, absent optional inputs, unsupported future envelope/workspace/experiment versions, and historical payload/capability preservation. An archived `a71cc688` reader accepts 6.1.0 while dropping survey boundary metadata and replacing captured atomic mass, but rejects schema 7. This demonstrated behavior justifies the major boundary; a 6.1 cosmetic revision would not protect the data. Do not relabel files for older readers.
+
+## Native-metal attribution
+
+PASS: inline per-element conclusions and evidence in trial Results and survey details. Unknown is conservative; negligible/absent on at-risk supports requires evidence text, known risk blocks attribution, and source-integrity guards remain authoritative. Apparent removal survives the block. Evidence text is a researcher record, not software certification of its truth or method adequacy. No native-content subtraction/digestion model.
+
+## Practical worksheet readiness
+
+PASS within focused scope: explicit offered-density units, labelled calculated concentration, a calculated reference ratio, corrected deferred-model notice/current schema, and updated in-app guide. Browser checks cover scientific notation, Tab commit, native evidence entry, source blocking, survey preservation, local table overflow and reload. No comprehensive usability study or timing observations are claimed.
+
+## Automated regression suite
+
+PASS: **219/234**, **0 failures**, **15 explicit skips**. The 134 earlier scientific/integrity regression expectations remain; only current version/schema and the future-version rejection fixture were updated. Seven focused RC.5 tests cover release compatibility/native-risk/provenance.
+
+## Independent integrity probes
+
+PASS: **26/26**, scientific assertions/tolerances unchanged; 12 additional reference variants also pass. Pure scientific kernels and the 84-row oracle suite are byte-identical to the Phase 10.4B checkpoint.
+
+## Scientific reference inventory
+
+**84 rows: 69 passed, 13 unsupported, 2 deferred, 0 failed.** Unsupported: M02-07/08/09/14/18/19, M03-04/05/06/07/09, M04-15, REC-15. Deferred: M03-22, M04-16. Their branch descriptions remain in [the release notes](RELEASE_NOTES_v1.0.0-rc.5.md) and the existing reference contract. Skips are not passes.
+
+## TypeScript checks
+
+PASS: `tsc --noEmit --incremental false`; also enforced by the final production build.
+
+## ESLint
+
+PASS: `npm run lint`, separate from production compilation.
+
+## Targeted browser verification
+
+PASS: **29/29 assertions**, plus **8/8 independent downloaded-artifact checks**. Normal UI JSON import/export, native conclusions/evidence, wrong-analyte guards, scientific entry, survey/recorded values, current and frozen ZIPs, report text and reload are covered using disposable synthetic fixtures. A pre-existing favicon 404 is recorded; no application exception was observed.
+
+## JSON compatibility and report preservation
+
+PASS: exported schema-7 JSON restores seven synthetic experiments and preserves raw quantities, source identities, captured masses and evidence; old frozen report/snapshot objects are deeply equal to originals. Current ZIP has calculated results; old ZIP does not; all entries decode with CRC/length validation. All eight pages of the representative A4 report were rendered/visually inspected with readable units, fitting tables and visible chart axes. This is one captured report configuration, not universal printer/preset certification.
+
+## Researcher acceptance
+
+PENDING ACTUAL USE. Follow [the quick laboratory guide](RESEARCHER_QUICK_ACCEPTANCE_GUIDE.md) and [the comparative protocol](EXCEL_COMPARATIVE_ACCEPTANCE_PROTOCOL.md). Record the same experiment's independent numerical comparisons, time, manual calculations, repeated entries, transfers, recovery/errors and actual preference. No observations, supervisor approval, experimental validation or full Excel replacement acceptance are invented.
+
+See [the consolidation report](RC5_RELEASE_CONSOLIDATION_REPORT.md) and `RC5_VERIFICATION_RECEIPT.json` for evidence paths, exact artifact identities and remaining limits.
+
+---
+
+## Historical gate records (superseded for the current candidate)
+
 # SEA Workbench — RC.5 Readiness Gate
 
 Date: 2026-12-04 (Asia/Manila). Artifact: `900fba0843762fa615e70d0fca5e684bb752cd4e`, branch `main`.

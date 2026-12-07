@@ -4,7 +4,9 @@ import './globals.css';
 
 const ibmPlexSans = IBM_Plex_Sans({
   subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
+  // Use the variable face: Google's static instances can return extensionless
+  // /l/font URLs that this Next.js font loader cannot package.
+  weight: 'variable',
   variable: '--font-sans',
   display: 'swap',
 });

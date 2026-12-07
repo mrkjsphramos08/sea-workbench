@@ -417,13 +417,13 @@ test('7. JSON backup export/import round-trips cleanly and rejects malformed or 
     false
   );
 
-  // Unsupported future major schema version (7.0.0)
+  // Unsupported future major schema version (8.0.0)
   const badSchema = JSON.parse(exportedJson);
-  badSchema.workspace.schemaVersion = '7.0.0';
+  badSchema.workspace.schemaVersion = '8.0.0';
   const badSchemaResult = validateBackupEnvelope(JSON.stringify(badSchema));
   assert.equal(badSchemaResult.valid, false);
   assert.ok(
-    badSchemaResult.errors.some((e) => e.includes('Incompatible major schema version'))
+    badSchemaResult.errors.some((e) => e.includes('Unsupported workspace schema version'))
   );
 });
 
@@ -1357,8 +1357,8 @@ test('25. performance benchmark on 100, 500, and 1,000 survey measurement rows c
  * ============================================================================ */
 
 test('26. Phase 4 multi-session architecture ships 2 labeled synthetic sessions, blank creation, and independent deep duplication', () => {
-  assert.equal(APP_VERSION, '1.0.0-rc.4');
-  assert.equal(WORKSPACE_SCHEMA_VERSION, '6.0.0');
+  assert.equal(APP_VERSION, '1.0.0-rc.5');
+  assert.equal(WORKSPACE_SCHEMA_VERSION, '7.0.0');
 
   const demo = createInitialDemoWorkspace();
   const exp = demo.experiments[0];
@@ -2917,7 +2917,7 @@ test('59. Phase 5 (v5.0.0) workspace migrates to v6.0.0 and Phase 6 ZIP export p
   assert.equal(migrated.ok, true);
   assert.equal(migrated.migrated, true);
   assert.equal(migrated.fromVersion, '5.0.0');
-  assert.equal(migrated.data?.schemaVersion, '6.0.0');
+  assert.equal(migrated.data?.schemaVersion, '7.0.0');
   assert.equal(migrated.data?.appVersion, APP_VERSION);
   assert.ok(Array.isArray(migrated.data?.experiments[0].uncertaintyRecords));
   assert.ok(Array.isArray(migrated.data?.researchComparisonConfigs));
@@ -6363,15 +6363,15 @@ test('96. Phase 9.3: Side-by-side literature comparison preserves uncertainty, m
 
 test('97. v1.0.0-rc.4 Release Consolidation: 12-workflow integrated verification, historical calcEngineVersion preservation, schema 6.0.0 compatibility, and literature baseline audit', () => {
   // §2 Versioning & historical provenance checks
-  assert.equal(APP_VERSION, '1.0.0-rc.4');
-  assert.equal(CALC_ENGINE_VERSION, '1.0.0-rc.4-phase10.4b');
-  assert.equal(WORKSPACE_SCHEMA_VERSION, '6.0.0');
+  assert.equal(APP_VERSION, '1.0.0-rc.5');
+  assert.equal(CALC_ENGINE_VERSION, '1.0.0-rc.5-phase10.4b-r1');
+  assert.equal(WORKSPACE_SCHEMA_VERSION, '7.0.0');
   assert.equal(CURATED_LITERATURE_SEED_VERSION, '2026.12-phase9.3');
 
   // Clean installation workspace + existing schema 6.0.0 workspace with historical calcEngineVersion records
   const cleanWorkspace = createInitialDemoWorkspace();
-  assert.equal(cleanWorkspace.appVersion, '1.0.0-rc.4');
-  assert.equal(cleanWorkspace.schemaVersion, '6.0.0');
+  assert.equal(cleanWorkspace.appVersion, '1.0.0-rc.5');
+  assert.equal(cleanWorkspace.schemaVersion, '7.0.0');
 
   const historicalWorkspace = structuredClone(cleanWorkspace);
   historicalWorkspace.experiments[0].calcEngineVersion = '1.0.0-rc.2';
@@ -6382,8 +6382,8 @@ test('97. v1.0.0-rc.4 Release Consolidation: 12-workflow integrated verification
   const loadedV6 = migrateWorkspaceToCurrentSchema(historicalWorkspace);
   assert.equal(loadedV6.ok, true);
   assert.ok(loadedV6.data);
-  assert.equal(loadedV6.data.appVersion, '1.0.0-rc.4');
-  assert.equal(loadedV6.data.schemaVersion, '6.0.0');
+  assert.equal(loadedV6.data.appVersion, '1.0.0-rc.5');
+  assert.equal(loadedV6.data.schemaVersion, '7.0.0');
   assert.equal(
     loadedV6.data.experiments[0].calcEngineVersion,
     '1.0.0-rc.2',
@@ -6714,8 +6714,8 @@ test('97. v1.0.0-rc.4 Release Consolidation: 12-workflow integrated verification
   const backupPayload = serializeWorkspaceBackup(workspaceForBackup);
   const restoredBackup = parseWorkspaceBackup(backupPayload);
   assert.equal(restoredBackup.valid, true);
-  assert.equal(restoredBackup.data?.workspace.appVersion, '1.0.0-rc.4');
-  assert.equal(restoredBackup.data?.workspace.schemaVersion, '6.0.0');
+  assert.equal(restoredBackup.data?.workspace.appVersion, '1.0.0-rc.5');
+  assert.equal(restoredBackup.data?.workspace.schemaVersion, '7.0.0');
   assert.ok(
     restoredBackup.data?.workspace.experiments.some(
       (e) => e.experimentId === 'EXP-RC4-SYNTH-01'
@@ -7033,7 +7033,7 @@ test('Test 102: Phase 10.0 Excel Rev 7.5 catalog reconciliation, Co(NH3)6Cl3 for
   const demo = createInitialDemoWorkspace();
 
   // 1. Preserve exact reference collections (47 supports, 38 precursors, 20 metal identities, schema 6.0.0)
-  assert.equal(demo.schemaVersion, '6.0.0');
+  assert.equal(demo.schemaVersion, '7.0.0');
   assert.equal(demo.supports.length, 47);
   assert.equal(demo.precursors.length, 38);
   const audit = auditMaterialsDatabaseIntegrity(demo.supports, demo.precursors);

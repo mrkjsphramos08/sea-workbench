@@ -1,4 +1,5 @@
 import { scientificInputErrors } from './scientificInputs';
+import { supportsWorkspaceVersion, workspaceVersionError } from './workspaceVersions';
 import {
   Experiment,
   WORKSPACE_SCHEMA_VERSION,
@@ -89,18 +90,8 @@ export function validateWorkspaceState(
   if (typeof candidate.schemaVersion !== 'string') {
     errors.push('Missing or invalid schemaVersion field.');
   } else {
-    const majorCandidate = candidate.schemaVersion.split('.')[0];
-    if (
-      majorCandidate !== '1' &&
-      majorCandidate !== '2' &&
-      majorCandidate !== '3' &&
-      majorCandidate !== '4' &&
-      majorCandidate !== '5' &&
-      majorCandidate !== '6'
-    ) {
-      errors.push(
-        `Incompatible major schema version "${candidate.schemaVersion}" (expected 1.x–5.x or "${WORKSPACE_SCHEMA_VERSION}").`
-      );
+    if (!supportsWorkspaceVersion(candidate.schemaVersion)) {
+      errors.push(workspaceVersionError(candidate.schemaVersion));
     } else if (candidate.schemaVersion !== WORKSPACE_SCHEMA_VERSION) {
       warnings.push(
         `Compatible schema version ${candidate.schemaVersion} will be migrated to ${WORKSPACE_SCHEMA_VERSION}.`
@@ -150,6 +141,9 @@ export function validateWorkspaceState(
       }
 
       errors.push(...scientificInputErrors(exp));
+      if (exp.dataVersion !== undefined && !supportsWorkspaceVersion(exp.dataVersion)) {
+        errors.push(`Experiment ${String(exp.experimentId)}: ${workspaceVersionError(exp.dataVersion)}`);
+      }
 
       if (typeof exp.title !== 'string') {
         errors.push(`Experiment "${String(exp.experimentId ?? i)}" is missing a title.`);
@@ -224,6 +218,9 @@ export function validateBackupEnvelope(
     };
   }
 
+  if (!supportsWorkspaceVersion(parsed.schemaVersion)) {
+    return { valid: false, errors: [workspaceVersionError(parsed.schemaVersion)], warnings: [] };
+  }
   const workspaceValidation = validateWorkspaceState(parsed.workspace);
   if (!workspaceValidation.valid || !workspaceValidation.data) {
     return {

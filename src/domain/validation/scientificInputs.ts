@@ -20,7 +20,7 @@ export function scientificInputErrors(experiment: unknown): string[] {
     if (value.filterSequenceUm !== null && (!Array.isArray(value.filterSequenceUm) || value.filterSequenceUm.some(x => typeof x !== 'number' || !Number.isFinite(x) || x <= 0))) errors.push(`${path}.filterSequenceUm: null or positive pore sizes required`);
     if (value.nativeMetalAssessment !== undefined) {
       if (!object(value.nativeMetalAssessment)) errors.push(`${path}: invalid native-metal assessments`);
-      else for (const [element, assessment] of Object.entries(value.nativeMetalAssessment)) check(assessment, `${path}.native.${element}`, { conclusion: ['absent','negligible_supported','unresolved'] }, [], [], ['source']);
+      else for (const [element, assessment] of Object.entries(value.nativeMetalAssessment)) check(assessment, `${path}.native.${element}`, { conclusion: ['absent','negligible_supported','unresolved','known_risk'] }, [], [], ['source']);
     }
   };
   const batch = experiment.batch;

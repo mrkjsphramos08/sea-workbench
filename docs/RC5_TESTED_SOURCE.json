@@ -1,0 +1,443 @@
+{
+  "algorithm": "SHA256 of ordinal-sorted path + space + lowercase file SHA256 + LF",
+  "fileCount": 109,
+  "fingerprint": "eda316df0d12e0da997f9b2e4d3a8fd2558fa510ce2cacefa64a9c6ae143c746",
+  "files": [
+    {
+      "path": ".eslintrc.json",
+      "sha256": "a279e8ef37845ae3fbd74b3a6dc56e1a9bdac39cbe16c08e36bd859f5ec30df7"
+    },
+    {
+      "path": "app/globals.css",
+      "sha256": "ebb0f2a5502369eec4280b21183747dbf48a3ae984710b003ab8c95b535cb92c"
+    },
+    {
+      "path": "app/layout.tsx",
+      "sha256": "984223e4e031e0d2abf8b2694cee0e50981c6aa8b70877536ae0cb770131f73f"
+    },
+    {
+      "path": "app/page.tsx",
+      "sha256": "3046bbd773606d5be440503e63b0a11b10b20093b7bca9583d2e81023a8743e7"
+    },
+    {
+      "path": "bun.lock",
+      "sha256": "2155c7071a372939456053551495385b8124a36fd15146f66d016328e84642d8"
+    },
+    {
+      "path": "docs/PHASE_10_4B_COMPLETION_REPORT.md",
+      "sha256": "9ad287c3a45142e614d96a36ee860717d65daff5de76874d8e69b78786e1ca45"
+    },
+    {
+      "path": "docs/PHASE_10_4B_IMPLEMENTATION_PLAN.md",
+      "sha256": "6100b933a663aeac17bb24412ff4bb3a075ad88480561eddec432b38eb0b6f6b"
+    },
+    {
+      "path": "docs/SEA_MODEL_VALIDATION_REFERENCE_CASES.md",
+      "sha256": "bc7257204f5621bce08294b04a6e6113696201fa16fa59247a23bcb767768f78"
+    },
+    {
+      "path": "docs/SEA_SCIENTIFIC_MODEL_REVIEW_DECISIONS.md",
+      "sha256": "c607dc02cea293b916bc423a7ccf6862e722ab2f3f481a9b2cfdf6a6bc834844"
+    },
+    {
+      "path": "docs/SEA_SCIENTIFIC_MODEL_SPECIFICATION_PHASE_10_4.md",
+      "sha256": "6ad89cbe34858ef6a7c7378bf00940ade43e0779f7830a77b59fcf61e69518e1"
+    },
+    {
+      "path": "eslint.config.mjs",
+      "sha256": "b8d285cc8423b8d9422ea286e0f8ae0418a5288875bf57c1eeccb875d0babbde"
+    },
+    {
+      "path": "hooks/use-mobile.ts",
+      "sha256": "e1a26c34b7c06d792aef57215505e6ad48fc2c0fc5dd0340440af1df009627b7"
+    },
+    {
+      "path": "lib/utils.ts",
+      "sha256": "74a147991a119f1c4cdc25a4d9b22713632fa32eb136e55ab6939b006d71b9d6"
+    },
+    {
+      "path": "metadata.json",
+      "sha256": "1f7b5b91f0121e9593e6bd1c3b62bfef5416537e1884cb94e59f3b8ee613b77c"
+    },
+    {
+      "path": "next-env.d.ts",
+      "sha256": "f4e8976c19fc926644d72610bf1058bd6bf52add97e46a02bc0b912a751625c0"
+    },
+    {
+      "path": "next.config.ts",
+      "sha256": "99ad8350bbb6e0670d73dee3aa802eb92dc5736337b0d3e93132397fdae4fc1f"
+    },
+    {
+      "path": "package.json",
+      "sha256": "be48ddd08dace3490773d748bf6f71a0838cb3926f52cd24dc509db40b6304bf"
+    },
+    {
+      "path": "postcss.config.mjs",
+      "sha256": "5bde16845c33f8672bcfe4c4d850f9150a9e0339689bf80e3ca595b33bf3533d"
+    },
+    {
+      "path": "public/assets/aistudio/SEA_Synthesis_Template_Rev_7.5_5f6a2b96.pdf",
+      "sha256": "5f6a2b96968b724db3482fe48dc9d07fd751030dd36eb17e76a0b50c568ba40d"
+    },
+    {
+      "path": "scripts/release_manifest.py",
+      "sha256": "91431ffdd3f7d717b1870a104e0fc01d7519bbfe8750043d14ccba7d6e1c48fe"
+    },
+    {
+      "path": "src/app/SEAWorkbenchApp.tsx",
+      "sha256": "352c0cbfb852d2aef8c550e3547550da678d4eb2002b113edea8fc665a1f4e26"
+    },
+    {
+      "path": "src/components/charts/AnalyticalFigureCanvas.tsx",
+      "sha256": "666ffc7d3deac282ef404bf9f65fdc1aedbd025dd745997ac83e0da01281c6db"
+    },
+    {
+      "path": "src/components/charts/CalibrationRegressionChart.tsx",
+      "sha256": "5675e830de801b2b343b889d20311b3bea040beb3bc036d84245925e9964684f"
+    },
+    {
+      "path": "src/components/charts/ScientificFigureCanvas.tsx",
+      "sha256": "466a5e33900684b2553e208b94ae5c1016bccb1b471ed27dfccecbe0833b3d63"
+    },
+    {
+      "path": "src/components/charts/ScientificSurveyChart.tsx",
+      "sha256": "f238b128ff95be3c09ea855462b11b4680776998e17ce98f1f962388a431c540"
+    },
+    {
+      "path": "src/components/layout/Sidebar.tsx",
+      "sha256": "03e24ef74a89fd1d0013594a914fb925a43f713c657346c11a657f7f1964281e"
+    },
+    {
+      "path": "src/components/layout/TopBar.tsx",
+      "sha256": "1ee25124800e7d6fce2a6d4bf3c6c0c060ab362046c582a9e6838e9d05120e36"
+    },
+    {
+      "path": "src/components/spreadsheet/PastePreviewModal.tsx",
+      "sha256": "4aa56e15ce0e2f7282caa4a70d1f240b5f70512025254ff8dec8f913d87b6b6c"
+    },
+    {
+      "path": "src/components/spreadsheet/SpreadsheetCell.tsx",
+      "sha256": "1f003ae0d05804c7735f968da2520d609ab3c6ac4c985bdd5e80d3ae0c8062a0"
+    },
+    {
+      "path": "src/components/spreadsheet/useSpreadsheetGrid.ts",
+      "sha256": "f0a68b679b3adc8d0bd1e4ad6b012d6cc660f535abd8e218e39e151bd32932e7"
+    },
+    {
+      "path": "src/components/ui/Primitives.tsx",
+      "sha256": "0f1a16d1dc27bd64ce5cb4caeefcdd1bc6021cb632928550b106fe612493630f"
+    },
+    {
+      "path": "src/data/demo/analyticalFixtures.ts",
+      "sha256": "73cd8dcf55ba86df17b49825cdd9a35d327eac50c6b09fb4b4cac539b9861145"
+    },
+    {
+      "path": "src/data/demo/demoWorkspace.ts",
+      "sha256": "f9f85f7a767e92af6e44cdfb371641523d558da190294b6cd6512d90757b5e00"
+    },
+    {
+      "path": "src/data/literature/curatedSeaLiterature.ts",
+      "sha256": "aa1bbe28380817247281f2b18c8f9413cfc9f98502db2c04958addce7fc9920d"
+    },
+    {
+      "path": "src/data/materials/curatedPrecursorsCatalog.ts",
+      "sha256": "30f3f5caa741ff94cbb043faf14ab8f3d7190e0f95307ee15d75f48c8de9a955"
+    },
+    {
+      "path": "src/data/materials/curatedSupportsCatalog.ts",
+      "sha256": "9141c590900d13742da2e9886f609cb19dbcbe7ccc6613ae2897edfa82e4645f"
+    },
+    {
+      "path": "src/domain/calculations/analyticalAnalysis.ts",
+      "sha256": "ae5f561272ecc9b2372bb6ff631870f980406d1f6d8e83da2edc0151b69b3d06"
+    },
+    {
+      "path": "src/domain/calculations/calculationTypes.ts",
+      "sha256": "032b3fa7605e65b46a07c43be747c2cc50fb969a7aad49c736db9d346c1b5bc3"
+    },
+    {
+      "path": "src/domain/calculations/numericValidation.ts",
+      "sha256": "49e3a962e987681076a4bdf3ee19f0613522f301b9b5b38e83066e7ae973093b"
+    },
+    {
+      "path": "src/domain/calculations/regression.ts",
+      "sha256": "71bdf27c3473be4fee912ebd8a5f9e1ec135ad86f72225559d5cdab88dc44d8d"
+    },
+    {
+      "path": "src/domain/calculations/researchAnalytics.ts",
+      "sha256": "7bb30b6fe1577448d9380ba44f9d20443383b34deb51e3fe825b1fc7411ffc48"
+    },
+    {
+      "path": "src/domain/calculations/seaMath.ts",
+      "sha256": "23a34a844ff752028f4e02770e1d1db211c89747e08a0fdaebfb508a153ea21f"
+    },
+    {
+      "path": "src/domain/calculations/statistics.ts",
+      "sha256": "e6f503641e3e40fa3e00987a917f24e1c4754ab6c8cafe45e352cf10464144a3"
+    },
+    {
+      "path": "src/domain/calculations/surveyAnalysis.ts",
+      "sha256": "bcdfc2240157481c2be98f50a3c185b81be7c5bdd1bd4906f2e4eb04860bda30"
+    },
+    {
+      "path": "src/domain/calculations/synthesisModels.ts",
+      "sha256": "f5c2c435691c9bc1e2980f876bae0d3faa11cc47ef0065033f1e324b4ce14c0b"
+    },
+    {
+      "path": "src/domain/calculations/units.ts",
+      "sha256": "c4268facfcaf99e80457086aa0c19ee6b569384f5c944b74b9caaeabaca42646"
+    },
+    {
+      "path": "src/domain/calculations/workflowEngine.ts",
+      "sha256": "f8e0c8efe9806a8335759d05aa6e1b608416820d4da114a5ec5125a70c428545"
+    },
+    {
+      "path": "src/domain/literature/literatureEngine.ts",
+      "sha256": "a35495827162f6eebdcf262898a0e41ba7f8a4c932e0e086ace9c6961ec0419f"
+    },
+    {
+      "path": "src/domain/materials/materialsEngine.ts",
+      "sha256": "3bd28e5e8bb52cce3286112bf92552e7c3a1c515336dd68658d0e7ec8fe795f4"
+    },
+    {
+      "path": "src/domain/models/projections.ts",
+      "sha256": "f440e439f2df3b7cd35c08d119cf1a5ff36234b906a4771b2139f12dc8105ac3"
+    },
+    {
+      "path": "src/domain/models/types.ts",
+      "sha256": "ff920b951940f2ec2ec0c227f9bc8562fc007ef2766bad16d71e1ed4a1c4040b"
+    },
+    {
+      "path": "src/domain/spreadsheet/spreadsheetEngine.ts",
+      "sha256": "b9794502bad84157c184aea069ffc3bcff35001d094752f7fe0ace51e7d2edf8"
+    },
+    {
+      "path": "src/domain/spreadsheet/tableAdapters.ts",
+      "sha256": "51cb4b8c6ee5996332647c95f96f5a69ccd33e7eb801f7806076021e2c6cbf02"
+    },
+    {
+      "path": "src/domain/synthesis/scientificModelProjection.ts",
+      "sha256": "78e36fb9dca9f4657bd87d4879ffa4915c949278d2e0e8a88fb9c26fd5bf2668"
+    },
+    {
+      "path": "src/domain/synthesis/surveyResultContext.ts",
+      "sha256": "747e7ab144d9372e4111aa5ce59bef83e75683980b0292bbb140606dd2be2056"
+    },
+    {
+      "path": "src/domain/synthesis/surveyScientificProjection.ts",
+      "sha256": "a74155f1dfdb4d4fb477825c7bf9aad485648588833f5c07e23662a0d66bdb82"
+    },
+    {
+      "path": "src/domain/synthesis/synthesisCalculationContext.ts",
+      "sha256": "88e641998fcd40040306d4eed93045937b4e86b2c6aca34dc3bff7c5fbe04cf4"
+    },
+    {
+      "path": "src/domain/synthesis/synthesisWorksheetEngine.ts",
+      "sha256": "cbe884bed15873b9ebd59e601851cd6028492b72405a1f87cc2da92708e73b99"
+    },
+    {
+      "path": "src/domain/validation/scientificInputs.ts",
+      "sha256": "9728894daff2a768c86fa13aa7769935396d4864f4d6f71ec81501cc5b36725d"
+    },
+    {
+      "path": "src/domain/validation/validators.ts",
+      "sha256": "1f88e7f48fc4ff80e911a47425a5c892ec2628d3aac855c9f76e4e6c54fe1382"
+    },
+    {
+      "path": "src/domain/validation/workspaceVersions.ts",
+      "sha256": "bea10b47ff55e2c16fb74d05cb71d3abf77be2e8353015df79aecf616223a83f"
+    },
+    {
+      "path": "src/features/analytical/AnalyticalFiguresComparisonTab.tsx",
+      "sha256": "193f6996d2d1fad779613256abc9d46a3ce005e07ebf86e6a82dc1fa0389a3e3"
+    },
+    {
+      "path": "src/features/analytical/AnalyticalOverviewTab.tsx",
+      "sha256": "5c970c95c1612c470b5c14ec97161ab61b85d3a6883503a7522f4268a4a6cafb"
+    },
+    {
+      "path": "src/features/analytical/CalibrationRegressionTab.tsx",
+      "sha256": "3494de5d07f13d5f2e11d7879102a32dedf50a5a604b7ba5f3613e970732c8b4"
+    },
+    {
+      "path": "src/features/analytical/DilutionRecordsTab.tsx",
+      "sha256": "d7a8f4d71e86c76d923c5c5f84fa5052f04e701b698c5547e47c6838092325c3"
+    },
+    {
+      "path": "src/features/analytical/DilutionStandardsWorkspace.tsx",
+      "sha256": "6a07ca721f16cf9df165765fece767a11f5873e4769525900d04a23f68e8ec31"
+    },
+    {
+      "path": "src/features/analytical/InstrumentImportModal.tsx",
+      "sha256": "001966356685b0b10be498e7fab5e951e8d2382e406c97c117882d03108f1f4b"
+    },
+    {
+      "path": "src/features/analytical/QualityReviewTab.tsx",
+      "sha256": "1648b97e43c9a6824d3381b76eb58e4388633083eea309da6a2e5535734b17d4"
+    },
+    {
+      "path": "src/features/analytical/SampleMeasurementsTab.tsx",
+      "sha256": "e77c42b8192ea847995b3f93f1ad6a801ec4fab72a7ae3f5a3e2a054612bb233"
+    },
+    {
+      "path": "src/features/analytics/ConsolidatedResearchResultsPanel.tsx",
+      "sha256": "2c5da7b4611e7ae46a8f92db969a794b8d5de49ba579120438ed9c5d8a09894a"
+    },
+    {
+      "path": "src/features/analytics/ResearchAnalyticsWorkspace.tsx",
+      "sha256": "ed71bd6fde2e3354c449991119e424977081e505c1ffc1b233a97beb6b57ceff"
+    },
+    {
+      "path": "src/features/batch-synthesis/BatchSynthesisWorkspace.tsx",
+      "sha256": "6f5413602e629e605dd0b076462261b05de6c93a9d757b239e65a57762b9cbe6"
+    },
+    {
+      "path": "src/features/batch-synthesis/ScientificWorksheet.tsx",
+      "sha256": "d041f5913aee1cfacd5e28f9a44656afb84b5753dc0f8132bfa5e759eccdb864"
+    },
+    {
+      "path": "src/features/bench-runner/BenchRunnerWorkspace.tsx",
+      "sha256": "ace11d29e319a43c36d85bd906ad78cc4c226f9290f678a149269f752fb0758a"
+    },
+    {
+      "path": "src/features/databases/DatabasesWorkspace.tsx",
+      "sha256": "68b16255e643eb83cf488151007d19c5de3d9bc3d47c11322d5355422b4713e4"
+    },
+    {
+      "path": "src/features/databases/LiteratureDatabaseTab.tsx",
+      "sha256": "920fece7801e2ccf83a7f261b505efbe9b94c87b3b2122cee54abca68e4d0c01"
+    },
+    {
+      "path": "src/features/documentation/DocumentationModal.tsx",
+      "sha256": "b25ee0811f29a0cbed9f1dc087709cf0add9a226c159dc12c298569894aee2ae"
+    },
+    {
+      "path": "src/features/experiments/ExperimentLibrary.tsx",
+      "sha256": "2777e1ea741a8d409cdff74f34bcaebf50588cfcbb62ac6c85eb273954b65ed5"
+    },
+    {
+      "path": "src/features/experiments/NewExperimentModal.tsx",
+      "sha256": "bd0dc2236d00b225ca12bbabf98228c00125d1269416504a5f903cb40aa73054"
+    },
+    {
+      "path": "src/features/experiments/WorkspaceTransferModal.tsx",
+      "sha256": "87b744da5f9129494167c4cb93d0d4f94ca47718ec2c033f748b503c3e8cf324"
+    },
+    {
+      "path": "src/features/overview/ExperimentOverviewWorkspace.tsx",
+      "sha256": "0be74b7b2a97be6d4bff95a211ebf2837e03e179dc0a1e88caf2288c910e884e"
+    },
+    {
+      "path": "src/features/overview/ResearchReviewCenterTab.tsx",
+      "sha256": "13f794687354695fdb0becd6826b27cbe019e0a771d05166fbfe18add674d074"
+    },
+    {
+      "path": "src/features/overview/ResearchTimelineTab.tsx",
+      "sha256": "1e9b2fea8641c75e3ba43813877722d462cafe7e44ef3ba068f2aa923bac9b48"
+    },
+    {
+      "path": "src/features/overview/SampleRegistryTab.tsx",
+      "sha256": "3a03c9a3efb75d1a593993da20d20f60738c34831b5941da42c628973ed82f28"
+    },
+    {
+      "path": "src/features/overview/SnapshotsRevisionTab.tsx",
+      "sha256": "438c90d7fad9a5b5a1e3a68d48459d51fd7c49079849431fcb06b291ffc18e2e"
+    },
+    {
+      "path": "src/features/reports/LabReportWorkspace.tsx",
+      "sha256": "b53ee88903cc7336c5e38bc707dc099dab611d1535fb14326301022dde6d0cce"
+    },
+    {
+      "path": "src/features/search/WorkspaceSearchModal.tsx",
+      "sha256": "018068d91676fc78cd7d52ad6f39c018170a85420941f40abd89cc5430c39365"
+    },
+    {
+      "path": "src/features/uptake-survey/CsvImportModal.tsx",
+      "sha256": "fa96f29278231e1668798eab498e2337d3ce9d2797137fc0e49eeb79d40ccb15"
+    },
+    {
+      "path": "src/features/uptake-survey/FiguresComparisonTab.tsx",
+      "sha256": "8e739341ac87dc80c040f8dc993ff26ff3f4a38cd8d3e10da7ef496b2c759d81"
+    },
+    {
+      "path": "src/features/uptake-survey/MeasurementDataTab.tsx",
+      "sha256": "1500872e2ee712462e420472e5264163cd8800ba6bd1b3f09f3966e8fbc97780"
+    },
+    {
+      "path": "src/features/uptake-survey/ResearchInterpretationTab.tsx",
+      "sha256": "e9fa90d65a11b8720de417684b95f51019f01258f1c0ce70500cdb1b6192cb37"
+    },
+    {
+      "path": "src/features/uptake-survey/ScientificSurveyWorksheet.tsx",
+      "sha256": "f331b6e1b86d68ac5ed00a87651a90164f0c1b1394e078f23d83113dd4573e57"
+    },
+    {
+      "path": "src/features/uptake-survey/StatisticalAnalysisTab.tsx",
+      "sha256": "2a0d06590cda9f50bea5f420616765a8abd25ad919536deb736b37416367cb08"
+    },
+    {
+      "path": "src/features/uptake-survey/SurveyOverviewTab.tsx",
+      "sha256": "f6e1a0f190454e1d401cb009265ab43305a7229bdd7ac004d174d9e1db0bd1c0"
+    },
+    {
+      "path": "src/features/uptake-survey/UptakeSurveyWorkspace.tsx",
+      "sha256": "aecc4ad7145ea08bd151db9a30c8a585dd03f867e1b98e49e4d5f10c5b98e470"
+    },
+    {
+      "path": "src/services/import-export/analyticalImport.ts",
+      "sha256": "fdcc29f502c55d771f14bf5655ca65756829851106801c3272743812f028302a"
+    },
+    {
+      "path": "src/services/import-export/backup.ts",
+      "sha256": "1e3fc0f38c4967c180b864857682f4a0202e46647f77dd5fc9dc4b87cee5583c"
+    },
+    {
+      "path": "src/services/import-export/researchPackage.ts",
+      "sha256": "2805311feebbd2c1ba04a77ebf3bf7866aff2c1f33622b293583be94b558a93d"
+    },
+    {
+      "path": "src/services/import-export/surveyCsvImport.ts",
+      "sha256": "07fd1616021ef541bc36cff76b5446b5b0a93fff5422c8f1833db3e0389ad598"
+    },
+    {
+      "path": "src/services/import-export/zipArchive.ts",
+      "sha256": "162c27eb8c9ed2d39a57b45a6efe61821b15cecc3ad4db102235127134889230"
+    },
+    {
+      "path": "src/services/persistence/migration.ts",
+      "sha256": "6f0f5abaef9de4caa6f49b23eaf19bde8c17b4c4c3db6b18da673a4aae0f2a01"
+    },
+    {
+      "path": "src/services/persistence/storage.ts",
+      "sha256": "acc5434ac0d0b4104209bc9815054b028ca3be0f82adf07aafc414c3305efe41"
+    },
+    {
+      "path": "src/store/useWorkbenchStore.ts",
+      "sha256": "7141ca23e49e1c8fb9b900575ee5503efa12b8bfa143a462a32bd68e75556b04"
+    },
+    {
+      "path": "src/tests/rc5Release.test.ts",
+      "sha256": "eaeb6e6a88086a197775363f801a50fabddbc0ea72bf944e6963bb2067f293eb"
+    },
+    {
+      "path": "src/tests/scientificIntegrity.test.ts",
+      "sha256": "05ec8f94c10fcf91e119aaf7de5dca64c02c34f9346a899c4e604a3710ae7bef"
+    },
+    {
+      "path": "src/tests/scientificModelFixture.ts",
+      "sha256": "a11b2beecf20ae4793dc1e1fe7ccfdb97ec8f656fd947ebdb5bf62f758a5ec52"
+    },
+    {
+      "path": "src/tests/synthesisModels.test.ts",
+      "sha256": "25e599505fcc6089ff0e4ac01921589f099701099a5ba35e6c2ef1cb24013f09"
+    },
+    {
+      "path": "src/tests/workbench.test.ts",
+      "sha256": "3a8110b4696d4cebd471d5aec5129830a84b61694a923906877a31af4cdd658e"
+    },
+    {
+      "path": "tsconfig.json",
+      "sha256": "7b2d895992b98063729a10864ffe1c1f51f11139156d8143c00ef703e3018e3a"
+    }
+  ]
+}

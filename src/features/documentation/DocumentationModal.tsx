@@ -200,7 +200,7 @@ export function DocumentationModal({
                 </div>
                 <ol className="list-decimal list-inside space-y-1.5 text-[12px] text-[#4B5563]">
                   <li>
-                    <strong>Experiments &amp; Planning:</strong> Create or select an experiment, record hypotheses, bind immutable support/precursor snapshots, and log planned vs. actual synthesis parameters; automated stoichiometry, surface loading, and electrostatic charging calculations remain deferred pending independent scientific review.
+                    <strong>Experiments &amp; Planning:</strong> Select support and precursor snapshots, calculate support sizing and solid/stock preparation in Plan, and record actual quantities in Trials. Results separates apparent depletion from qualified inferred uptake, surface density, weight loading and composition. Electrostatic predictions remain deferred.
                   </li>
                   <li>
                     <strong>Survey Data:</strong> Create, paste, or import pH and concentration survey datasets with Excel-familiar keyboard/clipboard navigation, atomic Undo/Redo, inline live derived summaries (<span className="font-mono">n</span>, <span className="font-mono">ΔpH</span>, replicate groups), and publication-grade SVG/PNG figures.
@@ -414,16 +414,17 @@ export function DocumentationModal({
                     Release Classification: Release Candidate v{APP_VERSION} (Schema {WORKSPACE_SCHEMA_VERSION} · Calc Engine {CALC_ENGINE_VERSION})
                   </div>
                   <p>
-                    Consolidates Phases 8 through 9.3 across automated unit, numerical reference, edge-case, migration, security sanitization, ZIP integrity, finalized cross-experiment reproducibility, spreadsheet integrity, literature evidence governance, and 12-workflow integrated researcher verification tests.
+                    Preserves the bounded Phase 10.4B M-01–M-04 calculations with native-metal evidence controls, supplier-to-measured BET refinement and frozen-report compatibility. This candidate is for actual researcher acceptance testing; software verification does not establish experimental validation or full Excel replacement.
                   </p>
                 </div>
               </div>
 
               <div className="border border-[#E5E7EB] rounded-[6px] p-4 space-y-2">
                 <div className="font-semibold text-[#111827]">
-                  Release Notes &amp; Changelog — v1.0.0-rc.4
+                  Release Notes &amp; Changelog — v{APP_VERSION}
                 </div>
                 <ul className="list-disc list-inside space-y-1 text-[12px] text-[#4B5563]">
+                  <li><strong>RC.5 acceptance workflow:</strong> Use Plan → Trials → Results with authoritative analytical links and the existing Survey Data worksheet. Record per-element native-metal evidence in Results or survey sampling details; unknown/risk preserves apparent removal while blocking new-metal attribution. Schema 7 prevents older readers from silently losing scientific context; keep schema-7 backups in RC.5. Historical snapshots retain their captured versions.</li>
                   <li>
                     <strong>Simplified Data-First Interface (Phases 8 &amp; 8.1):</strong> Consolidated navigation to 7 primary workspaces (<span className="font-mono">Experiments</span>, <span className="font-mono">Planning</span>, <span className="font-mono">Survey Data</span>, <span className="font-mono">Analytical Data</span>, <span className="font-mono">Analytics</span>, <span className="font-mono">Reports</span>, <span className="font-mono">Materials</span>), opening experiments directly into <span className="font-mono">Survey Data</span> and relocating Snapshots, Sample Registry, Review Center, and Timeline into on-demand drawers.
                   </li>
@@ -460,10 +461,10 @@ export function DocumentationModal({
                         Electrostatic Adsorption Modeling
                       </td>
                       <td className="py-1.5 px-2.5 text-[#4B5563]">
-                        Recorded empirical uptake (<span className="font-mono">µmol/m²</span> or row-recorded unit), calculated <span className="font-mono">ΔpH = pHf − pHi</span>, and replicate-group summaries. Automated uptake derivation, PZC zero-crossing interpolation, surface loading, and monolayer bounds remain deferred pending independent scientific review.
+                        Recorded uptake remains separate from source-linked, qualified inferred uptake (<span className="font-mono">µmol/m²</span>). Bounded support sizing, surface loading, elemental solid/stock dosing, depletion, weight loading and explicit molar/mass ratios are implemented. Missing evidence blocks dependent results.
                       </td>
                       <td className="py-1.5 px-2.5 text-[#4B5563]">
-                        Full Gouy-Chapman-Stern / RPA triple-layer speciation solvers require external thermodynamic equilibrium validation.
+                        M-05–M-07, PZC interpolation, monolayer prediction, general volume/source/sink corrections, native-metal correction/digestion, sequential aggregates and full covariance-aware uptake/ratio uncertainty remain unavailable. Actual method validation and researcher acceptance remain pending.
                       </td>
                     </tr>
                     <tr>
@@ -509,7 +510,7 @@ export function DocumentationModal({
         {/* Modal Footer */}
         <div className="px-5 py-3 border-t border-[#E5E7EB] bg-[#F8F9FA] flex items-center justify-between gap-3">
           <span className="text-[11px] text-[#6B7280] font-mono">
-            Full reference docs: /docs/USER_GUIDE.md · /docs/RELEASE_NOTES_v1.0.0-rc.4.md
+            Reference docs: /docs/RESEARCHER_QUICK_ACCEPTANCE_GUIDE.md · /docs/RELEASE_NOTES_v{APP_VERSION}.md
           </span>
           <Button variant="primary" size="sm" onClick={onClose}>
             Close Guide

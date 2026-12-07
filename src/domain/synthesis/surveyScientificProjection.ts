@@ -1,7 +1,7 @@
 import type { Experiment, SurveyDataset, SurveyMeasurement, SynthesisMetalComponentRecord } from '../models/types';
 import { buildIntegratedTrialMeasurementRows, buildTrialComponentResultMatrix, lookupElementReference } from './synthesisWorksheetEngine';
 import { buildScientificTrialResults } from './scientificModelProjection';
-import { supportsScientificModels } from './synthesisCalculationContext';
+import { supportsScientificModels, synthesisCalculationVersion, withFrozenSynthesisContext } from './synthesisCalculationContext';
 import { unavailable } from '../calculations/synthesisModels';
 
 import { selectedDensities } from './surveyResultContext';
@@ -37,6 +37,7 @@ export function buildSurveyScientificResults(experiment: Experiment, dataset: Su
           recordedCompositionRatio: null, recordedRatioBasisLabel: '', provenance: row.provenance, notes: row.notes }],
         postSynthesisTimestamp: '', observations: '', deviationNotes: '' }],
     } };
+    withFrozenSynthesisContext(context, synthesisCalculationVersion(experiment));
     const result = buildScientificTrialResults(context, buildTrialComponentResultMatrix(context), buildIntegratedTrialMeasurementRows(context))[0];
     for (const value of [result.apparent,result.inferredMass,result.amount,result.density,result.supportLoading,result.actualSurfaceLoading]) value.inputRefs = [experiment.uuid,dataset.id,row.id,row.linkedInitialMeasurementId ?? 'missing initial',row.linkedFinalMeasurementId ?? 'missing final',capturedComponent ? `${capturedComponent.id}.atomicWeightGPerMol` : `element-reference:${symbol}`,sameLot ? 'experiment.supportBatchInstance.measuredBetSurfaceAreaM2G' : 'survey.supportSnapshot.betSurfaceArea'];
     if (row.qualityStatus !== 'valid') {

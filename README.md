@@ -1,15 +1,15 @@
 # SEA Workbench
 
-**Version:** `1.0.0-rc.4` (Release Candidate 4)  
-**Workspace Schema Version:** `6.0.0`  
-**Calculation Engine Version:** `1.0.0-rc.4-phase10.3.1`  
+**Version:** `1.0.0-rc.5` (researcher acceptance candidate)  
+**Workspace Schema Version:** `7.0.0`  
+**Calculation Engine Version:** `1.0.0-rc.5-phase10.4b-r1`  
 **Curated Literature Corpus Version:** `2026.12-phase9.3`
 
 SEA Workbench is a local-first scientific research workbench for **Strong Electrostatic Adsorption (SEA)** catalyst preparation, oxide/carbon support Point of Zero Charge (PZC) characterization, uptake survey recording, analytical instrument measurement tracking, curated SEA literature comparison, and reproducible A4 laboratory reporting.
 
 ---
 
-## 1. Core Capabilities (`v1.0.0-rc.4`)
+## 1. Core Capabilities (`v1.0.0-rc.5`)
 
 ### Simplified Data-First Interface (Phase 8 & 8.1)
 - **7 Primary Workspaces:** `Experiments`, `Planning`, `Survey Data`, `Analytical Data`, `Analytics`, `Reports`, and `Materials`.
@@ -43,11 +43,11 @@ SEA Workbench is a local-first scientific research workbench for **Strong Electr
 
 SEA Workbench strictly separates **implemented calculations** from **deferred laboratory-facing models**:
 
-| Area | Implemented in `v1.0.0-rc.4` | Explicitly Deferred (Not Computed) |
+| Area | Implemented in `v1.0.0-rc.5` | Explicitly Deferred (Not Computed) |
 | --- | --- | --- |
-| **Uptake & PZC Survey** | $\Delta\text{pH} = \text{pH}_f - \text{pH}_i$, replicate descriptive statistics ($n$, mean, SD, SEM, %RSD, Type 7 quartiles, IQR, unscaled MAD, Tukey $1.5 \times \text{IQR}$ flags), analytical linkage & batch concentration sync, SVG/PNG figure generation | Automated uptake derivation from raw concentrations ($q = \frac{(C_0 - C_f)V}{M \cdot m \cdot S_{\text{BET}}}$), automated PZC zero-crossing interpolation, Langmuir/Freundlich isotherm fitting, Revised Physical Adsorption (RPA) modeling |
+| **Uptake & PZC Survey** | $\Delta\text{pH} = \text{pH}_f - \text{pH}_i$, replicate descriptive statistics ($n$, mean, SD, SEM, %RSD, Type 7 quartiles, IQR, unscaled MAD, Tukey $1.5 \times \text{IQR}$ flags), analytical linkage & batch concentration sync, source-linked qualified inferred uptake with recorded values preserved, SVG/PNG figure generation | automated PZC zero-crossing interpolation, Langmuir/Freundlich isotherm fitting, Revised Physical Adsorption (RPA) modeling |
 | **Analytical Chemistry** | Exploratory OLS linear calibration ($y = mx + b$, $R^2$, RSS, TSS, SEE, residuals), dilution factor tracking, 9-state measurement qualifiers, analytical replicate summaries | Calibration back-calculation of unknown sample concentrations, `% Recovery`, blank subtraction, automated MDL/LOD/LOQ estimation, weighted ($1/x, 1/x^2$) regression |
-| **Batch Planning** | Structured planned vs. actual synthesis parameters, immutable material snapshots, milestone & deviation tracking, wall-clock persistent timers | Stoichiometric precursor dosing calculations, surface loading ($SL$) formulas, monolayer capacity bounds, operational synthesis recipes |
+| **Batch Planning** | M-01 support sizing/SL, M-02 elemental solid/stock and nominal offered-density dosing, qualified M-03 depletion/weight loading, M-04 molar/mass ratios; supplier → measured BET refinement; native-metal evidence controls | M-05–M-07, native-content correction/digestion, sequential aggregates, monolayer capacity bounds, operational recipe predictions |
 | **Cross-Experiment & Literature Analytics** | ID-aligned paired differences ($d_i = y_i - x_i$), exploratory Pearson $r$ & Spearman $\rho$, GUM first-order uncertainty propagation, non-pooled side-by-side literature comparison | Hypothesis tests ($p$-values, ANOVA), pooling experimental with published literature data, automated reaction condition recommendations |
 
 ---
@@ -55,10 +55,10 @@ SEA Workbench strictly separates **implemented calculations** from **deferred la
 ## 3. Development & Verification
 
 ```bash
-# Reproduce the Phase 10.3.1 verification environment (Node 24.19.0, Bun 1.4.5)
+# Recorded verification environment: Node 24.19.0, Bun 1.4.5
 bun install --frozen-lockfile
 
-# Run all 134 tests (116 retained cases + 18 focused integrity regressions)
+# Run 234 tests: 219 pass, 15 explicit unsupported/deferred skips
 # tsx is pinned to 4.23.15 in devDependencies and bun.lock.
 bun run test
 
@@ -74,11 +74,15 @@ bun run build
 
 ## 4. Documentation Index
 
-- [`CHANGELOG.md`](./CHANGELOG.md) — Chronological release history through `v1.0.0-rc.4`.
-- [`docs/USER_GUIDE.md`](./docs/USER_GUIDE.md) — Practical researcher user guide for `v1.0.0-rc.4`.
+- [`CHANGELOG.md`](./CHANGELOG.md) — Chronological release history through `v1.0.0-rc.5`.
+- [`docs/USER_GUIDE.md`](./docs/USER_GUIDE.md) — Practical researcher user guide.
 - [`docs/RELEASE_NOTES_v1.0.0-rc.4.md`](./docs/RELEASE_NOTES_v1.0.0-rc.4.md) — Consolidated release notes for `v1.0.0-rc.4`.
 - [`docs/SCIENTIFIC_FUNCTIONALITY_ASSESSMENT_PHASE_9_0.md`](./docs/SCIENTIFIC_FUNCTIONALITY_ASSESSMENT_PHASE_9_0.md) — Mathematical verification and implemented vs. deferred calculation boundary ledger.
 - [`docs/SEA_LITERATURE_CURATION_LEDGER_PHASE_9_3.md`](./docs/SEA_LITERATURE_CURATION_LEDGER_PHASE_9_3.md) — Programmatically verified literature corpus and evidence classification ledger.
 
-Phase 10.3.1 preserves app RC.4 and schema 6.0.0; its calculation revision is not an RC.5 release. See `docs/PHASE_10_3_1_SCIENTIFIC_INTEGRITY_HOTFIX.md` for scope, evidence and historical-report handling.
+RC.5 preserves the verified Phase 10.4B equations. Schema 7 prevents older 6.x readers from silently losing scientific context; legacy schema 1.0.0–6.0.0 imports remain supported and frozen snapshots retain their captured versions. Do not relabel schema-7 backups to import them into older apps.
+
+Start with [the quick acceptance guide](docs/RESEARCHER_QUICK_ACCEPTANCE_GUIDE.md). See [RC.5 release notes](docs/RELEASE_NOTES_v1.0.0-rc.5.md), [the readiness gate](docs/RC5_READINESS_GATE.md) and [the consolidation report](docs/RC5_RELEASE_CONSOLIDATION_REPORT.md) for verification, packaging and remaining limits. RC.5 is not experimental validation or full Excel replacement approval.
+
+For Windows builds, use a physical project-local dependency installation on the same drive. A cross-drive `node_modules` junction prevents webpack resolution; a same-drive junction can compile but fail standalone packaging on symlink permissions. No administrator or security-policy change is required. See the consolidation report for separately recorded compilation, production serving, standalone packaging and Vercel status.
 

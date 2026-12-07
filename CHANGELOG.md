@@ -4,6 +4,15 @@ All notable changes to SEA Workbench are documented in this file.
 
 ---
 
+## [1.0.0-rc.5] — 2026-12-07
+
+Researcher acceptance candidate retaining the verified Phase 10.4B M-01–M-04 equations. Engine `1.0.0-rc.5-phase10.4b-r1`; workspace/experiment schema `7.0.0` prevents older 6.x readers from silently losing scientific metadata. Legacy imports and RC.4/hotfix/Phase 10.4B frozen capabilities/provenance are preserved.
+
+- Added compact per-element native-metal conclusion/evidence controls in existing trial and survey details; unknown/known risk blocks new-metal attribution while preserving apparent depletion.
+- Clarified numerical entry units and the calculated reference ratio; no new workspace or dependencies.
+- Added strict future-version rejection, JSON/report preservation coverage, release evidence and a practical laboratory acceptance guide.
+- See [release notes](docs/RELEASE_NOTES_v1.0.0-rc.5.md) and [the gate](docs/RC5_READINESS_GATE.md) for verification and packaging limits. No push/deployment, experimental validation, stable-release or Excel-replacement claim.
+
 ## [1.0.0-rc.4] — 2026-12-02
 
 ### Release Consolidation Summary

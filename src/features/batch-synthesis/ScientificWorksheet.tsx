@@ -16,6 +16,24 @@ export function CalculatedCell({ result }: { result: ModelValue }) {
 }
 const selectClass = `${inputBaseClass} h-7 text-[11px] max-w-52`;
 
+export function NativeMetalAssessmentInput({ basis, element, onChange }: { basis: MetalBalanceBasis; element: string; onChange: (patch: Partial<MetalBalanceBasis>) => void }) {
+  const assessment = basis.nativeMetalAssessment?.[element] ?? { conclusion: 'unresolved' as const, source: '' };
+  const update = (patch: Partial<typeof assessment>) => onChange({ nativeMetalAssessment: { ...basis.nativeMetalAssessment, [element]: { ...assessment, ...patch } } });
+  return <details className="mt-1 text-[11px]">
+    <summary className="cursor-pointer">Native {element} assessment</summary>
+    <div className="flex flex-wrap items-end gap-2 p-1">
+      <label>Support contribution<select aria-label={`${element} native-metal assessment`} className={selectClass} value={assessment.conclusion} onChange={e => update({ conclusion: e.target.value as typeof assessment.conclusion })}>
+        <option value="unresolved">Unknown / evidence insufficient</option>
+        <option value="negligible_supported">Supported negligible contribution</option>
+        <option value="known_risk">Known native-metal risk</option>
+        <option value="absent">Documented absence</option>
+      </select></label>
+      <label>Evidence / control / source (or absence)<textarea aria-label={`${element} native-metal evidence`} className={`${inputBaseClass} text-[11px] w-64`} rows={2} placeholder="Control result, method, support lot and source; state when evidence is absent" value={assessment.source} onChange={e => update({ source: e.target.value })}/></label>
+    </div>
+    <p className="text-slate-600">Unknown or known risk blocks new-metal attribution on at-risk supports. Negligible / absent requires supporting evidence. Apparent removal stays available; no native-metal subtraction is applied.</p>
+  </details>;
+}
+
 export function ScientificPlanWorksheet({ experiment, onUpdateBatch }: { experiment: Experiment; onUpdateBatch: (p: Partial<BatchConfiguration>) => void }) {
   const batch = experiment.batch;
   const plan = buildScientificPlan(batch);
@@ -50,9 +68,9 @@ export function ScientificPlanWorksheet({ experiment, onUpdateBatch }: { experim
       const q = c.precursorQuantityBasis ?? { compositionRoute: 'unspecified' as const, compositionFraction: null, metalAtomsPerFormulaUnit: null, identityConfirmed: false, compositionSource: '' };
       const editQ = (patch: Partial<typeof q>) => editComp(c.id, { precursorQuantityBasis: { ...q, ...patch } });
       return <React.Fragment key={c.id}><tr className="border-t align-top"><td className="p-2"><strong>{c.elementSymbol}</strong> <select aria-label={`${c.elementSymbol} preparation form`} className={selectClass} value={c.precursorForm} onChange={e => editComp(c.id, { precursorForm: e.target.value as typeof c.precursorForm })}><option value="solid_salt">Solid</option><option value="stock_solution">Stock</option><option value="unspecified">Unknown</option></select></td>
-        <td><ScientificNumber label={`${c.elementSymbol} target ppm`} value={c.plannedInitialConcPpm} onChange={v => editComp(c.id, { plannedInitialConcPpm: v })}/><div><CalculatedCell result={r.concentration}/></div></td>
-        <td><ScientificNumber label={`${c.elementSymbol} offered Γ`} value={c.plannedSurfaceDensityUmolM2} onChange={v => editComp(c.id, { plannedSurfaceDensityUmolM2: v })}/></td>
-        <td><ScientificNumber label={`${c.elementSymbol} molar ratio`} value={c.id === p.referenceComponentId ? 1 : c.targetRatioWrtM1} onChange={v => editComp(c.id, { targetRatioWrtM1: v })}/></td>
+        <td><ScientificNumber label={`${c.elementSymbol} target ppm metal`} value={c.plannedInitialConcPpm} onChange={v => editComp(c.id, { plannedInitialConcPpm: v })}/><div>Calculated mg metal/L: <CalculatedCell result={r.concentration}/></div></td>
+        <td><ScientificNumber label={`${c.elementSymbol} offered Γ (µmol/m²)`} value={c.plannedSurfaceDensityUmolM2} onChange={v => editComp(c.id, { plannedSurfaceDensityUmolM2: v })}/></td>
+        <td>{c.id === p.referenceComponentId ? <span className="p-2" title="Reference component ratio">1 (reference)</span> : <ScientificNumber label={`${c.elementSymbol} molar ratio`} value={c.id === p.referenceComponentId ? 1 : c.targetRatioWrtM1} onChange={v => editComp(c.id, { targetRatioWrtM1: v })}/>}</td>
         <td className="p-2"><CalculatedCell result={c.precursorForm === 'stock_solution' ? r.stockAliquotMl : r.saltMassG}/></td><td className="p-2"><CalculatedCell result={r.offeredMetalMg}/></td><td className="p-2"><CalculatedCell result={r.preparedMetalMg}/></td><td className="p-2"><CalculatedCell result={plan.feedComposition.find(x => x.id === c.id)!.molarRatio}/> / <CalculatedCell result={plan.feedComposition.find(x => x.id === c.id)!.massRatio}/><div className="text-[10px] text-slate-600">Metal-only wt%: <CalculatedCell result={asPercentage(plan.feedComposition.find(x => x.id === c.id)!.massFraction, '% metal-only mass')}/><br/>Metal+support wt%: <CalculatedCell result={plan.feedComposition.find(x => x.id === c.id)!.loading}/></div></td></tr>
         <tr><td colSpan={8}><details className="px-2 pb-2"><summary className="cursor-pointer text-slate-600">{c.elementSymbol} reagent basis / source</summary><div className="flex flex-wrap items-end gap-2 p-1">
           {c.precursorForm === 'stock_solution' ? <ScientificNumber label={`${c.elementSymbol} stock ppm metal`} value={c.stockSolutionConcPpm} onChange={v => editComp(c.id, { stockSolutionConcPpm: v })}/> : <>
@@ -99,7 +117,7 @@ export function ScientificResultsTable({ experiment, onUpdateBatch }: { experime
       const record = trial.componentRecords.find(c => c.componentId === r.row.componentId)!;
       const execution = record.preparationExecution ?? { precursorMassG: null, stockAliquotMl: null };
       return <ScientificNumber key={key} label={key === 'precursorMassG' ? 'Actual precursor g' : 'Actual stock mL'} value={execution[key]} onChange={value => onUpdateBatch({ trials: batch.trials!.map(t => t.id === trial.id ? { ...t, componentRecords: t.componentRecords.map(c => c.componentId === record.componentId ? { ...c, preparationExecution: { ...execution, [key]: value } } : c) } : t) })}/>;
-    })}</details>}</td>{[r.volumes.adsorption,r.volumes.remaining,r.actualSurfaceLoading,r.apparent,r.inferredMass,r.amount,r.density,r.composition.loading,r.supportLoading,r.initialComposition.molarRatio,r.initialComposition.massRatio,r.composition.molarRatio,r.composition.massRatio].filter((_,i) => onUpdateBatch || i < 9).map((v,i) => <td key={i} className="p-1"><CalculatedCell result={v}/>{i === 12 && <div className="text-[10px] text-slate-600">Metal-only wt%: <CalculatedCell result={asPercentage(r.composition.massFraction, '% metal-only mass')}/><br/>mol%: <CalculatedCell result={asPercentage(r.composition.amountFraction, '% metal-only amount')}/></div>}</td>)}</tr>)}</tbody></table></div>
+    })}</details>}{onUpdateBatch && <NativeMetalAssessmentInput element={r.row.elementSymbol} basis={batch.trials!.find(t => t.id === r.row.trialId)!.metalBalanceBasis ?? defaultBalanceBasis()} onChange={patch => onUpdateBatch({ trials: batch.trials!.map(t => t.id === r.row.trialId ? { ...t, metalBalanceBasis: { ...(t.metalBalanceBasis ?? defaultBalanceBasis()), ...patch } } : t) })}/>}</td>{[r.volumes.adsorption,r.volumes.remaining,r.actualSurfaceLoading,r.apparent,r.inferredMass,r.amount,r.density,r.composition.loading,r.supportLoading,r.initialComposition.molarRatio,r.initialComposition.massRatio,r.composition.molarRatio,r.composition.massRatio].filter((_,i) => onUpdateBatch || i < 9).map((v,i) => <td key={i} className="p-1"><CalculatedCell result={v}/>{i === 12 && <div className="text-[10px] text-slate-600">Metal-only wt%: <CalculatedCell result={asPercentage(r.composition.massFraction, '% metal-only mass')}/><br/>mol%: <CalculatedCell result={asPercentage(r.composition.amountFraction, '% metal-only amount')}/></div>}</td>)}</tr>)}</tbody></table></div>
     {!onUpdateBatch && <div className="overflow-x-auto border-t"><table className="w-full"><thead><tr>{['Trial / metal','Initial mol/mol','Initial g/g','Uptake mol/mol','Uptake g/g','Metal-only wt%','Metal-only mol%'].map(h => <th key={h} className="p-1 text-left">{h}</th>)}</tr></thead><tbody>{results.map(r => <tr key={r.row.rowKey} className="border-t"><td className="p-1">{r.row.trialLabel} · {r.row.elementSymbol}</td>{[r.initialComposition.molarRatio,r.initialComposition.massRatio,r.composition.molarRatio,r.composition.massRatio,asPercentage(r.composition.massFraction,'% metal-only mass'),asPercentage(r.composition.amountFraction,'% metal-only amount')].map((v,i) => <td key={i} className="p-1"><CalculatedCell result={v}/></td>)}</tr>)}</tbody></table></div>}
   </section>;
 }

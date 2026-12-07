@@ -8,7 +8,7 @@
  * - Migrates Phase 1–3 single-session analytical records (`analyticalConfig`,
  *   `calibrationStandards`, `instrumentMeasurements`) into Phase 4 `analyticalSessions[]`
  *   while projecting deterministic compatibility mirrors via `projectExperimentCompatibilityMirrors`.
- * - Rejects malformed or unsupported major versions (5+) rather than silently fabricating data.
+ * - Rejects unpublished schema versions rather than silently dropping scientific metadata.
  */
 
 import {
@@ -55,6 +55,7 @@ import { createDefaultImportMappingTemplates } from '../../data/demo/analyticalF
 import { mergeCuratedLiteratureSeed } from '../../domain/literature/literatureEngine';
 import { mergeCuratedMaterialsSeed } from '../../domain/materials/materialsEngine';
 import { ensureNormalizedSynthesisRecords } from '../../domain/synthesis/synthesisWorksheetEngine';
+import { supportsWorkspaceVersion, workspaceVersionError } from '../../domain/validation/workspaceVersions';
 
 export interface MigrationResult {
   ok: boolean;
@@ -1270,15 +1271,10 @@ export function migrateWorkspaceToCurrentSchema(raw: unknown): MigrationResult {
     };
   }
 
-  const major = version.split('.')[0];
-  if (
-    major !== '1' &&
-    major !== '2' &&
-    major !== '3' &&
-    major !== '4' &&
-    major !== '5' &&
-    major !== '6'
-  ) {
+  const unsupportedExperiment = Array.isArray(raw.experiments) && raw.experiments.find(
+    (exp: unknown) => isRecord(exp) && exp.dataVersion !== undefined && !supportsWorkspaceVersion(exp.dataVersion)
+  );
+  if (!supportsWorkspaceVersion(version) || unsupportedExperiment) {
     return {
       ok: false,
       migrated: false,
@@ -1287,18 +1283,13 @@ export function migrateWorkspaceToCurrentSchema(raw: unknown): MigrationResult {
       data: null,
       notes: [],
       errors: [
-        `Incompatible major schema version "${version}" (supported: 1.x–5.x or ${WORKSPACE_SCHEMA_VERSION}).`,
+        workspaceVersionError(unsupportedExperiment ? unsupportedExperiment.dataVersion : version),
       ],
     };
   }
 
   const workspace = raw as unknown as WorkspaceStateData;
-  const migratedFromOlder =
-    major === '1' ||
-    major === '2' ||
-    major === '3' ||
-    major === '4' ||
-    major === '5';
+  const migratedFromOlder = version !== WORKSPACE_SCHEMA_VERSION;
 
   const importMappingTemplates: ImportMappingTemplate[] =
     Array.isArray(workspace.importMappingTemplates) &&
@@ -1352,7 +1343,7 @@ export function migrateWorkspaceToCurrentSchema(raw: unknown): MigrationResult {
     data: upgraded,
     notes: migratedFromOlder
       ? [
-          `Migrated workspace schema (${version}) to Phase 6 (${WORKSPACE_SCHEMA_VERSION}) while preserving all experiments, survey datasets, analytical sessions, measurement qualifiers, UUIDs, links, snapshots, timers, uncertainty records, and null values.`,
+          `Migrated workspace schema (${version}) to ${WORKSPACE_SCHEMA_VERSION} while preserving experiments, scientific inputs, survey datasets, analytical sessions, UUIDs, links, snapshots, timers, uncertainty records, and null values.`,
         ]
       : [],
     errors: [],

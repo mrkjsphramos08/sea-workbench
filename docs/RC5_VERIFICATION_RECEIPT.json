@@ -1,0 +1,246 @@
+{
+  "date": "2026-12-07",
+  "timezone": "Asia/Manila",
+  "startingCheckpoint": "a71cc688d63138b3a5fb315e4806f9d119cbdf4d",
+  "phase104BCheckpoint": "68ce58912a481b2ce49a1b3743b67436dbc006a3",
+  "appVersion": "1.0.0-rc.5",
+  "calculationRevision": "1.0.0-rc.5-phase10.4b-r1",
+  "workspaceSchema": "7.0.0",
+  "experimentDataVersion": "7.0.0",
+  "source": {
+    "algorithm": "SHA256 of ordinal-sorted path + space + lowercase file SHA256 + LF",
+    "fileCount": 109,
+    "fingerprint": "eda316df0d12e0da997f9b2e4d3a8fd2558fa510ce2cacefa64a9c6ae143c746"
+  },
+  "tests": {
+    "total": 234,
+    "passed": 219,
+    "failed": 0,
+    "skipped": 15,
+    "earlierRegressionCasesRetained": 134,
+    "newRC5Cases": 7
+  },
+  "independentProbes": {
+    "passed": 26,
+    "failed": 0
+  },
+  "referenceVariants": {
+    "passed": 12,
+    "failed": 0
+  },
+  "referenceInventory": {
+    "passed": 69,
+    "failed": 0,
+    "unsupported": 13,
+    "deferred": 2
+  },
+  "unsupportedReferenceIds": [
+    "M02-07",
+    "M02-08",
+    "M02-09",
+    "M02-14",
+    "M02-18",
+    "M02-19",
+    "M03-04",
+    "M03-05",
+    "M03-06",
+    "M03-07",
+    "M03-09",
+    "M04-15",
+    "REC-15"
+  ],
+  "deferredReferenceIds": [
+    "M03-22",
+    "M04-16"
+  ],
+  "typescript": {
+    "exitCode": 0
+  },
+  "eslint": {
+    "exitCode": 0
+  },
+  "productionBuild": {
+    "exitCode": 0,
+    "nextVersion": "15.5.29",
+    "nodeVersion": "24.19.0",
+    "staticPages": "4/4",
+    "dependencyUpgrades": false,
+    "standaloneCopyWarnings": 0
+  },
+  "standalone": {
+    "buildId": "BvYrJuW5Z5E7VmiItTyI7",
+    "fileCount": 2031,
+    "totalBytes": 65932097,
+    "fingerprint": "0f81458fa7f87667451af90492549c29cdb99962806cecfc3e54d9341151e1dc",
+    "reparsePoints": [],
+    "standaloneStaticPublicMatchFinalBuild": true,
+    "package": "C:\\Users\\mjram\\OneDrive\\Documents\\ChatGPT\\SEA Workbench\\work\\rc5-acceptance-package"
+  },
+  "vercel": {
+    "configurationReview": "compatible inference",
+    "platformBuildExecuted": false,
+    "platformArtifactVerified": false,
+    "deployed": false
+  },
+  "browser": {
+    "passed": 29,
+    "failed": 0,
+    "artifactChecksPassed": 8,
+    "artifactChecksFailed": 0,
+    "closingConsoleErrors": 0,
+    "closingConsoleWarnings": 0,
+    "note": "Earlier pre-existing favicon 404 and corrected harness details-toggle timeout retained separately."
+  },
+  "a4": {
+    "passed": true,
+    "pageCount": 8,
+    "syntheticOnly": true,
+    "pdfSha256": "2d7e73313c76e4c4762784cf0ca843174ef719ba39677c54201e7fdc4b7bfae7",
+    "visualReview": {
+      "allPagesInspected": true,
+      "tablesFit": true,
+      "fullChartAxesVisible": true,
+      "scientificGlyphsReadable": true
+    },
+    "scope": "Representative captured report; not all presets or printers",
+    "renderedPages": [
+      "a4-report-1.png",
+      "a4-report-2.png",
+      "a4-report-3.png",
+      "a4-report-4.png",
+      "a4-report-5.png",
+      "a4-report-6.png",
+      "a4-report-7.png",
+      "a4-report-8.png"
+    ]
+  },
+  "legacyReader": {
+    "baseline": "a71cc688d63138b3a5fb315e4806f9d119cbdf4d",
+    "rc5SchemaRejectedByOldReader": true,
+    "minor61AcceptedButSurveyBoundaryDiscarded": true,
+    "capturedAtomicMassOverwritten": true,
+    "planningAndTrialExtensionsPreserved": true,
+    "errors": [
+      "Incompatible major schema version \"7.0.0\" (expected 1.x\u20135.x or \"6.0.0\")."
+    ]
+  },
+  "evidenceDirectory": "C:\\Users\\mjram\\OneDrive\\Documents\\ChatGPT\\SEA Workbench\\outputs\\rc5",
+  "evidenceFiles": [
+    {
+      "path": "tests-final.log",
+      "sha256": "7e1af997e9d4065caa1d57f3e28e609b90561cd13a8e113905c2c7f62fd014a9"
+    },
+    {
+      "path": "typescript-final.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "eslint-final.log",
+      "sha256": "3655e95df897003ae3263265a7d24b4aa73864b32faba6867d058c1a99921315"
+    },
+    {
+      "path": "production-build-final.log",
+      "sha256": "390af618709b5ba03e5660ee17198a0d3d29bca79aa0c734678ccea3c413e9d8"
+    },
+    {
+      "path": "independent-probes.ts",
+      "sha256": "548551e415cf57855c9b435b0de0aadd6cab18275157e87e6bad56506a3334f3"
+    },
+    {
+      "path": "independent-probes.json",
+      "sha256": "c5015dae886042c3cad39aa49510744125da2ad0e7cb9a9e638c86c7059856b9"
+    },
+    {
+      "path": "independent-probes.log",
+      "sha256": "8ac96eef0f22b8c2c209ab1d51e0bfbb299734cfff5c9c26cac7b719ea34d9ab"
+    },
+    {
+      "path": "reference-results.json",
+      "sha256": "86aeedfdfa94c10ad42d385d3814e7f125b1f450208343c48228a43275473eb2"
+    },
+    {
+      "path": "reference-variants.ts",
+      "sha256": "9f6a0e7aa6b4e0dec6392e3982fa965d4283f16489750b31b83069ea5a3894c2"
+    },
+    {
+      "path": "reference-variants.json",
+      "sha256": "be9cd6d6ef16c7e2847a9d92ff5fbcc67a86e95ec92643364aa041dd61828662"
+    },
+    {
+      "path": "reference-variants-final.log",
+      "sha256": "dbe20efb6018b5388a2bf5891024dbf98307b081bd552535a9c4a46d417701ba"
+    },
+    {
+      "path": "legacy-reader-results.json",
+      "sha256": "981e4713708f93fba888765c9f9857071e00f92f876728bb96fa3f14f3ef5128"
+    },
+    {
+      "path": "browser-rc5.js",
+      "sha256": "d7c8062bf1af3010d1260f4640136ef41561670e433ffc8dffc18dd1233ae557"
+    },
+    {
+      "path": "browser-rc5-final.json",
+      "sha256": "ea8de062a372cf2b9e2d737e87f26b21e17f246632c8104120be01db463d0175"
+    },
+    {
+      "path": "browser-history-exports.js",
+      "sha256": "3ab6d911df4cb286bd0e108159e764c6a0cb29faa11a98e6cc78ea5a17bf5082"
+    },
+    {
+      "path": "browser-history-exports.json",
+      "sha256": "f9bcdf39819cee03fd600d76d5a95f0391dc2b4bf0a7f6f9dfd9373e06933193"
+    },
+    {
+      "path": "verify-browser-artifacts.ts",
+      "sha256": "8bbe9944860eb7719fc364c254d383ac819e2558b6c45e7c303935dc9df6c6ab"
+    },
+    {
+      "path": "browser-artifact-results.json",
+      "sha256": "5d623da33ad8866ce4a69799532f9e1d9eaec8e63c9f48c12e082a0cb947e8bf"
+    },
+    {
+      "path": "standalone-manifest.json",
+      "sha256": "a555da89dacb3853d5b5a5957e6f0ff36ae2f0dcb3aa01a1507c53666c77f0f5"
+    },
+    {
+      "path": "final-build-source-match.json",
+      "sha256": "381df7059611c1c433eacb61514399e9ba41f741a8d7b17d29d31a1aa2d1ef21"
+    },
+    {
+      "path": "a4-report-verification.json",
+      "sha256": "7462fcef716a53cd9de7cb0d962d4d6232359c6cfecaec51110b77d45fcba1ab"
+    },
+    {
+      "path": "browser-exported-workspace.json",
+      "sha256": "4fdb17481369143fce6ec54625e6577e772e153393b62ea35f68d9892599dc62"
+    },
+    {
+      "path": "browser-survey.csv",
+      "sha256": "5220418dc3b425f1517da2b87cf1d6f156b43d69bfd01b6a6fdfd7ca98f852d8"
+    },
+    {
+      "path": "browser-current-package.zip",
+      "sha256": "8eb02c02ae4d8f9197fb45af06fb77c8ac451489bc1d7e2fbe5c284e721fe2be"
+    },
+    {
+      "path": "browser-historical-package.zip",
+      "sha256": "39432bc351e5604e50d3a9816dddb4103ee62f2c9136bff954fcba53a1285cfe"
+    },
+    {
+      "path": "browser-current-report.pdf",
+      "sha256": "2d7e73313c76e4c4762784cf0ca843174ef719ba39677c54201e7fdc4b7bfae7"
+    }
+  ],
+  "claimBoundaries": {
+    "syntheticSoftwareVerificationOnly": true,
+    "actualResearchRecordsModified": false,
+    "originalWorkbookModified": false,
+    "experimentalValidationClaimed": false,
+    "supervisorApprovalClaimed": false,
+    "comparativeAcceptanceObserved": false,
+    "pushed": false,
+    "deployed": false
+  },
+  "verdict": "RC.5 CONDITIONAL \u2014 SPECIFIC RELEASE LIMITATIONS REMAIN.",
+  "remainingReleaseCondition": "Execute a project-linked Linux/Vercel build and verify its platform deployment artifact before hosted publication."
+}

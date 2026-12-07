@@ -1,8 +1,8 @@
-# SEA Workbench — Researcher User Guide (`v1.0.0-rc.4`)
+# SEA Workbench — Researcher User Guide (`v1.0.0-rc.5`)
 
-**Application Version:** `1.0.0-rc.4`  
-**Workspace Schema Version:** `6.0.0`  
-**Calculation Engine Version:** `1.0.0-rc.4`  
+**Application Version:** `1.0.0-rc.5`  
+**Workspace Schema Version:** `7.0.0`  
+**Calculation Engine Version:** `1.0.0-rc.5-phase10.4b-r1`  
 **Curated Literature Corpus Version:** `2026.12-phase9.3`
 
 ---
@@ -11,15 +11,19 @@
 
 SEA Workbench is a local-first research workbench for **Strong Electrostatic Adsorption (SEA)** catalyst preparation, oxide/carbon Point of Zero Charge (PZC) characterization, equilibrium pH and uptake survey recording, analytical chemistry measurement management, curated SEA literature comparison, and A4 laboratory report generation.
 
+For a practical experiment, start with the [RC.5 quick acceptance guide](RESEARCHER_QUICK_ACCEPTANCE_GUIDE.md). Planning → Plan now contains support sizing, solid/stock and nominal offered-density preparation. Results shows apparent depletion and qualified inferred uptake, surface density, primary metal+support wt% and explicit molar/mass ratios. Per-element native-metal assessment and evidence are beside each result's existing details. Survey Data can select source-linked inferred uptake while preserving recorded values. Missing evidence remains unavailable.
+
+Supplier BET is preliminary; measured matching-lot BET refines eligible area-based results without changing actual doses or retained mass. The plan stays pinned until explicit revision. Export schema-7 JSON for restoration using RC.5; imports from 1.0.0–6.0.0 are supported. Older apps reject schema 7. Frozen reports preserve captured capabilities and provenance. This release is for researcher acceptance, not experimentally validated stable use or full Excel replacement.
+
 ### Implemented Calculations vs. Deferred Scientific Models
-- **Implemented (`CALC_ENGINE_VERSION = 1.0.0-rc.4`):**
+- **Implemented (`CALC_ENGINE_VERSION = 1.0.0-rc.5-phase10.4b-r1`):**
   - Survey pH shift ($\Delta\text{pH} = \text{pH}_f - \text{pH}_i$) and replicate group descriptive statistics ($n$, mean, SD, SEM, %RSD, Type 7 quartiles, IQR, unscaled $\text{MAD} = \operatorname{median}(|x_i - \tilde{x}|)$, and Tukey $1.5 \times \text{IQR}$ flag-only outlier bounds).
   - Survey-to-analytical concentration linkage and tolerance comparison (`resolveSurveyAnalyticalLinks`) plus preview-first batch concentration synchronization ($C_0$, $C_f$).
   - Exploratory ordinary least squares (OLS) linear calibration regression ($y = mx + b$, $R^2$, RSS, TSS, SEE, and point residuals $e_i = y_i - \hat{y}_i$) and analytical replicate summaries.
   - Cross-experiment ID-aligned paired differences ($d_i = y_i - x_i$), exploratory Pearson $r$ and Spearman rank $\rho$ correlations, and GUM first-order linear/multiplicative uncertainty propagation.
+  - Bounded M-01–M-04 models and source-linked survey projection described above; all original analytical/statistical guards remain.
 - **Explicitly Deferred (`pending_scientific_review`):**
-  - Batch synthesis stoichiometric precursor dosing, surface loading ($SL$) calculations, and monolayer capacity bounds.
-  - Automated derivation of surface-normalized metal uptake ($q$, $\mu\text{mol/m}^2$) from raw initial/final concentrations ($C_0, C_f$), support mass, solution volume, and BET surface area (`recordedUptakeUmolM2` is a researcher-entered or imported field).
+  - Monolayer capacity prediction, native-metal correction/digestion, unsupported sequential aggregates, M-05–M-07 and full covariance-aware uptake/ratio uncertainty.
   - Automated PZC zero-crossing interpolation or plateau extraction (PZC plots render discrete $\text{pH}_f$ vs. $\text{pH}_i$ or $\Delta\text{pH}$ vs. $\text{pH}_i$ points with optional geometric reference lines $y = x$ and $\Delta\text{pH} = 0$).
   - Calibration back-calculation of unknown sample concentrations from raw signal, standard `% Recovery`, blank subtraction, and automated MDL/LOD/LOQ estimation.
   - Langmuir/Freundlich isotherm fitting and Revised Physical Adsorption (RPA) modeling.

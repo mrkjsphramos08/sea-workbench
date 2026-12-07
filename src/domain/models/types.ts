@@ -1,7 +1,8 @@
-export const APP_VERSION = '1.0.0-rc.4';
-export const WORKSPACE_SCHEMA_VERSION = '6.0.0';
-export const EXPERIMENT_DATA_VERSION = '6.0.0';
-export const CALC_ENGINE_VERSION = '1.0.0-rc.4-phase10.4b';
+export const APP_VERSION = '1.0.0-rc.5';
+// Major boundary prevents older 6.x readers from silently dropping scientific inputs.
+export const WORKSPACE_SCHEMA_VERSION = '7.0.0';
+export const EXPERIMENT_DATA_VERSION = '7.0.0';
+export const CALC_ENGINE_VERSION = '1.0.0-rc.5-phase10.4b-r1';
 
 export type ActiveModule =
   | 'library'
@@ -291,7 +292,7 @@ export interface MetalBalanceBasis {
   filterSequenceUm: number[] | null;
   deviation: string;
   specimenState: string;
-  nativeMetalAssessment?: Record<string, { conclusion: 'absent' | 'negligible_supported' | 'unresolved'; source: string }>;
+  nativeMetalAssessment?: Record<string, { conclusion: 'absent' | 'negligible_supported' | 'unresolved' | 'known_risk'; source: string }>;
 }
 
 export interface SupportBatchInstanceRecord {

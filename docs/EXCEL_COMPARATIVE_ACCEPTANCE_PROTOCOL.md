@@ -1,11 +1,13 @@
 # SEA Workbench vs. Excel Rev 7.5 — Comparative Acceptance Protocol
 
-**Protocol Version:** `1.1` (Phase 10.3.1 additions; no acceptance observations populated)  
-**Target Software Baseline:** SEA Workbench `v1.0.0-rc.4` (Calculation Engine `1.0.0-rc.4-phase10.3.1`, Workspace Schema `6.0.0`)  
+**Protocol Version:** `1.2` (RC.5 target; no acceptance observations populated)  
+**Target Software Baseline:** SEA Workbench `v1.0.0-rc.5` (Calculation Engine `1.0.0-rc.5-phase10.4b-r1`, Workspace Schema `7.0.0`)  
 **Reference Benchmark:** `SEA Synthesis Template Rev 7.5.xlsm`  
 **Governance Principle:** *No claim that SEA Workbench is superior to or ready to fully replace Excel Rev 7.5 shall be made prior to executing and recording this comparative test with practicing SEA researchers.*
 
 ---
+
+Use the [quick acceptance guide](RESEARCHER_QUICK_ACCEPTANCE_GUIDE.md) for the first actual laboratory workflow, including preparation, sampling, BET refinement and the bounded model outputs. The dataset below provides additional edge-case coverage. A first session does not replace the protocol’s proposed multi-evaluator study or method sign-off.
 
 ## 1. Separation of Verification, Scientific Validation, and Researcher Acceptance
 
@@ -14,7 +16,7 @@ To maintain strict scientific rigor, acceptance is divided into **separate evide
 | Gate | Question Answered | Responsible Role | Evidence Required | Current Status |
 |---|---|---|---|---|
 | **Gate A — Software Verification** | Does SEA Workbench execute its implemented data structures, guardrails, descriptive statistics, exports, and snapshot immutability deterministically without software bugs? | Software / Research Engineer | Automated unit & regression suite (`src/tests/workbench.test.ts`), TypeScript & ESLint clean builds, end-to-end browser verification | **Requires dated verification of the exact tested artifact; see RC5_READINESS_GATE.md** |
-| **Gate B1 — Independent Numerical Validation** | Are any proposed forward/reverse SEA calculation models (M-01 to M-04 in `SCIENTIFIC_READINESS_ASSESSMENT_PHASE_10_3.md`) mathematically exact, unit-consistent, and aligned with laboratory conventions (e.g., total-catalyst vs. support-only $\text{wt\%}$, hydration state)? | Principal Investigator / SEA Domain Specialist | Independent hand/reference calculations checked against $\ge 10$ historical SEA runs & peer-reviewed benchmarks with signed equation approval | **Pending Governance Review** (models intentionally gated) |
+| **Gate B1 — Independent Numerical Validation** | Are any proposed forward/reverse SEA calculation models (M-01 to M-04 in `SCIENTIFIC_READINESS_ASSESSMENT_PHASE_10_3.md`) mathematically exact, unit-consistent, and aligned with laboratory conventions (e.g., total-catalyst vs. support-only $\text{wt\%}$, hydration state)? | Principal Investigator / SEA Domain Specialist | Independent hand/reference calculations checked against $\ge 10$ historical SEA runs & peer-reviewed benchmarks with signed equation approval | **Historical/method validation pending**; bounded M-01–M-04 software implemented with 69/84 passing synthetic reference rows, 13 unsupported and 2 deferred |
 | **Gate B2 — Scientific Method Approval** | Are the physical assumptions, analytical compatibility, actual volume/mass, loading basis and ratio conventions suitable for this laboratory workflow? | Primary Researcher + SEA Supervisor / Analytical Specialist | Signed scientific specification and method-suitability review, separate from numerical agreement | **Pending** |
 | **Gate C — Researcher Comparative Acceptance** | When practicing SEA researchers execute realistic end-to-end laboratory workflows on identical data in both Excel Rev 7.5 and SEA Workbench, does SEA Workbench achieve acceptable task efficiency, lower error rate, and higher traceability? | $\ge 2$ Practicing SEA Researchers (independent of software author) | Completed side-by-side protocol log (§4–§5) using identical test dataset | **Ready to Execute** |
 
@@ -22,7 +24,7 @@ To maintain strict scientific rigor, acceptance is divided into **separate evide
 
 ## 2. Standardized Comparative Test Dataset
 
-Both **Excel Rev 7.5** and **SEA Workbench** must be tested using the **exact same approved synthetic or anonymized historical dataset** containing all realistic edge cases encountered in SEA catalysis research:
+Both **Excel Rev 7.5** and **SEA Workbench** must be tested using the **exact same authorized actual, anonymized historical or approved synthetic dataset** containing all realistic edge cases encountered in SEA catalysis research:
 
 1. **System 1 (Monometallic Benchmark):** `Pt / SiO2 (Aerosil 300)` using `[Pt(NH3)4](NO3)2` (tested via bench query `Pt(NH3)4(NO3)2`), with a lot-specific BET surface area override (`292.0 m²/g` vs. catalog `300.0 m²/g`).
 2. **System 2 (Bimetallic Co-SEA):** `Co-Cu / SiO2 (Aerosil 300)` using `[Co(NH3)6]Cl3` and `Cu(NO3)2·3H2O` (explicitly verifying reagent-bottle hydration state vs. Excel Rev 7.5 `Cu(NO3)2.6H2O`).
@@ -64,7 +66,7 @@ Record observed values for each evaluator without cherry-picking:
 | **M6** | Time to locate & open source ICP measurement from cross-experiment summary (T6) | Seconds | `[record]` | `[record]` | $\le 15\text{ s}$ via direct source link |
 | **M7** | Historical finalized report immutability after subsequent live edits (T8) | Pass / Fail | `[record]` | `[record]` | `Pass` (archived report unchanged; live drift visibly flagged) |
 | **M8** | Export round-trip numeric fidelity (full precision + negative $\Delta\text{pH}$ + formula-injection safety) | Pass / Fail | `[record]` | `[record]` | `Pass` (exact bit-for-bit decimal preservation on re-import) |
-| **M9** | Unresolved workflow friction / blocker incidents logged by evaluator | Count + Severity | `[record]` | `[record]` | `0` Critical blockers in implemented scope (note deferred models M-01–M-04 separately) |
+| **M9** | Unresolved workflow friction / blocker incidents logged by evaluator | Count + Severity | `[record]` | `[record]` | `0` Critical blockers in implemented scope (note unsupported/deferred model branches separately) |
 
 ---
 
