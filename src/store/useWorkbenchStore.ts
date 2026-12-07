@@ -65,6 +65,7 @@ import {
   WorkspaceStateData,
 } from '../domain/models/types';
 import { projectExperimentCompatibilityMirrors } from '../domain/models/projections';
+import { validateWorkspaceState } from '../domain/validation/validators';
 import {
   LiteratureImportValidationResult,
   buildFinalizedLiteratureCitationSnapshots,
@@ -4703,6 +4704,11 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
   },
 
   replaceWorkspace: (workspace) => {
+    const validation = validateWorkspaceState(workspace);
+    if (!validation.valid || !validation.data) {
+      throw new Error(`Workspace import rejected: ${validation.errors.join(' ')}`);
+    }
+    workspace = validation.data;
     const validActive = workspace.experiments.some(
       (e) => e.uuid === workspace.activeExperimentUuid
     )

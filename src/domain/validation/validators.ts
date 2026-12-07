@@ -1,4 +1,5 @@
 import { scientificInputErrors } from './scientificInputs';
+import { importStructureErrors } from './importStructure';
 import { supportsWorkspaceVersion, workspaceVersionError } from './workspaceVersions';
 import {
   Experiment,
@@ -169,7 +170,16 @@ export function validateWorkspaceState(
     return { valid: false, errors, warnings };
   }
 
-  const migrated = migrateWorkspaceToCurrentSchema(candidate);
+  errors.push(...importStructureErrors(candidate));
+  if (errors.length > 0) return { valid: false, errors, warnings };
+
+  let migrated;
+  try {
+    // Migration must not mutate the caller's candidate, even if it fails.
+    migrated = migrateWorkspaceToCurrentSchema(structuredClone(candidate));
+  } catch {
+    return { valid: false, errors: ['Workspace contains malformed nested records that cannot be migrated.'], warnings };
+  }
   if (!migrated.ok || !migrated.data) {
     return {
       valid: false,
