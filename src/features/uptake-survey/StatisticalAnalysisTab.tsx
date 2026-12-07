@@ -1,5 +1,6 @@
 'use client';
 
+import { surveyUptakeValue, hasDerivedSurveySelection } from '../../domain/synthesis/surveyResultContext';
 import React, { useMemo, useState } from 'react';
 import {
   Download,
@@ -69,6 +70,7 @@ export function StatisticalAnalysisTab({
   onDeleteReferencePzcMarker: (markerId: string) => void;
 }) {
   const { analysisConfig } = dataset;
+  const inferredUptake = dataset.measurements.some(hasDerivedSurveySelection);
 
   const analysis = useMemo(
     () =>
@@ -206,7 +208,7 @@ export function StatisticalAnalysisTab({
     ...(dataset.mode === 'uptake'
       ? [
           {
-            label: 'Recorded Metal Uptake',
+            label: inferredUptake ? 'Inferred Metal Uptake' : 'Recorded Metal Uptake',
             stat: analysis.uptakeStats,
             decimals: 3,
           },
@@ -286,7 +288,7 @@ export function StatisticalAnalysisTab({
           title={
             dataset.mode === 'pzc'
               ? 'PZC / pH-Shift Descriptive Statistics'
-              : 'Recorded Uptake & pH Descriptive Statistics'
+              : `${inferredUptake ? 'Inferred' : 'Recorded'} Uptake & pH Descriptive Statistics`
           }
           subtitle={`Computed directly from active dataset (${analysis.engineVersion}). Sample SD uses n − 1 denominator and requires n ≥ 2.`}
         />
@@ -356,7 +358,7 @@ export function StatisticalAnalysisTab({
         <div className="px-4 py-2.5 border-t border-[#E5E7EB] bg-[#F8F9FA] text-[11.5px] text-[#4B5563]">
           {dataset.mode === 'pzc'
             ? 'Scientific Boundary: ΔpH = pHf − pHi is computed descriptively from recorded pH pairs. SEA Workbench does not automatically declare an experimental PZC or fit unreviewed titration models.'
-            : 'Scientific Boundary: Descriptive statistics summarize recorded uptake values only. SEA Workbench does not declare optimal pH operating windows or fit unreviewed adsorption isotherms.'}
+            : `Scientific Boundary: Descriptive statistics summarize ${inferredUptake ? 'qualified source-linked inferred' : 'recorded'} uptake. SEA Workbench does not declare optimal pH operating windows or fit unreviewed adsorption isotherms.`}
         </div>
       </Panel>
 
@@ -816,7 +818,7 @@ export function StatisticalAnalysisTab({
                             pHi {formatScientificNumber(m.measuredInitialPh, 2)} ·
                             pHf {formatScientificNumber(m.measuredFinalPh, 2)}
                             {dataset.mode === 'uptake' &&
-                              ` · Uptake ${formatScientificNumber(m.recordedUptakeUmolM2, 3)} µmol/m²`}
+                              ` · Uptake ${formatScientificNumber(surveyUptakeValue(m), 3)} µmol/m²`}
                           </div>
                           {(m.qualityStatus === 'excluded_by_user' ||
                             m.qualityStatus === 'flagged') && (

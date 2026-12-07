@@ -143,7 +143,7 @@ export function ConsolidatedResearchResultsPanel({
     ScientificReviewStatus | 'all'
   >('all');
   const [resultKindFilter, setResultKindFilter] = useState<
-    'all' | 'recorded_result' | 'derived_statistical_summary'
+    'all' | 'recorded_result' | 'derived_statistical_summary' | 'derived_physical_result'
   >('all');
 
   // Row selection for Research Comparison Integration (§9)
@@ -601,12 +601,14 @@ export function ConsolidatedResearchResultsPanel({
                           | 'all'
                           | 'recorded_result'
                           | 'derived_statistical_summary'
+                          | 'derived_physical_result'
                       )
                     }
                     className="h-7 px-2 bg-white border border-[#D1D5DB] rounded-[5px] text-[#111827]"
                   >
                     <option value="all">Recorded &amp; Derived</option>
                     <option value="recorded_result">Recorded Results Only</option>
+                    <option value="derived_physical_result">Calculated physical results</option>
                     <option value="derived_statistical_summary">
                       Derived Summaries Only
                     </option>
@@ -1045,7 +1047,7 @@ export function ConsolidatedResearchResultsPanel({
                       const isSelected = activeSelectedKeys.includes(row.rowKey);
                       const isExpanded = expandedRowKey === row.rowKey;
                       const isDerived =
-                        row.resultKind === 'derived_statistical_summary';
+                        row.resultKind !== 'recorded_result';
 
                       return (
                         <React.Fragment key={row.rowKey}>

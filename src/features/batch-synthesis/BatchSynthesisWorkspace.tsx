@@ -1,5 +1,6 @@
 'use client';
 
+import { ScientificPlanWorksheet, ScientificResultsTable } from './ScientificWorksheet';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   RefreshCw,
@@ -2462,10 +2463,11 @@ export function BatchSynthesisWorkspace({
           aria-labelledby="worksheet-tab-plan"
           className="space-y-3.5"
         >
+          <ScientificPlanWorksheet experiment={experiment} onUpdateBatch={onUpdateBatch} />
           <Panel>
             <PanelHeader
               title="Planned vs. Recorded Synthesis Parameter Worksheet"
-              subtitle="Excel-grade keyboard navigation (Arrows, Tab, Enter, F2, Ctrl+C/V, Ctrl+D Fill Down, Ctrl+Z/Y Undo/Redo). Distinguishes planned targets, recorded actuals, reference properties, and deferred calculation outputs."
+              subtitle="Recorded plans and actual quantities; automatic preparation calculations above."
               actions={
                 <div className="flex flex-wrap items-center gap-1.5">
                   <div
@@ -3562,6 +3564,7 @@ export function BatchSynthesisWorkspace({
           aria-labelledby="worksheet-tab-results"
           className="space-y-3.5"
         >
+          <ScientificResultsTable experiment={{ ...experiment, batch: normalizedBatch }} onUpdateBatch={onUpdateBatch} />
           <Panel>
             <PanelHeader
               title="Trial & Component Results Matrix"

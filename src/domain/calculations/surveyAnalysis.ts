@@ -1,3 +1,4 @@
+import { surveyUptakeValue, surveyUptakeUnit } from '../synthesis/surveyResultContext';
 /**
  * SEA Workbench — Phase 3 Survey Analysis, Completeness, Comparison & Figure Helpers
  *
@@ -88,7 +89,7 @@ export function evaluateSurveyCompleteness(
 
     if (row.measuredInitialPh === null) missingInitialPhCount += 1;
     if (row.measuredFinalPh === null) missingFinalPhCount += 1;
-    if (row.recordedUptakeUmolM2 === null) missingUptakeCount += 1;
+    if (surveyUptakeValue(row) === null) missingUptakeCount += 1;
     if (row.initialConcPpm === null || row.finalConcPpm === null) {
       missingConcCount += 1;
     }
@@ -98,7 +99,7 @@ export function evaluateSurveyCompleteness(
         ? row.measuredInitialPh !== null && row.measuredFinalPh !== null
         : row.measuredInitialPh !== null &&
           row.measuredFinalPh !== null &&
-          row.recordedUptakeUmolM2 !== null;
+          surveyUptakeValue(row) !== null;
     if (isComplete) completeMeasurementRows += 1;
 
     const link = links[row.id];
@@ -191,7 +192,7 @@ export function buildDatasetComparison(
         excludeFlagged: dataset.analysisConfig.excludeFlaggedInStats,
       });
       const firstUnit =
-        dataset.measurements.find((m) => m.uptakeUnit)?.uptakeUnit || 'µmol/m²';
+        dataset.measurements[0] ? surveyUptakeUnit(dataset.measurements.find((m) => m.uptakeUnit) ?? dataset.measurements[0]) : 'µmol/m²';
       const supportName =
         dataset.supportSnapshot?.supportData?.name ||
         experiment.batch.supportSnapshot?.supportData?.name ||

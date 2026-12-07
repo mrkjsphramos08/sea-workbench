@@ -1,5 +1,7 @@
 'use client';
 
+import { ScientificSurveyWorksheet } from './ScientificSurveyWorksheet';
+import { projectSurveyDataset } from '../../domain/synthesis/surveyScientificProjection';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -342,12 +344,16 @@ export function MeasurementDataTab({
     return { discrepancies, unavailable, reviewOrIncompatible };
   }, [rows, analyticalLinks]);
 
+  const analysisRows = useMemo(
+    () => projectSurveyDataset(experiment, dataset).measurements,
+    [experiment, dataset]
+  );
   const liveAnalysis = useMemo(
     () =>
-      analyzeSurveyDataset(rows, {
+      analyzeSurveyDataset(analysisRows, {
         excludeFlagged: dataset.analysisConfig.excludeFlaggedInStats,
       }),
-    [rows, dataset.analysisConfig.excludeFlaggedInStats]
+    [analysisRows, dataset.analysisConfig.excludeFlaggedInStats]
   );
 
   const syncPlan = useMemo(
@@ -506,7 +512,7 @@ export function MeasurementDataTab({
   };
 
   const handleExportCsv = () => {
-    const csv = exportSurveyMeasurementsCsv(experiment, rows, {
+    const csv = exportSurveyMeasurementsCsv(experiment, analysisRows, {
       datasetId: dataset.datasetId,
       title: dataset.title,
       mode: dataset.mode,
@@ -671,6 +677,7 @@ export function MeasurementDataTab({
 
   return (
     <div className="space-y-2.5" ref={gridPanelRef}>
+      <ScientificSurveyWorksheet experiment={experiment} dataset={dataset} onUpdateRow={onUpdateRow}/>
       <Panel>
         {/* Single Excel-Style Action & Filter Toolbar */}
         <div className="px-2.5 py-1.5 border-b border-[#E5E7EB] bg-[#F8F9FA] flex flex-wrap items-center justify-between gap-2">

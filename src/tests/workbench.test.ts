@@ -6364,7 +6364,7 @@ test('96. Phase 9.3: Side-by-side literature comparison preserves uncertainty, m
 test('97. v1.0.0-rc.4 Release Consolidation: 12-workflow integrated verification, historical calcEngineVersion preservation, schema 6.0.0 compatibility, and literature baseline audit', () => {
   // §2 Versioning & historical provenance checks
   assert.equal(APP_VERSION, '1.0.0-rc.4');
-  assert.equal(CALC_ENGINE_VERSION, '1.0.0-rc.4-phase10.3.1');
+  assert.equal(CALC_ENGINE_VERSION, '1.0.0-rc.4-phase10.4b');
   assert.equal(WORKSPACE_SCHEMA_VERSION, '6.0.0');
   assert.equal(CURATED_LITERATURE_SEED_VERSION, '2026.12-phase9.3');
 

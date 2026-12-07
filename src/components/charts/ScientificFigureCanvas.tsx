@@ -1,5 +1,6 @@
 'use client';
 
+import { surveyUptakeValue, hasDerivedSurveySelection } from '../../domain/synthesis/surveyResultContext';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   Bar,
@@ -233,6 +234,8 @@ export function ScientificFigureCanvas({
   onInspectObservation?: (obs: InspectedObservation) => void;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const inferredUptake = dataset.mode === 'uptake' && dataset.measurements.some(hasDerivedSurveySelection);
+  const figureTitle = inferredUptake ? (figureConfig.title || dataset.title).replace(/\bRecorded\b/gi, 'Inferred') : figureConfig.title || dataset.title;
   const [exportStatus, setExportStatus] = useState<string | null>(null);
 
   const excludeFlagged = dataset.analysisConfig.excludeFlaggedInStats;
@@ -272,12 +275,13 @@ export function ScientificFigureCanvas({
   const uncertaintyByRowId = useMemo(() => {
     const map = new Map<string, MeasurementUncertaintyRecord>();
     for (const rec of uncertaintyRecords) {
+      if (inferredUptake && dataset.measurements.some(m => m.id === rec.measurementId && hasDerivedSurveySelection(m))) continue;
       if (rec.uncertaintyValue !== null && rec.uncertaintyValue >= 0) {
         map.set(rec.measurementId, rec);
       }
     }
     return map;
-  }, [uncertaintyRecords]);
+  }, [uncertaintyRecords, inferredUptake, dataset.measurements]);
 
   // Build individual points for active dataset
   const individualPlotPoints: PlotPoint[] = useMemo(() => {
@@ -426,7 +430,7 @@ export function ScientificFigureCanvas({
             qualityStatus: m.qualityStatus,
           }))
         : dataset.measurements.map((m) => ({
-            value: m.recordedUptakeUmolM2,
+            value: surveyUptakeValue(m),
             qualityStatus: m.qualityStatus,
           }));
     return computeAdvancedDescriptiveStatistics(rawValues, { excludeFlagged }).value;
@@ -562,13 +566,15 @@ export function ScientificFigureCanvas({
 
   const yLabel = isComparative
     ? comparePlotMode === 'uptake_vs_phf'
-      ? `Recorded Uptake (${comparison?.entries[0]?.uptakeUnit || 'µmol/m²'})`
+      ? `Selected Uptake (${comparison?.entries[0]?.uptakeUnit || 'µmol/m²'})`
       : comparePlotMode === 'phf_vs_phi'
         ? 'Measured Final pH (pH)'
         : 'Recorded ΔpH (pHf − pHi)'
     : isDistribution
       ? 'Observation Count (n)'
-      : `${figureConfig.yAxisTitle}${figureConfig.yAxisUnit ? ` (${figureConfig.yAxisUnit})` : ''}`;
+      : inferredUptake
+        ? `${figureConfig.yAxisTitle.replace(/\bRecorded\b/gi, 'Inferred')} (µmol/m²)`
+        : `${figureConfig.yAxisTitle}${figureConfig.yAxisUnit ? ` (${figureConfig.yAxisUnit})` : ''}`;
 
   const xDomain: [number | 'auto', number | 'auto'] = [
     figureConfig.xMin !== null ? figureConfig.xMin : isPzcFinal || isPzcDelta ? 0 : 'auto',
@@ -648,7 +654,7 @@ export function ScientificFigureCanvas({
       containerRef.current,
       `${experimentId}-${dataset.datasetId}-${figureConfig.plotType}.svg`,
       {
-        title: figureConfig.title,
+        title: figureTitle,
         subtitle: `${experimentId} · ${dataset.datasetId} (${dataset.title})`,
         syntheticNotice: containsSynthetic,
         widthPx: figureConfig.exportWidthPx,
@@ -664,7 +670,7 @@ export function ScientificFigureCanvas({
       containerRef.current,
       `${experimentId}-${dataset.datasetId}-${figureConfig.plotType}-${figureConfig.exportScale}x.png`,
       {
-        title: figureConfig.title,
+        title: figureTitle,
         subtitle: `${experimentId} · ${dataset.datasetId} (${dataset.title})`,
         syntheticNotice: containsSynthetic,
         widthPx: figureConfig.exportWidthPx,
@@ -916,7 +922,7 @@ export function ScientificFigureCanvas({
               }}
             />
             <span>
-              Recorded Observations
+              {inferredUptake ? 'Inferred Uptake Observations' : 'Recorded Observations'}
               {figureConfig.errorBarMode === 'recorded_uncertainty' && !showMeans
                 ? ` (${errLabel})`
                 : ''}
@@ -962,7 +968,7 @@ export function ScientificFigureCanvas({
       <div className="flex flex-wrap items-start justify-between gap-3 mb-2">
         <div className="min-w-0">
           <h3 className="text-[13.5px] font-semibold text-[#111827] leading-snug">
-            {figureConfig.title || dataset.title}
+            {figureTitle}
           </h3>
           <p className="text-[11.5px] text-[#6B7280] mt-0.5">
             {isComparative
@@ -976,6 +982,7 @@ export function ScientificFigureCanvas({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 max-w-full">
+          {inferredUptake && <span className="text-[10.5px] text-blue-800">Source-linked inferred uptake</span>}
           {containsSynthetic && (
             <span className="px-2 py-0.5 text-[10.5px] font-medium uppercase tracking-[0.04em] bg-[#FFFBEB] text-[#92400E] border border-[#FDE68A] rounded-[4px]">
               Synthetic Demo — Not Experimental Evidence
@@ -1291,7 +1298,7 @@ export function ScientificFigureCanvas({
                   <>
                     {showIndividual && individualPlotPoints.length > 0 && (
                       <Scatter
-                        name="Recorded Observations"
+                        name={inferredUptake ? 'Inferred Uptake Observations' : 'Recorded Observations'}
                         data={individualPlotPoints}
                         fill={primaryColor}
                         line={

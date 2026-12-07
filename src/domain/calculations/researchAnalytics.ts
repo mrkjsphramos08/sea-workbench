@@ -1,3 +1,4 @@
+import { surveyUptakeValue, surveyUptakeUnit, hasDerivedSurveySelection } from '../synthesis/surveyResultContext';
 /**
  * SEA Workbench — Phase 6: Advanced Research Analytics, Measurement Uncertainty & Product Consolidation
  *
@@ -1743,8 +1744,8 @@ export function evaluateCrossExperimentCompatibility(
         let val: number | null = null;
         let rowUnit = meta.defaultUnit;
         if (quantityKey === 'uptake_umol_m2') {
-          val = m.recordedUptakeUmolM2;
-          rowUnit = m.uptakeUnit || 'µmol/m²';
+          val = surveyUptakeValue(m);
+          rowUnit = surveyUptakeUnit(m);
         } else if (quantityKey === 'final_ph') {
           val = m.measuredFinalPh;
           rowUnit = 'pH';
@@ -2197,7 +2198,7 @@ export function computeResearchScopeContentHash(
     `ds:${summary.filteredSurveyDatasets
       .map(
         ({ dataset }) =>
-          `${dataset.id}@${dataset.updatedAt}@${dataset.measurements.map((m) => `${m.id}:${m.recordedUptakeUmolM2}:${m.measuredFinalPh}:${m.qualityStatus}`).join(';')}`
+          `${dataset.id}@${dataset.updatedAt}@${dataset.measurements.map((m) => `${m.id}:${surveyUptakeValue(m)}:${m.measuredFinalPh}:${m.qualityStatus}`).join(';')}`
       )
       .join('|')}`,
     `sess:${summary.filteredAnalyticalSessions
@@ -2394,7 +2395,7 @@ export function buildResearchMatrixRows(
             }
             const val =
               quantityKey === 'uptake_umol_m2'
-                ? m.recordedUptakeUmolM2
+                ? surveyUptakeValue(m)
                 : quantityKey === 'final_ph'
                   ? m.measuredFinalPh
                   : quantityKey === 'delta_ph'
@@ -2404,7 +2405,7 @@ export function buildResearchMatrixRows(
                     : quantityKey === 'initial_conc_ppm'
                       ? m.initialConcPpm
                       : m.finalConcPpm;
-            if (m.uptakeUnit && quantityKey === 'uptake_umol_m2') unitLabel = m.uptakeUnit;
+            if (quantityKey === 'uptake_umol_m2') unitLabel = surveyUptakeUnit(m);
             if (typeof val === 'number' && Number.isFinite(val)) {
               values.push(val);
             } else {
@@ -2540,8 +2541,8 @@ export function buildResearchMatrixRows(
                 ? m.initialConcPpm
                 : quantityKey === 'final_conc_ppm'
                   ? m.finalConcPpm
-                  : m.recordedUptakeUmolM2;
-        if (quantityKey === 'uptake_umol_m2' && m.uptakeUnit) unitLabel = m.uptakeUnit;
+                  : surveyUptakeValue(m);
+        if (quantityKey === 'uptake_umol_m2') unitLabel = surveyUptakeUnit(m);
         if (typeof val === 'number' && Number.isFinite(val)) {
           values.push(val);
         } else {
@@ -3200,7 +3201,7 @@ export function searchWorkspaceRecords(
             m.sampleGroupId,
             m.notes,
             m.exclusionReason,
-            m.recordedUptakeUmolM2 !== null ? `${m.recordedUptakeUmolM2} ${m.uptakeUnit || 'µmol/m²'}` : null
+            surveyUptakeValue(m) !== null ? `${surveyUptakeValue(m)} ${surveyUptakeUnit(m)}` : null
           );
           if (mHit) {
             const cat: WorkspaceSearchCategory = allowCat('sample') ? 'sample' : 'measurement';
@@ -3209,7 +3210,7 @@ export function searchWorkspaceRecords(
               category: cat,
               categoryLabel: cat === 'sample' ? 'Sample ID' : 'Survey Measurement',
               title: `${m.sampleId} (${ds.datasetId})`,
-              subtitle: `pH_f: ${m.measuredFinalPh ?? '—'} · Γ: ${m.recordedUptakeUmolM2 ?? '—'} ${m.uptakeUnit || 'µmol/m²'}`,
+              subtitle: `pH_f: ${m.measuredFinalPh ?? '—'} · Γ: ${surveyUptakeValue(m) ?? '—'} ${surveyUptakeUnit(m)}`,
               experimentUuid: exp.uuid,
               experimentIdLabel: exp.experimentId,
               projectId: exp.projectId,
@@ -3468,6 +3469,8 @@ export function buildDataDrivenSurveyFigureSvg(
   dataset: SurveyDataset,
   figure: FigureConfiguration
 ): string {
+  const inferredUptake = dataset.mode === 'uptake' && dataset.measurements.some(hasDerivedSurveySelection);
+  const resultLabel = (text: string) => inferredUptake ? text.replace(/\bRecorded\b/gi, 'Inferred') : text;
   const width = figure.exportWidthPx || 820;
   const height = figure.exportHeightPx || 520;
   const padLeft = 78;
@@ -3499,14 +3502,14 @@ export function buildDataDrivenSurveyFigureSvg(
           ? m.measuredFinalPh !== null && m.measuredInitialPh !== null
             ? m.measuredFinalPh - m.measuredInitialPh
             : null
-          : m.recordedUptakeUmolM2;
+          : surveyUptakeValue(m);
 
     if (typeof x === 'number' && Number.isFinite(x) && typeof y === 'number' && Number.isFinite(y)) {
       points.push({
         x,
         y,
         label: m.sampleId,
-        unc: uncMap.get(m.id) ?? 0,
+          unc: hasDerivedSurveySelection(m) ? 0 : uncMap.get(m.id) ?? 0,
       });
     }
   }
@@ -3586,14 +3589,14 @@ export function buildDataDrivenSurveyFigureSvg(
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
   <rect width="100%" height="100%" fill="#FFFFFF" stroke="#E5E7EB" />
-  <text x="${padLeft}" y="28" font-family="IBM Plex Sans, sans-serif" font-size="14" font-weight="600" fill="#111827">${xmlEsc(figure.title || figure.name)}</text>
+  <text x="${padLeft}" y="28" font-family="IBM Plex Sans, sans-serif" font-size="14" font-weight="600" fill="#111827">${xmlEsc(resultLabel(figure.title || figure.name))}</text>
   <text x="${padLeft}" y="46" font-family="IBM Plex Mono, monospace" font-size="10" fill="#4B5563">${xmlEsc(experiment.experimentId)} · ${xmlEsc(dataset.datasetId)} · Plot: ${xmlEsc(figure.plotType)} · N=${points.length}</text>
   ${gridLines.join('\n  ')}
   <rect x="${padLeft}" y="${padTop}" width="${plotW}" height="${plotH}" fill="none" stroke="#111827" stroke-width="1" />
   ${polyline}
   ${markerElements}
   <text x="${padLeft + plotW / 2}" y="${padTop + plotH + 42}" text-anchor="middle" font-family="IBM Plex Sans, sans-serif" font-size="11" font-weight="600" fill="#111827">${xmlEsc(figure.xAxisTitle)} ${figure.xAxisUnit ? `(${xmlEsc(figure.xAxisUnit)})` : ''}</text>
-  <text x="20" y="${padTop + plotH / 2}" text-anchor="middle" transform="rotate(-90 20 ${padTop + plotH / 2})" font-family="IBM Plex Sans, sans-serif" font-size="11" font-weight="600" fill="#111827">${xmlEsc(figure.yAxisTitle)} ${figure.yAxisUnit ? `(${xmlEsc(figure.yAxisUnit)})` : ''}</text>
+  <text x="20" y="${padTop + plotH / 2}" text-anchor="middle" transform="rotate(-90 20 ${padTop + plotH / 2})" font-family="IBM Plex Sans, sans-serif" font-size="11" font-weight="600" fill="#111827">${xmlEsc(resultLabel(figure.yAxisTitle))} ${inferredUptake ? '(µmol/m²)' : figure.yAxisUnit ? `(${xmlEsc(figure.yAxisUnit)})` : ''}</text>
   <text x="${padLeft}" y="${height - 16}" font-family="IBM Plex Mono, monospace" font-size="9" fill="#6B7280">Provenance: ${xmlEsc(dataset.provenance)} | Review: ${xmlEsc(dataset.scientificReviewStatus)} | Engine: ${xmlEsc(CALC_ENGINE_VERSION)}</text>
 </svg>`;
 }

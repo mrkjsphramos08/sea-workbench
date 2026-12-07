@@ -1,7 +1,10 @@
 'use client';
+import { projectSurveyDataset } from '../../domain/synthesis/surveyScientificProjection';
+import { surveyUptakeValue, hasDerivedSurveySelection } from '../../domain/synthesis/surveyResultContext';
 
-import { usesLegacySynthesisProjection } from '../../domain/synthesis/synthesisCalculationContext';
+import { usesLegacySynthesisProjection, supportsScientificModels } from '../../domain/synthesis/synthesisCalculationContext';
 
+import { ScientificResultsTable } from '../batch-synthesis/ScientificWorksheet';
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -211,7 +214,7 @@ export function LabReportWorkspace({
 
   // Resolve selected survey datasets (default to active dataset if empty)
   const selectedDatasets: SurveyDataset[] = useMemo(() => {
-    const allDs = effectiveExperiment.surveyDatasets ?? [];
+    const allDs = (effectiveExperiment.surveyDatasets ?? []).map(ds => projectSurveyDataset(effectiveExperiment, ds));
     if (allDs.length === 0) return [];
     if (
       reportConfig.selectedSurveyDatasetIds &&
@@ -227,8 +230,7 @@ export function LabReportWorkspace({
       allDs[0];
     return active ? [active] : [];
   }, [
-    effectiveExperiment.surveyDatasets,
-    effectiveExperiment.activeSurveyDatasetId,
+    effectiveExperiment,
     reportConfig.selectedSurveyDatasetIds,
   ]);
 
@@ -1696,6 +1698,7 @@ export function LabReportWorkspace({
       <div className="w-full overflow-x-auto pb-2 print:overflow-visible print:pb-0">
         <article
           aria-label="A4 Laboratory Report Preview"
+          data-scientific-models={supportsScientificModels(effectiveExperiment) ? '10.4b' : undefined}
           className="print-sheet mx-auto bg-white border border-[#D1D5DB] rounded-[2px] w-full max-w-[210mm] min-h-[297mm] p-5 sm:p-8 lg:p-10 text-[#111827] space-y-6"
         >
         {/* Optional Cover Page Header Block */}
@@ -2335,6 +2338,7 @@ export function LabReportWorkspace({
                           </table>
                         </div>
 
+                        <ScientificResultsTable experiment={effectiveExperiment}/>
                         {/* Trial & Component Results Summary in Report (§19) */}
                         {reportConfig.mode === 'post-experiment' &&
                           trialResultRows.length > 0 && (
@@ -2517,7 +2521,7 @@ export function LabReportWorkspace({
 
                         <div className="text-[11px] text-[#6B7280]">
                           Derived SEA domain outputs (
-                          {calcBoundary.fields.map((f) => f.label).join(', ')}):{' '}
+                          {calcBoundary.fields.filter(f => !supportsScientificModels(effectiveExperiment) || !effectiveExperiment.batch.scientificPlanningBasis || f.resultStatus === 'pending_scientific_review').map((f) => f.label).join(', ')}):{' '}
                           <strong>Pending Independent Scientific Review</strong>{' '}
                           ({reportCalculationEngine}).
                         </div>
@@ -2772,7 +2776,7 @@ export function LabReportWorkspace({
                                               scope="col"
                                               className="py-1.5 px-2 font-semibold text-right"
                                             >
-                                              Uptake (µmol/m²)
+                                              {dataset.measurements.some(hasDerivedSurveySelection) ? 'Recorded Uptake' : 'Uptake (µmol/m²)'}
                                             </th>
                                           </>
                                         )}
@@ -2845,6 +2849,7 @@ export function LabReportWorkspace({
                                                     row.recordedUptakeUmolM2,
                                                     2
                                                   )}
+                                                  {hasDerivedSurveySelection(row) ? ` ${row.uptakeUnit || 'µmol/m²'}` : ''}
                                                 </td>
                                               </>
                                             )}
@@ -3241,7 +3246,7 @@ export function LabReportWorkspace({
                                               ? m.measuredFinalPh -
                                                 m.measuredInitialPh
                                               : null
-                                            : m.recordedUptakeUmolM2,
+                                            : surveyUptakeValue(m),
                                         qualityStatus: m.qualityStatus,
                                       })),
                                       {
@@ -3260,7 +3265,7 @@ export function LabReportWorkspace({
                                         (
                                         {dataset.mode === 'pzc'
                                           ? 'ΔpH (pH)'
-                                          : 'Uptake (µmol/m²)'}
+                                          : `${dataset.measurements.some(hasDerivedSurveySelection) ? 'Inferred Uptake' : 'Uptake'} (µmol/m²)`}
                                         )
                                       </td>
                                       <td className="py-1 px-2 text-right">

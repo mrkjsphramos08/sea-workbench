@@ -140,6 +140,7 @@ function migrateSurveyMeasurement(
   experimentDate: string
 ): SurveyMeasurement {
   return {
+    ...(row.metalBalanceBasis ? { metalBalanceBasis: row.metalBalanceBasis } : {}),
     id: String(row.id ?? `sm-mig-${Math.random().toString(36).slice(2, 8)}`),
     sampleId: typeof row.sampleId === 'string' ? row.sampleId : '',
     sampleGroupId:
@@ -304,7 +305,7 @@ function migrateInstrumentMeasurement(
         ? m.reportedConc
         : null,
     concUnit: typeof m.concUnit === 'string' ? m.concUnit : 'ppm',
-    valueQualifier: resolveEffectiveMeasurementQualifier({
+    valueQualifier: m.valueQualifier ?? resolveEffectiveMeasurementQualifier({
       reportedConc:
         typeof m.reportedConc === 'number' && Number.isFinite(m.reportedConc)
           ? m.reportedConc
@@ -459,6 +460,7 @@ function migrateSurveyDataset(
   const mode = raw.mode ?? raw.config?.mode ?? exp.surveyConfig?.mode ?? 'uptake';
   const config: SurveyConfiguration = {
     mode,
+    ...(raw.config?.uptakeResultSource ? { uptakeResultSource: raw.config.uptakeResultSource } : {}),
     targetSurfaceLoadingM2L: raw.config?.targetSurfaceLoadingM2L ?? null,
     equilibrationTimeMin: raw.config?.equilibrationTimeMin ?? null,
     temperatureC: raw.config?.temperatureC ?? null,
@@ -511,6 +513,7 @@ function migrateSurveyDataset(
     : [];
 
   return {
+    ...(raw.supportAreaBasis ? { supportAreaBasis: raw.supportAreaBasis } : {}),
     id:
       typeof raw.id === 'string' && raw.id
         ? raw.id

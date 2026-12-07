@@ -1,7 +1,7 @@
 export const APP_VERSION = '1.0.0-rc.4';
 export const WORKSPACE_SCHEMA_VERSION = '6.0.0';
 export const EXPERIMENT_DATA_VERSION = '6.0.0';
-export const CALC_ENGINE_VERSION = '1.0.0-rc.4-phase10.3.1';
+export const CALC_ENGINE_VERSION = '1.0.0-rc.4-phase10.4b';
 
 export type ActiveModule =
   | 'library'
@@ -250,7 +250,52 @@ export interface ElementReferenceRecord {
   commonOxidationStates: string;
 }
 
+/** Optional scientific inputs. Absence on legacy records never implies an assumption. */
+export interface ScientificPlanningBasis {
+  revision: '10.4b';
+  solveFor: 'surface_loading' | 'support_mass' | 'adsorption_volume';
+  volumeMode: 'prepared' | 'adsorption' | 'pre_stock';
+  preparedVolumeMl: number | null;
+  initialSampleMl: number | null;
+  targetMode: 'elemental_concentration' | 'individual_density' | 'combined_density';
+  combinedDensityUmolM2: number | null;
+  referenceComponentId: string | null;
+  synthesisMode: 'simultaneous' | 'sequential';
+  concentrationConvention: 'mg_metal_L' | 'dilute_aqueous_ppm' | 'unspecified';
+  additiveVolumes: boolean;
+  /** Pinned plan area: live normalization may refine without changing this plan's feed. */
+  planBetM2G: number | null;
+  planBetSource: string;
+  targetSource: string;
+  bulkPreparationPh: number | null;
+}
+
+export interface PrecursorQuantityBasis {
+  metalAtomsPerFormulaUnit: number | null;
+  compositionRoute: 'identity_purity' | 'elemental_assay' | 'unspecified';
+  compositionFraction: number | null;
+  compositionSource: string;
+  identityConfirmed: boolean;
+}
+
+export interface MetalBalanceBasis {
+  volumeMode: 'prepared' | 'adsorption';
+  preparedVolumeMl: number | null;
+  initialSampleMl: number | null;
+  finalBeforeSampleMl: number | null;
+  finalSampleMl: number | null;
+  equalVolumeNoTransfers: boolean;
+  representativeDissolvedSample: boolean;
+  negligibleCompetingSinks: boolean;
+  concentrationConvention: 'mg_metal_L' | 'dilute_aqueous_ppm' | 'unspecified';
+  filterSequenceUm: number[] | null;
+  deviation: string;
+  specimenState: string;
+  nativeMetalAssessment?: Record<string, { conclusion: 'absent' | 'negligible_supported' | 'unresolved'; source: string }>;
+}
+
 export interface SupportBatchInstanceRecord {
+  nativeElementSymbols?: string[];
   /** Physical batch or lot number (distinguished from general Support catalog identity) */
   batchNo: string;
   commercialGradeNote: string;
@@ -266,6 +311,7 @@ export interface SupportBatchInstanceRecord {
 }
 
 export interface SynthesisMetalComponentRecord {
+  precursorQuantityBasis?: PrecursorQuantityBasis;
   /** Stable internal component UUID */
   id: string;
   /** 1-based component index (1 = primary / reference metal M1) */
@@ -303,6 +349,7 @@ export interface SynthesisMetalComponentRecord {
 }
 
 export interface SynthesisTrialComponentRecord {
+  preparationExecution?: { precursorMassG: number | null; stockAliquotMl: number | null };
   /** Stable reference to SynthesisMetalComponentRecord.id */
   componentId: string;
   /** Element symbol mirror for quick display */
@@ -324,6 +371,7 @@ export interface SynthesisTrialComponentRecord {
 }
 
 export interface SynthesisTrialRecord {
+  metalBalanceBasis?: MetalBalanceBasis;
   /** Stable internal trial UUID */
   id: string;
   /** 1-based trial sequence number */
@@ -362,6 +410,7 @@ export interface SynthesisPostProcessingRecord {
 }
 
 export interface BatchConfiguration {
+  scientificPlanningBasis?: ScientificPlanningBasis;
   supportId: string | null;
   precursorId: string | null;
   supportSnapshot: MaterialSnapshot | null;
@@ -410,6 +459,7 @@ export type SurveyWorkspaceTab =
   | 'interpretation';
 
 export interface SurveyConfiguration {
+  uptakeResultSource?: 'recorded' | 'inferred';
   mode: SurveyMode;
   targetSurfaceLoadingM2L: number | null;
   equilibrationTimeMin: number | null;
@@ -424,6 +474,7 @@ export interface SurveyConfiguration {
 }
 
 export interface SurveyMeasurement {
+  metalBalanceBasis?: MetalBalanceBasis;
   /** Stable internal identifier independent of editable display label */
   id: string;
   sampleId: string;
@@ -577,6 +628,7 @@ export interface ResearchAnnotation {
 }
 
 export interface SurveyDataset {
+  supportAreaBasis?: { experimentLot: boolean; lotIdentity: string; measuredBetM2G: number | null };
   id: string;
   datasetId: string;
   title: string;

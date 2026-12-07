@@ -1,5 +1,6 @@
 'use client';
 
+import { projectSurveyDataset } from '../../domain/synthesis/surveyScientificProjection';
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -122,7 +123,7 @@ export function FiguresComparisonTab({
         if (ds.status === 'Archived') continue;
         items.push({
           experiment: exp,
-          dataset: ds,
+          dataset: projectSurveyDataset(exp, ds),
           refKey: `${exp.uuid}:${ds.id}`,
         });
       }

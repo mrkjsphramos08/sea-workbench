@@ -243,6 +243,7 @@ export interface WorkbenchStore extends WorkspaceStateData {
         | 'scientificReviewStatus'
         | 'notes'
         | 'status'
+        | 'supportAreaBasis'
       >
     >
   ) => void;
@@ -1379,10 +1380,18 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
   updateBatchConfig: (uuid, patch) => {
     const precursors = get().precursors;
     set((state) => ({
-      experiments: updateExperimentInList(state.experiments, uuid, (exp) => ({
-        ...exp,
-        batch: applyBatchConfigurationPatch(exp.batch, patch, precursors),
-      })),
+      experiments: updateExperimentInList(state.experiments, uuid, (exp) => {
+        const batch = applyBatchConfigurationPatch(exp.batch, patch, precursors);
+        const changedBasis = JSON.stringify(exp.batch.scientificPlanningBasis) !== JSON.stringify(batch.scientificPlanningBasis)
+          || JSON.stringify(exp.batch.metalComponents?.map(c => [c.id,c.plannedInitialConcPpm,c.plannedSurfaceDensityUmolM2,c.targetRatioWrtM1,c.precursorQuantityBasis])) !== JSON.stringify(batch.metalComponents?.map(c => [c.id,c.plannedInitialConcPpm,c.plannedSurfaceDensityUmolM2,c.targetRatioWrtM1,c.precursorQuantityBasis]))
+          || exp.batch.supportBatchInstance?.measuredBetSurfaceAreaM2G !== batch.supportBatchInstance?.measuredBetSurfaceAreaM2G;
+        const recent = exp.snapshots?.at(-1);
+        const capture = changedBasis && !(recent?.name === 'Before plan / BET refinement' && Date.now() - Date.parse(recent.capturedAt) < 1000);
+        const snapshots = capture ? [...(exp.snapshots ?? []), createExperimentSnapshotRecord(exp, {
+          snapshotId: generateUuid('snap'), name: 'Before plan / BET refinement', description: 'Original input basis preserved automatically; actual quantities and finalized reports unchanged.'
+        })] : exp.snapshots;
+        return { ...exp, batch, snapshots };
+      }),
     }));
     schedulePersist(get, set);
   },

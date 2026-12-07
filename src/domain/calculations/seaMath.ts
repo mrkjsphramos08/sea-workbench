@@ -1,3 +1,5 @@
+import { buildScientificPlan } from '../synthesis/scientificModelProjection';
+import { surveyUptakeValue, surveyUptakeUnit } from '../synthesis/surveyResultContext';
 /**
  * SEA Workbench — Centralized Scientific Calculation & Numerical Analysis Entry Point (`seaMath.ts`)
  *
@@ -202,11 +204,22 @@ export function evaluateBatchSynthesisBoundary(
     },
   ];
 
+  if (batch.scientificPlanningBasis) {
+    const plan = buildScientificPlan(batch);
+    const primary = plan.rows[0];
+    const precursor = primary?.component.precursorForm === 'stock_solution' ? primary.stockAliquotMl : primary?.saltMassG;
+    [precursor, plan.sizing.surfaceLoading].forEach((v, index) => {
+      if (!v) return;
+      fields[index] = { ...fields[index], value: v.value, unit: v.unit, status: v.value === null ? 'insufficient_inputs' : 'ready',
+        resultStatus: v.value === null ? 'missing_inputs' : 'valid', provenance: 'derived_calculated', reason: v.reason || v.equation };
+    });
+  }
+
   return {
     engineVersion: CALC_ENGINE_VERSION,
-    status: 'unavailable_phase_1',
+    status: batch.scientificPlanningBasis ? 'ready' : 'unavailable_phase_1',
     notice:
-      'Scientific Review Boundary: Automated SEA stoichiometry, precursor dosing, and surface-charging models remain disabled pending independent specialist validation.',
+      batch.scientificPlanningBasis ? 'Reviewed preparation and qualified depletion models available; electrostatic predictions remain deferred.' : 'Scientific Review Boundary: Automated SEA stoichiometry, precursor dosing, and surface-charging models remain disabled pending independent specialist validation.',
     inputCompleteness: {
       hasSupportSnapshot,
       hasPrecursorSnapshot,
@@ -261,8 +274,8 @@ export function buildSurveyChartSeries(
           : null,
         initialConcPpm: row.initialConcPpm,
         finalConcPpm: row.finalConcPpm,
-        recordedUptakeUmolM2: row.recordedUptakeUmolM2,
-        uptakeUnit: row.uptakeUnit || 'µmol/m²',
+        recordedUptakeUmolM2: surveyUptakeValue(row),
+        uptakeUnit: surveyUptakeUnit(row),
         provenance: row.provenance,
         qualityStatus: row.qualityStatus,
         exclusionReason: row.exclusionReason,
@@ -310,10 +323,10 @@ export function analyzeSurveyDataset(
       included
         .filter(
           (r) =>
-            typeof r.recordedUptakeUmolM2 === 'number' &&
-            Number.isFinite(r.recordedUptakeUmolM2)
+            typeof surveyUptakeValue(r) === 'number' &&
+            Number.isFinite(surveyUptakeValue(r))
         )
-        .map((r) => (r.uptakeUnit || 'µmol/m²').trim() || 'µmol/m²')
+        .map((r) => surveyUptakeUnit(r).trim() || 'µmol/m²')
     )
   );
 
@@ -325,7 +338,7 @@ export function analyzeSurveyDataset(
           inputRefs,
           value: {
             validCount: 0,
-            missingCount: included.filter((r) => r.recordedUptakeUmolM2 === null)
+            missingCount: included.filter((r) => surveyUptakeValue(r) === null)
               .length,
             invalidCount: 0,
             mean: null,
@@ -350,7 +363,7 @@ export function analyzeSurveyDataset(
           reviewStatus: 'general_numerical',
         }
       : computeDescriptiveStatistics(
-          included.map((r) => r.recordedUptakeUmolM2),
+          included.map((r) => surveyUptakeValue(r)),
           {
             calculationId: 'survey-uptake-stats',
             unit: distinctUptakeUnits[0] || 'µmol/m²',
@@ -483,3 +496,5 @@ export function evaluateAnalyticalBoundary(
 
 export * from './workflowEngine';
 export * from './researchAnalytics';
+
+export * from './synthesisModels';

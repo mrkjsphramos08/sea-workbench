@@ -1,3 +1,4 @@
+import { surveyUptakeValue, surveyUptakeUnit } from '../synthesis/surveyResultContext';
 import {
   CALC_ENGINE_VERSION,
   DataProvenance,
@@ -250,10 +251,10 @@ export function computeSurveyReplicateGroups(
         activeMembers
           .filter(
             (m) =>
-              typeof m.recordedUptakeUmolM2 === 'number' &&
-              Number.isFinite(m.recordedUptakeUmolM2)
+              typeof surveyUptakeValue(m) === 'number' &&
+              Number.isFinite(surveyUptakeValue(m))
           )
-          .map((m) => (m.uptakeUnit || 'µmol/m²').trim() || 'µmol/m²')
+          .map((m) => surveyUptakeUnit(m).trim() || 'µmol/m²')
       )
     );
 
@@ -266,7 +267,7 @@ export function computeSurveyReplicateGroups(
             value: {
               validCount: 0,
               missingCount: activeMembers.filter(
-                (m) => m.recordedUptakeUmolM2 === null
+                (m) => surveyUptakeValue(m) === null
               ).length,
               invalidCount: 0,
               mean: null,
@@ -291,7 +292,7 @@ export function computeSurveyReplicateGroups(
             reviewStatus: 'general_numerical',
           }
         : computeDescriptiveStatistics(
-            activeMembers.map((m) => m.recordedUptakeUmolM2),
+            activeMembers.map((m) => surveyUptakeValue(m)),
             {
               calculationId: `group-uptake-${sampleGroupId}`,
               unit: uptakeUnits[0] || 'µmol/m²',

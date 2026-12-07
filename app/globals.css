@@ -72,6 +72,24 @@
     background: #FFFFFF !important;
   }
 
+  /* Current model reports scale existing chart viewBoxes to the physical page. */
+  [data-scientific-models="10.4b"].print-sheet {
+    width: 180mm !important;
+    max-width: 100% !important;
+  }
+  [data-scientific-models="10.4b"] .recharts-responsive-container > div {
+    width: 100% !important;
+    height: 100% !important;
+  }
+  [data-scientific-models="10.4b"] .recharts-wrapper {
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+  [data-scientific-models="10.4b"] .recharts-wrapper > svg.recharts-surface {
+    width: 100% !important;
+    height: auto !important;
+  }
+
   .print-avoid-break {
     break-inside: avoid;
     page-break-inside: avoid;

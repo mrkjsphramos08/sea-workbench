@@ -1,3 +1,7 @@
+import { surveyUptakeValue, hasDerivedSurveySelection } from '../../domain/synthesis/surveyResultContext';
+import { buildConsolidatedResearchResults, exportConsolidatedResearchResultsCsv } from '../../domain/synthesis/synthesisWorksheetEngine';
+import { supportsScientificModels } from '../../domain/synthesis/synthesisCalculationContext';
+import { projectSurveyDataset } from '../../domain/synthesis/surveyScientificProjection';
 /**
  * SEA Workbench — Phase 5 Consolidated Research Export Package Builder
  *
@@ -98,13 +102,16 @@ function buildAdvancedStatisticsCsvForExperiment(exp: Experiment): string {
   ];
 
   const rows: string[][] = [];
-  for (const ds of exp.surveyDatasets ?? []) {
+  for (const raw of exp.surveyDatasets ?? []) {
+    const ds = projectSurveyDataset(exp, raw);
+    const inferred = ds.measurements.some(hasDerivedSurveySelection);
+    const formatStat = (value: number | null) => value === null ? '' : inferred ? String(value) : value.toFixed(4);
     const validRows = (ds.measurements ?? []).filter(
       (m) => m.qualityStatus !== 'excluded_by_user'
     );
     const excludedCount = (ds.measurements ?? []).length - validRows.length;
     const uptakeRes = computeAdvancedDescriptiveStatistics(
-      validRows.map((r) => r.recordedUptakeUmolM2),
+      validRows.map((r) => surveyUptakeValue(r)),
       {
         unit: 'µmol/m²',
         containsSynthetic: ds.isDemonstration || exp.isDemonstration,
@@ -121,7 +128,7 @@ function buildAdvancedStatisticsCsvForExperiment(exp: Experiment): string {
     ).data;
 
     for (const [qty, unit, st] of [
-      ['Recorded Metal Uptake', 'µmol/m²', uptakeRes] as const,
+      [inferred ? 'Inferred Solution-Depletion Uptake' : 'Recorded Metal Uptake', 'µmol/m²', uptakeRes] as const,
       ['Measured Final pH', 'pH', phRes] as const,
     ]) {
       if (!st) continue;
@@ -134,25 +141,25 @@ function buildAdvancedStatisticsCsvForExperiment(exp: Experiment): string {
         String(st.count),
         String(st.missingOrNullCount),
         String(st.excludedCount),
-        st.mean !== null ? st.mean.toFixed(4) : '',
-        st.sampleStandardDeviation !== null ? st.sampleStandardDeviation.toFixed(4) : '',
-        st.standardErrorOfMean !== null ? st.standardErrorOfMean.toFixed(4) : '',
-        st.q1 !== null ? st.q1.toFixed(4) : '',
-        st.q2 !== null ? st.q2.toFixed(4) : '',
-        st.q3 !== null ? st.q3.toFixed(4) : '',
-        st.iqr !== null ? st.iqr.toFixed(4) : '',
-        st.mad !== null ? st.mad.toFixed(4) : '',
-        st.percentiles.p5 !== null ? st.percentiles.p5.toFixed(4) : '',
-        st.percentiles.p10 !== null ? st.percentiles.p10.toFixed(4) : '',
-        st.percentiles.p25 !== null ? st.percentiles.p25.toFixed(4) : '',
-        st.percentiles.p50 !== null ? st.percentiles.p50.toFixed(4) : '',
-        st.percentiles.p75 !== null ? st.percentiles.p75.toFixed(4) : '',
-        st.percentiles.p90 !== null ? st.percentiles.p90.toFixed(4) : '',
-        st.percentiles.p95 !== null ? st.percentiles.p95.toFixed(4) : '',
-        st.min !== null ? st.min.toFixed(4) : '',
-        st.max !== null ? st.max.toFixed(4) : '',
-        st.boxPlotSummary.lowerFence !== null ? st.boxPlotSummary.lowerFence.toFixed(4) : '',
-        st.boxPlotSummary.upperFence !== null ? st.boxPlotSummary.upperFence.toFixed(4) : '',
+        formatStat(st.mean),
+        formatStat(st.sampleStandardDeviation),
+        formatStat(st.standardErrorOfMean),
+        formatStat(st.q1),
+        formatStat(st.q2),
+        formatStat(st.q3),
+        formatStat(st.iqr),
+        formatStat(st.mad),
+        formatStat(st.percentiles.p5),
+        formatStat(st.percentiles.p10),
+        formatStat(st.percentiles.p25),
+        formatStat(st.percentiles.p50),
+        formatStat(st.percentiles.p75),
+        formatStat(st.percentiles.p90),
+        formatStat(st.percentiles.p95),
+        formatStat(st.min),
+        formatStat(st.max),
+        formatStat(st.boxPlotSummary.lowerFence),
+        formatStat(st.boxPlotSummary.upperFence),
         String(st.boxPlotSummary.outsideFenceValues.length),
         st.quantileConvention,
       ]);
@@ -264,8 +271,14 @@ export function buildResearchExportPackage(
     'Core experiment metadata, material snapshots, planning record, lifecycle history, and milestones.'
   );
 
+  if (supportsScientificModels(exp) && exp.batch.trials?.some(t => t.metalBalanceBasis)) {
+    const calculated = buildConsolidatedResearchResults([exp], [], [], [], { includeDemo: true }).filter(r => r.resultKind === 'derived_physical_result');
+    addTextFile('synthesis/calculated_results.csv', exportConsolidatedResearchResultsCsv(calculated), 'text/csv', 'Phase10.4B calculated physical quantities, assumptions, blocked reasons and source lineage.');
+  }
+
   // 2. Survey Datasets (CSV measurements, replicate summaries, statistical summaries, saved figure configs)
-  for (const ds of exp.surveyDatasets ?? []) {
+  for (const rawDataset of exp.surveyDatasets ?? []) {
+    const ds = projectSurveyDataset(exp, rawDataset);
     const slug = sanitizeFileSegment(ds.datasetId || ds.id);
     const analysis = analyzeSurveyDataset(ds.measurements, {
       excludeFlagged: ds.analysisConfig.excludeFlaggedInStats,

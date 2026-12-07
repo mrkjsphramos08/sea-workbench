@@ -1,3 +1,5 @@
+import { buildScientificTrialResults } from './scientificModelProjection';
+import { asPercentage } from '../calculations/synthesisModels';
 import {
   AnalyticalReviewStatus,
   AnalyticalSession,
@@ -329,7 +331,9 @@ export function ensureNormalizedSynthesisRecords(
           elementSymbol: elRef?.symbol ?? resolvedSymbol,
           elementName: elRef?.name ?? (comp.elementName || resolvedSymbol),
           atomicWeightGPerMol:
-            elRef?.iupacAtomicWeightGPerMol ?? comp.atomicWeightGPerMol ?? null,
+            batch.scientificPlanningBasis?.revision === '10.4b' || batch.trials?.some(t => t.metalBalanceBasis)
+              ? comp.atomicWeightGPerMol
+              : elRef?.iupacAtomicWeightGPerMol ?? comp.atomicWeightGPerMol ?? null,
         };
       });
   }
@@ -510,7 +514,7 @@ export function applyBatchConfigurationPatch(
   patch: Partial<BatchConfiguration>,
   precursors: Precursor[] = []
 ): BatchConfiguration {
-  const base = ensureNormalizedSynthesisRecords(currentBatch, precursors);
+  const base = ensureNormalizedSynthesisRecords(patch.scientificPlanningBasis ? { ...currentBatch, scientificPlanningBasis: patch.scientificPlanningBasis } : currentBatch, precursors);
   let nextComponents = patch.metalComponents
     ? [...patch.metalComponents]
     : [...(base.metalComponents ?? [])];
@@ -2339,6 +2343,19 @@ export function buildConsolidatedSynthesisSummaryMatrix(
  * ============================================================================ */
 
 export type ConsolidatedResearchResultQuantityKey =
+  | 'calculated_actual_surface_loading'
+  | 'calculated_initial_molar_ratio'
+  | 'calculated_initial_mass_ratio'
+  | 'calculated_apparent_removed_mg'
+  | 'calculated_inferred_uptake_mg'
+  | 'calculated_amount_umol'
+  | 'calculated_density_umol_m2'
+  | 'calculated_loading_wt_pct'
+  | 'calculated_support_loading_pct'
+  | 'calculated_molar_ratio'
+  | 'calculated_mass_ratio'
+  | 'calculated_metal_only_mass_pct'
+  | 'calculated_metal_only_amount_pct'
   | 'recorded_metal_loading_wt_pct'
   | 'recorded_surface_density_umol_m2'
   | 'recorded_deposition_mg'
@@ -2355,7 +2372,7 @@ export interface ConsolidatedResultQuantityMeta {
   label: string;
   shortLabel: string;
   defaultUnit: string;
-  resultKind: 'recorded_result' | 'derived_statistical_summary';
+  resultKind: 'recorded_result' | 'derived_statistical_summary' | 'derived_physical_result';
   decimals: number;
 }
 
@@ -2363,6 +2380,19 @@ export const CONSOLIDATED_RESULT_QUANTITY_META: Record<
   ConsolidatedResearchResultQuantityKey,
   ConsolidatedResultQuantityMeta
 > = {
+  calculated_actual_surface_loading: { key: 'calculated_actual_surface_loading', label: 'Actual Support Surface Loading', shortLabel: 'Actual SL', defaultUnit: 'm²/L', resultKind: 'derived_physical_result', decimals: 3 },
+  calculated_initial_molar_ratio: { key: 'calculated_initial_molar_ratio', label: 'Initial Solution Molar Component/Reference', shortLabel: 'Initial molar ratio', defaultUnit: 'mol/mol', resultKind: 'derived_physical_result', decimals: 3 },
+  calculated_initial_mass_ratio: { key: 'calculated_initial_mass_ratio', label: 'Initial Solution Mass Component/Reference', shortLabel: 'Initial mass ratio', defaultUnit: 'g/g', resultKind: 'derived_physical_result', decimals: 3 },
+  calculated_apparent_removed_mg: { key: 'calculated_apparent_removed_mg', label: 'Apparent Metal Removal', shortLabel: 'Apparent Metal Removal', defaultUnit: 'mg', resultKind: 'derived_physical_result', decimals: 3 },
+  calculated_inferred_uptake_mg: { key: 'calculated_inferred_uptake_mg', label: 'Inferred Solution-Depletion Uptake', shortLabel: 'Inferred Solution-Depletion Uptake', defaultUnit: 'mg', resultKind: 'derived_physical_result', decimals: 3 },
+  calculated_amount_umol: { key: 'calculated_amount_umol', label: 'Inferred Metal Amount', shortLabel: 'Inferred Metal Amount', defaultUnit: 'µmol', resultKind: 'derived_physical_result', decimals: 3 },
+  calculated_density_umol_m2: { key: 'calculated_density_umol_m2', label: 'Inferred Surface Density', shortLabel: 'Inferred Surface Density', defaultUnit: 'µmol/m²', resultKind: 'derived_physical_result', decimals: 3 },
+  calculated_loading_wt_pct: { key: 'calculated_loading_wt_pct', label: 'Inferred Metal + Support Loading', shortLabel: 'Inferred Metal + Support Loading', defaultUnit: 'wt% metal+support', resultKind: 'derived_physical_result', decimals: 3 },
+  calculated_support_loading_pct: { key: 'calculated_support_loading_pct', label: 'Inferred Support-Basis Loading', shortLabel: 'Inferred Support-Basis Loading', defaultUnit: '% metal/support', resultKind: 'derived_physical_result', decimals: 3 },
+  calculated_molar_ratio: { key: 'calculated_molar_ratio', label: 'Inferred Molar Component/Reference', shortLabel: 'Inferred Molar Component/Reference', defaultUnit: 'mol/mol', resultKind: 'derived_physical_result', decimals: 3 },
+  calculated_mass_ratio: { key: 'calculated_mass_ratio', label: 'Inferred Mass Component/Reference', shortLabel: 'Inferred Mass Component/Reference', defaultUnit: 'g/g', resultKind: 'derived_physical_result', decimals: 3 },
+  calculated_metal_only_mass_pct: { key: 'calculated_metal_only_mass_pct', label: 'Inferred Metal-Only Mass Percentage', shortLabel: 'Metal-only mass %', defaultUnit: '% metal-only mass', resultKind: 'derived_physical_result', decimals: 3 },
+  calculated_metal_only_amount_pct: { key: 'calculated_metal_only_amount_pct', label: 'Inferred Metal-Only Amount Percentage', shortLabel: 'Metal-only amount %', defaultUnit: '% metal-only amount', resultKind: 'derived_physical_result', decimals: 3 },
   recorded_metal_loading_wt_pct: {
     key: 'recorded_metal_loading_wt_pct',
     label: 'Recorded Metal Loading',
@@ -2463,6 +2493,7 @@ export type ConsolidatedResultAggregationLevel =
 export type ConsolidatedResultUncertaintyType =
   | 'sample_sd_of_replicates'
   | 'single_observation_no_sd'
+  | 'not_established'
   | 'not_applicable';
 
 export interface ConsolidatedResearchResultRow {
@@ -2493,7 +2524,7 @@ export interface ConsolidatedResearchResultRow {
   precursorName: string;
   quantityKey: ConsolidatedResearchResultQuantityKey;
   quantityLabel: string;
-  resultKind: 'recorded_result' | 'derived_statistical_summary';
+  resultKind: 'recorded_result' | 'derived_statistical_summary' | 'derived_physical_result';
   /** Full-precision stored or verified derived numeric value (null when unavailable/blocked) */
   value: number | null;
   unit: string;
@@ -2532,7 +2563,7 @@ export interface ConsolidatedResearchResultsFilter {
   quantityKey?: ConsolidatedResearchResultQuantityKey | 'all';
   qualifier?: ConsolidatedResultQualifier | 'all';
   reviewStatus?: ScientificReviewStatus | 'all';
-  resultKind?: 'all' | 'recorded_result' | 'derived_statistical_summary';
+  resultKind?: 'all' | 'recorded_result' | 'derived_statistical_summary' | 'derived_physical_result';
   includeEmptyRows?: boolean;
   searchQuery?: string;
 }
@@ -2625,6 +2656,7 @@ export function buildConsolidatedResearchResults(
       includeArchivedTrials,
     });
 
+    const scientificRows = buildScientificTrialResults(exp, trialMatrixRows, allMeasRows);
     const baseShared = {
       calculationEngineVersion: synthesisCalculationVersion(exp),
       projectId: exp.projectId,
@@ -2729,6 +2761,28 @@ export function buildConsolidatedResearchResults(
             return 'missing';
         }
       };
+
+      const scientific = scientificRows.find(x => x.row.trialId === tr.trialId && x.row.componentId === tr.componentId);
+      if (scientific?.basis) {
+        const values = [scientific.apparent, scientific.inferredMass, scientific.amount, scientific.density,
+          scientific.composition.loading, scientific.supportLoading, scientific.composition.molarRatio, scientific.composition.massRatio, scientific.actualSurfaceLoading, scientific.initialComposition.molarRatio, scientific.initialComposition.massRatio, asPercentage(scientific.composition.massFraction, '% metal-only mass'), asPercentage(scientific.composition.amountFraction, '% metal-only amount')];
+        const modelKeys: ConsolidatedResearchResultQuantityKey[] = ['calculated_apparent_removed_mg','calculated_inferred_uptake_mg','calculated_amount_umol','calculated_density_umol_m2','calculated_loading_wt_pct','calculated_support_loading_pct','calculated_molar_ratio','calculated_mass_ratio','calculated_actual_surface_loading','calculated_initial_molar_ratio','calculated_initial_mass_ratio','calculated_metal_only_mass_pct','calculated_metal_only_amount_pct'];
+        modelKeys.forEach((key, index) => {
+          const v = values[index];
+          const ref = normalized.metalComponents?.find(c => c.id === normalized.scientificPlanningBasis?.referenceComponentId);
+          const orientation = [6,7,9,10].includes(index) ? ` ${tr.elementSymbol}/${ref?.elementSymbol ?? 'unassigned reference'}` : '';
+          pushIfEligible({ ...compBase, rowKey: `${exp.uuid}:${tr.trialId}:${tr.componentId}:${key}`, quantityKey: key,
+            quantityLabel: CONSOLIDATED_RESULT_QUANTITY_META[key].label + orientation, resultKind: 'derived_physical_result',
+            value: v.value, unit: v.unit + orientation, qualifier: v.value === null ? 'missing' : 'derived_summary',
+            measurementMethod: tr.initialSummary.distinctMethods.join('; '), reportedValueBasisSummary: scientific.context,
+            aggregationLevel: 'trial_level_record', uncertaintyType: 'not_established', measurementCount: tr.initialSummary.n + tr.finalSummary.n,
+            validReplicateCount: tr.initialSummary.validCount + tr.finalSummary.validCount,
+            excludedOrQualifiedCount: tr.initialSummary.excludedOrQualifiedCount + tr.finalSummary.excludedOrQualifiedCount,
+            sd: null, sem: null, rsdPct: null, summaryNote: v.reason || `${v.equation}; sources: ${v.inputRefs.join('; ')}`,
+            assumptionNote: [...v.assumptions, scientific.basis?.specimenState ?? 'unknown state', 'Scientific model 10.4A rev0.2; uncertainty not established'].join('; '),
+            provenance: isSynthetic ? 'synthetic_demo' : 'derived_calculated' });
+        });
+      }
 
       // Recorded Metal Loading (wt%)
       pushIfEligible({
@@ -3214,7 +3268,7 @@ export interface ConsolidatedResultComparisonPoint {
   sem: number | null;
   unit: string;
   validReplicateCount: number;
-  resultKind: 'recorded_result' | 'derived_statistical_summary';
+  resultKind: 'recorded_result' | 'derived_statistical_summary' | 'derived_physical_result';
   measurementMethod: string;
   reportedValueBasisSummary: string;
   aggregationLevel: ConsolidatedResultAggregationLevel;

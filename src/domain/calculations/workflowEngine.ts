@@ -1,3 +1,4 @@
+import { surveyUptakeValue, hasDerivedSurveySelection } from '../synthesis/surveyResultContext';
 /**
  * SEA Workbench — Phase 5 Integrated Research Workflow & Data Integrity Engine
  *
@@ -445,7 +446,8 @@ export function computeSurveyDatasetContentHash(dataset: SurveyDataset): string 
       phf: m.measuredFinalPh,
       ci: m.initialConcPpm,
       cf: m.finalConcPpm,
-      u: m.recordedUptakeUmolM2,
+      u: surveyUptakeValue(m),
+      ...(hasDerivedSurveySelection(m) ? { source: 'inferred-10.4b' } : {}),
       uu: m.uptakeUnit ?? 'µmol/m²',
       cu: m.concUnit ?? 'ppm',
       q: m.qualityStatus,

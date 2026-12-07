@@ -1,5 +1,6 @@
 'use client';
 
+import { surveyUptakeValue } from '../../domain/synthesis/surveyResultContext';
 import React, { useMemo, useRef } from 'react';
 import { Download } from 'lucide-react';
 import {
@@ -254,7 +255,7 @@ export function ScientificSurveyChart({
   const missingUptakeCount = measurements.filter(
     (m) =>
       m.qualityStatus !== 'excluded_by_user' &&
-      (m.measuredFinalPh === null || m.recordedUptakeUmolM2 === null)
+      (m.measuredFinalPh === null || surveyUptakeValue(m) === null)
   ).length;
 
   const missingPzcCount = measurements.filter(

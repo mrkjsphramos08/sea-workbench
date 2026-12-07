@@ -1,3 +1,4 @@
+import { scientificInputErrors } from './scientificInputs';
 import {
   Experiment,
   WORKSPACE_SCHEMA_VERSION,
@@ -147,6 +148,8 @@ export function validateWorkspaceState(
           seenIds.add(key);
         }
       }
+
+      errors.push(...scientificInputErrors(exp));
 
       if (typeof exp.title !== 'string') {
         errors.push(`Experiment "${String(exp.experimentId ?? i)}" is missing a title.`);

@@ -18,3 +18,8 @@ export function usesLegacySynthesisProjection(experiment: Experiment): boolean {
 export function synthesisCalculationVersion(experiment: Experiment): string {
   return frozenEngineVersions.get(experiment) ?? CALC_ENGINE_VERSION;
 }
+
+export function supportsScientificModels(experiment: Experiment): boolean {
+  const captured = frozenEngineVersions.get(experiment);
+  return !captured || captured === '1.0.0-rc.4-phase10.4b';
+}

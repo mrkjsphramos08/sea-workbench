@@ -1,5 +1,6 @@
 'use client';
 
+import { projectSurveyDataset } from '../../domain/synthesis/surveyScientificProjection';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
@@ -83,6 +84,7 @@ export interface UptakeSurveyWorkspaceProps {
         | 'scientificReviewStatus'
         | 'notes'
         | 'status'
+        | 'supportAreaBasis'
       >
     >
   ) => void;
@@ -222,6 +224,7 @@ export function UptakeSurveyWorkspace(props: UptakeSurveyWorkspaceProps) {
     setNewDatasetModalOpen(false);
   };
 
+  const derivedDataset = activeDataset ? projectSurveyDataset(experiment, activeDataset) : null;
   if (!activeDataset) {
     return (
       <div className="p-8 bg-white border border-[#E5E7EB] rounded-[8px] text-center space-y-3">
@@ -250,6 +253,8 @@ export function UptakeSurveyWorkspace(props: UptakeSurveyWorkspaceProps) {
       <div className="bg-white border border-[#E5E7EB] rounded-[6px] px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0 flex-1">
           <h1 className="sr-only">Survey Data — {experiment.experimentId}</h1>
+          <label className="text-xs">Survey BET source <select aria-label="Survey BET source" className="border rounded h-7 text-xs" value={activeDataset.supportAreaBasis?.experimentLot ? 'lot' : 'snapshot'} onChange={e => props.onUpdateDatasetMeta(activeDataset.id, { supportAreaBasis: { experimentLot: e.target.value === 'lot', lotIdentity: experiment.batch.supportBatchInstance?.batchNo ?? '', measuredBetM2G: null } })}><option value="snapshot">Captured supplier / survey area</option><option value="lot">Linked experiment lot BET</option></select></label>
+          <label className="text-xs">Uptake source <select aria-label="Survey uptake source" className="border rounded h-7 text-xs" value={activeDataset.config.uptakeResultSource ?? 'recorded'} onChange={e => props.onUpdateConfig({ uptakeResultSource: e.target.value as 'recorded' | 'inferred' })}><option value="recorded">Recorded</option><option value="inferred">Live inferred (source-linked)</option></select></label>
           <select
             aria-label="Select survey dataset"
             value={activeDataset.id}
@@ -530,7 +535,7 @@ export function UptakeSurveyWorkspace(props: UptakeSurveyWorkspaceProps) {
         {activeTab === 'analysis' && (
           <StatisticalAnalysisTab
             experiment={experiment}
-            dataset={activeDataset}
+            dataset={derivedDataset ?? activeDataset}
             onUpdateAnalysisConfig={props.onUpdateAnalysisConfig}
             onCreateReplicateGroup={props.onCreateReplicateGroup}
             onRenameReplicateGroup={props.onRenameReplicateGroup}
@@ -547,7 +552,7 @@ export function UptakeSurveyWorkspace(props: UptakeSurveyWorkspaceProps) {
           <FiguresComparisonTab
             experiment={experiment}
             allExperiments={props.allExperiments}
-            dataset={activeDataset}
+            dataset={derivedDataset ?? activeDataset}
             onUpdateFigureConfig={props.onUpdateFigureConfig}
             onSaveFigurePreset={props.onSaveFigurePreset}
             onLoadFigurePreset={props.onLoadFigurePreset}

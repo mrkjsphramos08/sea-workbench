@@ -1,3 +1,4 @@
+import { hasDerivedSurveySelection, surveyUptakeValue } from '../../domain/synthesis/surveyResultContext';
 import {
   APP_VERSION,
   CalibrationStandard,
@@ -112,6 +113,7 @@ export function exportSurveyMeasurementsCsv(
   rows: SurveyMeasurement[],
   datasetMeta?: Pick<SurveyDataset, 'datasetId' | 'title' | 'mode'>
 ): string {
+  const derived = rows.some(hasDerivedSurveySelection);
   const mode = datasetMeta?.mode ?? experiment.surveyConfig.mode;
   const headers = [
     'Experiment_ID',
@@ -136,6 +138,7 @@ export function exportSurveyMeasurementsCsv(
     'Linked_Final_Analytical_UUID',
     'Measurement_Date',
     'Notes',
+    ...(derived ? ['Application_Inferred_Uptake_umol_m2'] : []),
   ];
 
   const dataRows = rows.map((r) => [
@@ -161,6 +164,7 @@ export function exportSurveyMeasurementsCsv(
     r.linkedFinalMeasurementId,
     r.measurementDate,
     r.notes,
+    ...(derived ? [surveyUptakeValue(r)] : []),
   ]);
 
   return buildCsv(headers, dataRows);
@@ -233,7 +237,7 @@ export function exportStatisticalAnalysisCsv(
   dataset: Pick<
     SurveyDataset,
     'datasetId' | 'title' | 'mode' | 'provenance' | 'scientificReviewStatus'
-  >,
+  > & Partial<Pick<SurveyDataset, 'measurements'>>,
   analysis: SurveyDatasetAnalysis
 ): string {
   const headers = [
@@ -265,7 +269,7 @@ export function exportStatisticalAnalysisCsv(
     { label: 'Measured Initial pH', stat: analysis.initialPhStats },
     { label: 'Measured Final pH', stat: analysis.finalPhStats },
     { label: 'Recorded Delta pH (pHf - pHi)', stat: analysis.deltaPhStats },
-    { label: 'Recorded Metal Uptake', stat: analysis.uptakeStats },
+    { label: dataset.measurements?.some(hasDerivedSurveySelection) ? 'Inferred Metal Uptake' : 'Recorded Metal Uptake', stat: analysis.uptakeStats },
   ];
 
   const dataRows = rows.map(({ label, stat }) => [
