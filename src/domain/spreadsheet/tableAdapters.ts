@@ -691,6 +691,9 @@ export function buildVisibleSurveyGridColumns(params: {
 
 export type AnalyticalGridColId =
   | 'sampleId'
+  | 'parentSample'
+  | 'trial'
+  | 'component'
   | 'analyte'
   | 'stage'
   | 'replicate'
@@ -709,6 +712,8 @@ export interface AnalyticalAdapterContext {
   session: AnalyticalSession;
   concHeaderUnit: string;
   signalHeaderUnit: string;
+  trialLabelByRowId?: Map<string, string>;
+  componentLabelByRowId?: Map<string, string>;
 }
 
 const SAMPLE_STAGE_LOOKUP: Record<string, SampleStage> = {
@@ -763,7 +768,7 @@ function formatAnalyticalConcCopyValue(row: InstrumentMeasurement): string {
 }
 
 export function buildVisibleAnalyticalGridColumns(params: {
-  visibleCols: Record<Exclude<AnalyticalGridColId, 'sampleId'>, boolean>;
+  visibleCols: Partial<Record<Exclude<AnalyticalGridColId, 'sampleId'>, boolean>>;
   concHeaderUnit: string;
   signalHeaderUnit: string;
   validationBounds?: Partial<GridNumericValidationBounds>;
@@ -810,6 +815,70 @@ export function buildVisibleAnalyticalGridColumns(params: {
       };
     },
   });
+
+  if (visibleCols.parentSample) {
+    cols.push({
+      colId: 'parentSample',
+      label: 'Parent / Batch Sample ID',
+      unit: null,
+      kind: 'text',
+      editable: true,
+      allowFillDown: true,
+      getEditValue: (row) => row.linkedSurveySampleId ?? '',
+      getCopyValue: (row) => row.linkedSurveySampleId ?? '',
+      parseAndValidate: (rawText, row) => {
+        const res = normalizeTextCell(rawText);
+        if (!res.ok) return { ok: false, error: res.error, rawValue: rawText };
+        const cur = row.linkedSurveySampleId ?? '';
+        const isNoOp = cur === res.value;
+        return {
+          ok: true,
+          patch: { linkedSurveySampleId: res.value },
+          previous: { linkedSurveySampleId: cur },
+          displayOld: cur || '—',
+          displayNew: res.value || '—',
+          isOverwrite: !isNoOp && cur.trim().length > 0,
+          isNoOp,
+        };
+      },
+    });
+  }
+
+  if (visibleCols.trial) {
+    cols.push({
+      colId: 'trial',
+      label: 'Trial',
+      unit: null,
+      kind: 'readonly',
+      editable: false,
+      allowFillDown: false,
+      getEditValue: (row, ctx) => ctx?.trialLabelByRowId?.get(row.id) ?? '',
+      getCopyValue: (row, ctx) => ctx?.trialLabelByRowId?.get(row.id) ?? '',
+      parseAndValidate: (rawText) => ({
+        ok: false,
+        error: 'Trial linkage is managed from Synthesis Planning (3. Trials / 4. Results).',
+        rawValue: rawText,
+      }),
+    });
+  }
+
+  if (visibleCols.component) {
+    cols.push({
+      colId: 'component',
+      label: 'Component',
+      unit: null,
+      kind: 'readonly',
+      editable: false,
+      allowFillDown: false,
+      getEditValue: (row, ctx) => ctx?.componentLabelByRowId?.get(row.id) ?? '',
+      getCopyValue: (row, ctx) => ctx?.componentLabelByRowId?.get(row.id) ?? '',
+      parseAndValidate: (rawText) => ({
+        ok: false,
+        error: 'Component linkage is managed from Synthesis Planning (3. Trials / 4. Results).',
+        rawValue: rawText,
+      }),
+    });
+  }
 
   if (visibleCols.analyte) {
     cols.push({

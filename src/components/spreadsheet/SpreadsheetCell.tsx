@@ -93,7 +93,21 @@ export function SpreadsheetCell({
       aria-readonly={isReadOnly ? true : undefined}
       aria-selected={isSelected ? true : undefined}
       aria-invalid={editError && isEditing ? true : undefined}
-      onMouseDown={(e) => onMouseDown(coord, e)}
+      onMouseDown={(e) => {
+        const target = e.target as HTMLElement | null;
+        const isInteractiveChild = Boolean(
+          target &&
+            (target.closest('button') ||
+              target.closest('a') ||
+              target.closest('[data-grid-embedded="true"]') ||
+              target.tagName === 'SELECT' ||
+              target.tagName === 'INPUT')
+        );
+        if (!isInteractiveChild && !isEditing) {
+          e.currentTarget.focus({ preventScroll: true });
+        }
+        onMouseDown(coord, e);
+      }}
       onMouseEnter={() => onMouseEnter(coord)}
       onDoubleClick={() => {
         if (!isReadOnly && onDoubleClick) {

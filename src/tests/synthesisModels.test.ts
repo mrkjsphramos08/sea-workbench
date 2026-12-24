@@ -177,3 +177,16 @@ test('New and hotfix finalized contexts and research packages retain captured ca
   assert.equal(projected(resolveFinalizedReportContext(f.exp,{...report,snapshotId:old.snapshotId},[f.exp]).effectiveExperiment).length,0);
   assert.equal(buildResearchExportPackage(f.exp,{snapshot:old}).manifest.includedFiles.some(x=>x.path==='synthesis/calculated_results.csv'),false);
 });
+test('Phase 3 F-13: routine draft batch edits do not create automatic snapshots, while status promotion Draft -> In Progress does',()=>{
+  const f=scientificFixture();
+  f.exp.status='Draft';
+  f.exp.snapshots=[];
+  useWorkbenchStore.setState({...f.workspace,experiments:[f.exp],activeExperimentUuid:f.exp.uuid});
+  useWorkbenchStore.getState().updateBatchConfig(f.exp.uuid,{actualSurfaceLoadingM2L:1200,actualSupportMassG:1.5});
+  assert.equal(useWorkbenchStore.getState().experiments[0].snapshots?.length ?? 0,0);
+  useWorkbenchStore.getState().updateExperimentMeta(f.exp.uuid,{status:'In Progress'});
+  const snaps=useWorkbenchStore.getState().experiments[0].snapshots ?? [];
+  assert.equal(snaps.length,1);
+  assert.equal(snaps[0].payload.status,'Draft');
+});
+

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   Filter,
@@ -10,6 +10,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Download,
+  Image as ImageIcon,
   Plus,
   Trash2,
   Bookmark,
@@ -70,7 +71,11 @@ import {
   evaluateLiteratureResearchComparison,
 } from '../../domain/literature/literatureEngine';
 import { createInitialCuratedLiteratureDatabase } from '../../data/literature/curatedSeaLiterature';
-import { triggerTextDownload } from '../../services/import-export/backup';
+import {
+  exportChartContainerToPng,
+  exportChartContainerToSvg,
+  triggerTextDownload,
+} from '../../services/import-export/backup';
 import { useWorkbenchStore } from '../../store/useWorkbenchStore';
 import {
   Badge,
@@ -153,6 +158,70 @@ const ERROR_BAR_MODE_LABELS: Record<ErrorBarMode, string> = {
   none: 'No Error Bars',
 };
 
+function generateNiceAxisTicks(
+  rawMin: number,
+  rawMax: number,
+  targetTickCount = 6
+): { ticks: number[]; domainMin: number; domainMax: number; decimals: number } {
+  let min = rawMin;
+  let max = rawMax;
+  if (!Number.isFinite(min) || !Number.isFinite(max)) {
+    return { ticks: [0, 0.5, 1], domainMin: 0, domainMax: 1, decimals: 1 };
+  }
+  if (Math.abs(max - min) < 1e-9) {
+    const delta = Math.max(Math.abs(min) * 0.2, 0.5);
+    min -= delta;
+    max += delta;
+  }
+  const range = max - min;
+  const roughStep = range / Math.max(2, targetTickCount - 1);
+  const mag = Math.pow(10, Math.floor(Math.log10(roughStep)));
+  const normalized = roughStep / mag;
+  const niceNorm =
+    normalized <= 1
+      ? 1
+      : normalized <= 2
+        ? 2
+        : normalized <= 2.5
+          ? 2.5
+          : normalized <= 5
+            ? 5
+            : 10;
+  const step = niceNorm * mag;
+  const domainMin = Math.floor(min / step) * step;
+  const domainMax = Math.ceil(max / step) * step;
+  const decimals = Math.max(
+    0,
+    Math.min(4, -Math.floor(Math.log10(step)) + (niceNorm === 2.5 ? 1 : 0))
+  );
+  const ticks: number[] = [];
+  for (let v = domainMin; v <= domainMax + step * 1e-6; v += step) {
+    const rounded = Number(v.toFixed(decimals + 2));
+    ticks.push(Object.is(rounded, -0) ? 0 : rounded);
+    if (ticks.length > 16) break;
+  }
+  return { ticks, domainMin, domainMax, decimals };
+}
+
+function formatComparisonAxisTitle(label: string, unit?: string | null): string {
+  const cleanLabel = (label || '').trim();
+  const cleanUnit = (unit || '').trim();
+  if (!cleanUnit) return cleanLabel;
+  if (
+    cleanLabel.toLowerCase().includes(`(${cleanUnit.toLowerCase()})`) ||
+    cleanLabel.toLowerCase().includes(`, ${cleanUnit.toLowerCase()})`)
+  ) {
+    return cleanLabel;
+  }
+  if (
+    cleanUnit.toLowerCase() === 'ph' &&
+    (/\bpH\b/i.test(cleanLabel) || /pH_f|pH_i|ΔpH/i.test(cleanLabel))
+  ) {
+    return cleanLabel;
+  }
+  return `${cleanLabel} (${cleanUnit})`;
+}
+
 export function ResearchAnalyticsWorkspace() {
   const experiments = useWorkbenchStore((s) => s.experiments);
   const projects = useWorkbenchStore((s) => s.projects);
@@ -218,6 +287,7 @@ export function ResearchAnalyticsWorkspace() {
     useState<ErrorBarMode>('sd');
   const [comparisonPresetName, setComparisonPresetName] = useState('');
   const [comparisonPresetDesc, setComparisonPresetDesc] = useState('');
+  const comparisonBoxPlotRef = useRef<HTMLDivElement | null>(null);
 
   // Phase 9.2 Literature Comparison Scope — defaults strictly to 'my_research' (literature excluded)
   const [analyticsLiteratureScope, setAnalyticsLiteratureScope] =
@@ -2116,10 +2186,51 @@ export function ResearchAnalyticsWorkspace() {
             <CardHeader
               title={`Cross-Series Distribution & Interval Comparison — ${compatibilityReport.quantityLabel}`}
               subtitle="Displays 5-number box-plot summary (Min, Q1, Median Q2, Q3, Max, 1.5×IQR fences) and Mean ± Interval bars per series"
+              action={
+                <div className="inline-flex items-center gap-1.5">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() =>
+                      exportChartContainerToSvg(
+                        comparisonBoxPlotRef.current,
+                        `sea-comparison-${comparisonQuantity}.svg`,
+                        {
+                          title: `Cross-Series Comparison — ${compatibilityReport.quantityLabel}`,
+                          subtitle: `5-number box-plot summary · Mean ± ${comparisonErrorBarMode.toUpperCase()}`,
+                        }
+                      )
+                    }
+                  >
+                    <Download className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    SVG
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() =>
+                      exportChartContainerToPng(
+                        comparisonBoxPlotRef.current,
+                        `sea-comparison-${comparisonQuantity}.png`,
+                        {
+                          title: `Cross-Series Comparison — ${compatibilityReport.quantityLabel}`,
+                          subtitle: `5-number box-plot summary · Mean ± ${comparisonErrorBarMode.toUpperCase()}`,
+                        }
+                      )
+                    }
+                  >
+                    <ImageIcon className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    PNG (2x)
+                  </Button>
+                </div>
+              }
             />
             <CardBody>
               <div className="space-y-4">
-                <div className="overflow-x-auto border border-[#E5E7EB] bg-white p-4">
+                <div
+                  ref={comparisonBoxPlotRef}
+                  className="overflow-x-auto border border-[#E5E7EB] bg-white p-4"
+                >
                   {(() => {
                       const validSeries =
                         compatibilityReport.seriesSummaries.filter(
@@ -2134,25 +2245,41 @@ export function ResearchAnalyticsWorkspace() {
                         );
                       }
 
-                      const allMins = validSeries
-                        .map((s) => s.stats.min)
-                        .filter((v): v is number => v !== null);
-                      const allMaxs = validSeries
-                        .map((s) => s.stats.max)
-                        .filter((v): v is number => v !== null);
-                      const globalMin = Math.min(...allMins);
-                      const globalMax = Math.max(...allMaxs);
-                      const pad = Math.max(
-                        0.1,
-                        (globalMax - globalMin) * 0.15 || 1
-                      );
-                      const domainMin = globalMin - pad;
-                      const domainMax = globalMax + pad;
+                      const allBounds: number[] = [];
+                      for (const s of validSeries) {
+                        if (s.stats.min !== null) allBounds.push(s.stats.min);
+                        if (s.stats.max !== null) allBounds.push(s.stats.max);
+                        const half =
+                          comparisonErrorBarMode === 'sd'
+                            ? s.stats.sampleStandardDeviation
+                            : comparisonErrorBarMode === 'sem'
+                              ? s.stats.standardErrorOfMean
+                              : comparisonErrorBarMode === 'recorded_uncertainty'
+                                ? s.meanrecordedUncertainty
+                                : null;
+                        if (s.stats.mean !== null && half !== null && half > 0) {
+                          allBounds.push(s.stats.mean - half, s.stats.mean + half);
+                        }
+                      }
+                      const rawMin = Math.min(...allBounds);
+                      const rawMax = Math.max(...allBounds);
+                      const { ticks, domainMin, domainMax, decimals } =
+                        generateNiceAxisTicks(rawMin, rawMax, 6);
                       const span = Math.max(1e-6, domainMax - domainMin);
+                      const primaryUnit =
+                        validSeries.find((s) => s.unit)?.unit ??
+                        getComparisonQuantityMeta(comparisonQuantity).defaultUnit;
+                      const xAxisTitle = formatComparisonAxisTitle(
+                        compatibilityReport.quantityLabel,
+                        primaryUnit
+                      );
 
                       const svgW = 860;
                       const rowH = 54;
-                      const svgH = 60 + validSeries.length * rowH;
+                      const topPad = 20;
+                      const bottomPad = 56;
+                      const plotH = Math.max(60, validSeries.length * rowH + 10);
+                      const svgH = topPad + plotH + bottomPad;
                       const leftPad = 240;
                       const rightPad = 40;
                       const plotW = svgW - leftPad - rightPad;
@@ -2162,47 +2289,65 @@ export function ResearchAnalyticsWorkspace() {
                       return (
                         <svg
                           viewBox={`0 0 ${svgW} ${svgH}`}
-                          className="w-full h-auto max-h-[420px]"
+                          className="w-full h-auto max-h-[440px]"
                           role="img"
-                          aria-label="Cross-experiment box plot and uncertainty interval comparison"
+                          aria-label={`Cross-experiment box plot and uncertainty interval comparison for ${xAxisTitle}`}
                         >
                           <rect
                             x={leftPad}
-                            y={20}
+                            y={topPad}
                             width={plotW}
-                            height={svgH - 50}
+                            height={plotH}
                             fill="#F8F9FA"
                             stroke="#E5E7EB"
                           />
-                          {[0, 0.25, 0.5, 0.75, 1].map((t) => {
-                            const v = domainMin + span * t;
+                          {ticks.map((v, idx) => {
                             const x = toX(v);
                             return (
-                              <g key={t}>
+                              <g key={`${v}-${idx}`}>
                                 <line
                                   x1={x}
-                                  y1={20}
+                                  y1={topPad}
                                   x2={x}
-                                  y2={svgH - 30}
+                                  y2={topPad + plotH}
                                   stroke="#E5E7EB"
                                   strokeDasharray="3 3"
                                 />
+                                <line
+                                  x1={x}
+                                  y1={topPad + plotH}
+                                  x2={x}
+                                  y2={topPad + plotH + 4}
+                                  stroke="#9CA3AF"
+                                />
                                 <text
                                   x={x}
-                                  y={svgH - 12}
+                                  y={topPad + plotH + 17}
                                   textAnchor="middle"
-                                  fontSize="10"
+                                  fontSize="10.5"
                                   fontFamily="IBM Plex Mono, monospace"
                                   fill="#4B5563"
                                 >
-                                  {v.toFixed(2)}
+                                  {v.toFixed(decimals)}
                                 </text>
                               </g>
                             );
                           })}
 
+                          {/* Explicit X-axis title with physical units */}
+                          <text
+                            x={leftPad + plotW / 2}
+                            y={svgH - 10}
+                            textAnchor="middle"
+                            fontSize="11.5"
+                            fontWeight="600"
+                            fill="#111827"
+                          >
+                            {xAxisTitle}
+                          </text>
+
                           {validSeries.map((ser, idx) => {
-                            const cy = 46 + idx * rowH;
+                            const cy = topPad + 28 + idx * rowH;
                             const bp = ser.stats.boxPlotSummary;
                             const q1X = bp.q1 !== null ? toX(bp.q1) : null;
                             const q3X = bp.q3 !== null ? toX(bp.q3) : null;
@@ -2359,7 +2504,7 @@ export function ResearchAnalyticsWorkspace() {
           <Card>
             <CardHeader
               title="Advanced Descriptive Statistics & Non-Parametric Dispersion Summary"
-              subtitle="Reports sample size, missing/excluded counts, Mean, SD, SEM, Q1, Median (Q2), Q3, IQR, MAD, and P5–P95 percentiles"
+              subtitle="Reports sample size, missing/excluded counts, Mean, SD, SEM, Q1, Median (Q2), Q3, IQR, MAD, and P10–P90 percentiles"
             />
             <div
               tabIndex={0}
@@ -2899,9 +3044,9 @@ export function ResearchAnalyticsWorkspace() {
             interchangeable or fabricates instrument uncertainty budgets.
           </NoticeBanner>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="space-y-6">
             {/* Record Externally Supplied Measurement Uncertainty Form */}
-            <div className="lg:col-span-5 min-w-0">
+            <div className="min-w-0">
               <Card>
                 <CardHeader
                   title="Record Externally Supplied Measurement Uncertainty"
@@ -3142,7 +3287,7 @@ export function ResearchAnalyticsWorkspace() {
             </div>
 
             {/* General Mathematical Uncertainty Propagation Calculator (§8.3) */}
-            <div className="lg:col-span-7 min-w-0">
+            <div className="min-w-0">
               <Card>
                 <CardHeader
                   title="General Mathematical Uncertainty Propagation Calculator"
@@ -3211,8 +3356,9 @@ export function ResearchAnalyticsWorkspace() {
                     </div>
                   </div>
 
-                  {/* Terms Editor */}
-                  <div className="space-y-2">
+                  {/* Terms Editor (full-width below xl:, 65/35 split on xl: beside Propagated Result) */}
+                  <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)] gap-5 items-start">
+                  <div className="space-y-2 min-w-0">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold text-[#111827]">
                         Input Quantity Terms (x<sub>i</sub>, u(x<sub>i</sub>),
@@ -3437,9 +3583,8 @@ export function ResearchAnalyticsWorkspace() {
                         </tbody>
                       </table>
                     </div>
-                  </div>
 
-                  {/* Optional Pairwise Correlation Input */}
+                    {/* Optional Pairwise Correlation Input */}
                   {propTerms.length >= 2 && (
                     <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 bg-[#F8F9FA] border border-[#E5E7EB] rounded-[6px]">
                       <label
@@ -3461,8 +3606,10 @@ export function ResearchAnalyticsWorkspace() {
                       />
                     </div>
                   )}
+                  </div>
 
                   {/* Propagation Output Summary */}
+                  <div className="min-w-0">
                   {propagationResult.data ? (
                     <div className="p-3.5 bg-[#EFF6FF] border border-[#BFDBFE] rounded-[6px] space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3474,7 +3621,7 @@ export function ResearchAnalyticsWorkspace() {
                         <Badge variant="info">First-Order Taylor</Badge>
                       </div>
 
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono tabular-nums">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-2 gap-2.5 font-mono tabular-nums">
                         <div className="bg-white p-2 border border-[#DBEAFE] rounded-[4px]">
                           <div className="text-[10px] text-[#6B7280]">
                             Combined Value (y)
@@ -3514,7 +3661,7 @@ export function ResearchAnalyticsWorkspace() {
                           </div>
                           <div className="text-sm font-semibold text-[#1E3A8A]">
                             {propagationResult.data.expandedUncertainty !== null
-                              ? `±${propagationResult.data.expandedUncertainty.toFixed(4)}`
+                              ? `±${propagationResult.data.expandedUncertainty.toFixed(4)}${propagationResult.data.unit ? ` ${propagationResult.data.unit}` : ''}`
                               : 'Not applied'}
                           </div>
                         </div>
@@ -3564,6 +3711,8 @@ export function ResearchAnalyticsWorkspace() {
                       {(propagationResult.warnings || []).join(' ')}
                     </NoticeBanner>
                   )}
+                  </div>
+                  </div>
                 </CardBody>
               </Card>
             </div>
@@ -3960,9 +4109,9 @@ export function ResearchAnalyticsWorkspace() {
                                 setMatrixSortDir('asc');
                               }
                             }}
-                            className={`py-2.5 px-3 font-mono text-[11px] font-medium text-[#4B5563] whitespace-nowrap cursor-pointer hover:text-[#111827] select-none ${
+                            className={`py-2 px-2.5 font-mono text-[11px] font-medium text-[#4B5563] whitespace-nowrap cursor-pointer hover:text-[#111827] select-none ${
                               isStickyId
-                                ? 'sticky left-0 z-20 bg-[#F3F4F6] border-r border-[#E5E7EB]'
+                                ? 'sticky left-0 z-20 bg-[#F3F4F6] border-r border-[#E5E7EB] shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)]'
                                 : ''
                             }`}
                           >
@@ -3989,7 +4138,7 @@ export function ResearchAnalyticsWorkspace() {
                             return (
                               <td
                                 key={colId}
-                                className="py-2 px-3 font-mono font-semibold whitespace-nowrap sticky left-0 z-10 bg-white border-r border-[#E5E7EB]"
+                                className="py-1.5 px-2.5 font-mono font-semibold whitespace-nowrap sticky left-0 z-10 bg-white border-r border-[#E5E7EB] shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)]"
                               >
                                 <button
                                   type="button"
@@ -4020,7 +4169,7 @@ export function ResearchAnalyticsWorkspace() {
                             return (
                               <td
                                 key={colId}
-                                className="py-2 px-3 whitespace-nowrap"
+                                className="py-1.5 px-2.5 whitespace-nowrap"
                               >
                                 {row.isSynthetic ? (
                                   <Badge variant="demo">Synthetic Demo</Badge>
@@ -4035,7 +4184,7 @@ export function ResearchAnalyticsWorkspace() {
                           return (
                             <td
                               key={colId}
-                              className={`py-2 px-3 whitespace-nowrap ${
+                              className={`py-1.5 px-2.5 whitespace-nowrap ${
                                 isNumeric
                                   ? 'font-mono tabular-nums text-right'
                                   : ''

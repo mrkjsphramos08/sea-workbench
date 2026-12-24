@@ -78,6 +78,8 @@ import {
   PastePreviewModal,
 } from '../../components/spreadsheet/PastePreviewModal';
 
+import { buildIntegratedTrialMeasurementRows } from '../../domain/synthesis/synthesisWorksheetEngine';
+
 const SAMPLE_STAGES: SampleStage[] = [
   'Initial',
   'Final',
@@ -88,7 +90,15 @@ const SAMPLE_STAGES: SampleStage[] = [
   'User-Defined',
 ];
 
-type SortField = 'sampleId' | 'analyte' | 'stage' | 'reportedConc' | 'rawSignal' | 'dilutionFactor';
+type SortField =
+  | 'manual'
+  | 'sampleId'
+  | 'parentSample'
+  | 'analyte'
+  | 'stage'
+  | 'reportedConc'
+  | 'rawSignal'
+  | 'dilutionFactor';
 
 export interface SampleMeasurementsTabProps {
   experiment: Experiment;
@@ -97,6 +107,7 @@ export interface SampleMeasurementsTabProps {
   activeCalDataset?: CalibrationDataset | null;
   calibrationAnalysis?: CalibrationDatasetAnalysis | null;
   highlightRecordId?: string | null;
+  requestedSampleFilter?: string | null;
   navigationNonce?: number;
   onNavigateToContext?: (target: {
     module: ActiveModule;
@@ -149,6 +160,9 @@ export interface SampleMeasurementsTabProps {
 }
 
 type AnalyticalColumnKey =
+  | 'parentSample'
+  | 'trial'
+  | 'component'
   | 'analyte'
   | 'stage'
   | 'replicate'
@@ -163,9 +177,12 @@ type AnalyticalColumnKey =
   | 'notes'
   | 'provenance';
 
-const ANALYTICAL_COLS_STORAGE_KEY = 'sea-workbench-ui-cols-analytical-v1';
+const ANALYTICAL_COLS_STORAGE_KEY = 'sea-workbench-ui-cols-analytical-v2';
 
 const COMPACT_ANALYTICAL_COLS: Record<AnalyticalColumnKey, boolean> = {
+  parentSample: true,
+  trial: true,
+  component: true,
   analyte: true,
   stage: true,
   replicate: true,
@@ -182,6 +199,9 @@ const COMPACT_ANALYTICAL_COLS: Record<AnalyticalColumnKey, boolean> = {
 };
 
 const FULL_ANALYTICAL_COLS: Record<AnalyticalColumnKey, boolean> = {
+  parentSample: true,
+  trial: true,
+  component: true,
   analyte: true,
   stage: true,
   replicate: true,
@@ -198,6 +218,9 @@ const FULL_ANALYTICAL_COLS: Record<AnalyticalColumnKey, boolean> = {
 };
 
 const ANALYTICAL_COLUMN_LABELS: Record<AnalyticalColumnKey, string> = {
+  parentSample: 'Parent / Batch Sample ID',
+  trial: 'Trial',
+  component: 'Component',
   analyte: 'Analyte',
   stage: 'Stage',
   replicate: 'Replicate',
@@ -369,6 +392,7 @@ export function SampleMeasurementsTab({
   activeCalDataset,
   calibrationAnalysis,
   highlightRecordId,
+  requestedSampleFilter = null,
   navigationNonce,
   onNavigateToContext,
   onSwitchAnalyticalTab,
@@ -387,12 +411,34 @@ export function SampleMeasurementsTab({
   onUnlinkFromSurvey,
   onApplyAnalyticalToSurvey,
 }: SampleMeasurementsTabProps) {
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(() => requestedSampleFilter ?? '');
+  const [lastAppliedFilterNonce, setLastAppliedFilterNonce] = useState<number>(
+    navigationNonce ?? 0
+  );
+  if ((navigationNonce ?? 0) !== lastAppliedFilterNonce) {
+    setLastAppliedFilterNonce(navigationNonce ?? 0);
+    if (requestedSampleFilter !== null) {
+      setSearch(requestedSampleFilter);
+    }
+  }
   const [stageFilter, setStageFilter] = useState<string>('all');
   const [analyteFilter, setAnalyteFilter] = useState<string>('all');
   const [qualityFilter, setQualityFilter] = useState<string>('all');
-  const [sortField, setSortField] = useState<SortField>('sampleId');
-  const [sortAsc, setSortAsc] = useState(true);
+  const [sortState, setSortState] = useState<{
+    sessionId: string;
+    field: SortField;
+    asc: boolean;
+    order: string[] | null;
+  }>({
+    sessionId: session.id,
+    field: 'manual',
+    asc: true,
+    order: null,
+  });
+  const isCurrentSessionSort = sortState.sessionId === session.id;
+  const sortField: SortField = isCurrentSessionSort ? sortState.field : 'manual';
+  const sortAsc = isCurrentSessionSort ? sortState.asc : true;
+  const sortedRowOrder = isCurrentSessionSort ? sortState.order : null;
   const [pageSize, setPageSize] = useState<number>(25);
   const [page, setPage] = useState<number>(1);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -593,6 +639,36 @@ export function SampleMeasurementsTab({
     return { totalCount: all.length, validCount, qualifiedCount };
   }, [session.sampleMeasurements]);
 
+  const { trialLabelByRowId, componentLabelByRowId } = useMemo(() => {
+    const trialSets = new Map<string, Set<string>>();
+    const compSets = new Map<string, Set<string>>();
+    const integrated = buildIntegratedTrialMeasurementRows(experiment, {
+      includeArchivedTrials: true,
+    });
+    for (const r of integrated) {
+      if (r.sourceKind !== 'analytical_session' || !r.sourceExists) continue;
+      if (!trialSets.has(r.sourceMeasurementId)) {
+        trialSets.set(r.sourceMeasurementId, new Set());
+      }
+      trialSets.get(r.sourceMeasurementId)!.add(r.trialLabel);
+      if (!compSets.has(r.sourceMeasurementId)) {
+        compSets.set(r.sourceMeasurementId, new Set());
+      }
+      compSets
+        .get(r.sourceMeasurementId)!
+        .add(`M${r.componentOrder} ${r.elementSymbol}`.trim());
+    }
+    const trialMap = new Map<string, string>();
+    trialSets.forEach((set, id) => {
+      trialMap.set(id, Array.from(set).join(', '));
+    });
+    const compMap = new Map<string, string>();
+    compSets.forEach((set, id) => {
+      compMap.set(id, Array.from(set).join(', '));
+    });
+    return { trialLabelByRowId: trialMap, componentLabelByRowId: compMap };
+  }, [experiment]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = (session.sampleMeasurements ?? []).filter((m) => {
@@ -600,24 +676,26 @@ export function SampleMeasurementsTab({
       if (analyteFilter !== 'all' && m.analyte !== analyteFilter) return false;
       if (qualityFilter !== 'all' && m.qualityStatus !== qualityFilter) return false;
       if (q) {
-        const hay = `${m.sampleId} ${m.analyte} ${m.linkedSurveySampleId} ${m.instrumentFlag ?? ''} ${m.notes}`.toLowerCase();
+        const trialTag = trialLabelByRowId.get(m.id) ?? '';
+        const compTag = componentLabelByRowId.get(m.id) ?? '';
+        const hay = `${m.sampleId} ${m.analyte} ${m.linkedSurveySampleId} ${trialTag} ${compTag} ${m.instrumentFlag ?? ''} ${m.notes}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
 
-    list.sort((a, b) => {
-      const av = a[sortField];
-      const bv = b[sortField];
-      if (av === bv) return 0;
-      if (av === null || av === undefined) return 1;
-      if (bv === null || bv === undefined) return -1;
-      const cmp =
-        typeof av === 'number' && typeof bv === 'number'
-          ? av - bv
-          : String(av).localeCompare(String(bv));
-      return sortAsc ? cmp : -cmp;
-    });
+    if (sortField !== 'manual' && sortedRowOrder && sortedRowOrder.length > 0) {
+      const orderIndex = new Map<string, number>();
+      sortedRowOrder.forEach((id, idx) => orderIndex.set(id, idx));
+      list.sort((a, b) => {
+        const ai = orderIndex.get(a.id);
+        const bi = orderIndex.get(b.id);
+        if (ai !== undefined && bi !== undefined) return ai - bi;
+        if (ai !== undefined) return -1;
+        if (bi !== undefined) return 1;
+        return 0;
+      });
+    }
 
     return list;
   }, [
@@ -627,7 +705,9 @@ export function SampleMeasurementsTab({
     analyteFilter,
     qualityFilter,
     sortField,
-    sortAsc,
+    sortedRowOrder,
+    trialLabelByRowId,
+    componentLabelByRowId,
   ]);
 
   const totalPages = Math.max(
@@ -641,13 +721,27 @@ export function SampleMeasurementsTab({
     return filtered.slice(start, start + pageSize);
   }, [filtered, pageSize, safePage]);
 
-  const toggleSort = (field: SortField) => {
-    if (sortField === field) {
-      setSortAsc(!sortAsc);
-    } else {
-      setSortField(field);
-      setSortAsc(true);
-    }
+  const toggleSort = (field: Exclude<SortField, 'manual'>) => {
+    const nextAsc = sortField === field ? !sortAsc : true;
+    const rowsCopy = [...(session.sampleMeasurements ?? [])];
+    rowsCopy.sort((a, b) => {
+      const av = field === 'parentSample' ? a.linkedSurveySampleId : a[field];
+      const bv = field === 'parentSample' ? b.linkedSurveySampleId : b[field];
+      if (av === bv) return 0;
+      if (av === null || av === undefined || av === '') return 1;
+      if (bv === null || bv === undefined || bv === '') return -1;
+      const cmp =
+        typeof av === 'number' && typeof bv === 'number'
+          ? av - bv
+          : String(av).localeCompare(String(bv));
+      return nextAsc ? cmp : -cmp;
+    });
+    setSortState({
+      sessionId: session.id,
+      field,
+      asc: nextAsc,
+      order: rowsCopy.map((r) => r.id),
+    });
   };
 
   const toggleSelectAllPage = () => {
@@ -786,8 +880,10 @@ export function SampleMeasurementsTab({
       session,
       concHeaderUnit,
       signalHeaderUnit,
+      trialLabelByRowId,
+      componentLabelByRowId,
     }),
-    [session, concHeaderUnit, signalHeaderUnit]
+    [session, concHeaderUnit, signalHeaderUnit, trialLabelByRowId, componentLabelByRowId]
   );
 
   const handleCreateRowsForPaste = useCallback(
@@ -800,9 +896,17 @@ export function SampleMeasurementsTab({
       const defaultSignalUnit =
         signalHeaderUnit === 'signal' ? 'cps' : signalHeaderUnit;
       const today = new Date().toISOString().slice(0, 10);
+      let maxSeq = 0;
+      for (const existing of session.sampleMeasurements) {
+        const m = existing.sampleId.trim().match(/^SMP-(\d+)(?:\b|-|$)/i);
+        if (m) {
+          const parsed = Number.parseInt(m[1], 10);
+          if (Number.isFinite(parsed) && parsed > maxSeq) maxSeq = parsed;
+        }
+      }
       const created: InstrumentMeasurement[] = [];
       for (let i = 0; i < count; i += 1) {
-        const seq = session.sampleMeasurements.length + i + 1;
+        const seq = maxSeq + i + 1;
         created.push({
           id: generateUuid('im'),
           sampleId: `SMP-${String(seq).padStart(2, '0')}`,
@@ -836,7 +940,7 @@ export function SampleMeasurementsTab({
     [
       activeAnalyte,
       session.analytes,
-      session.sampleMeasurements.length,
+      session.sampleMeasurements,
       concHeaderUnit,
       signalHeaderUnit,
       onAddSamplesBulk,
@@ -889,9 +993,24 @@ export function SampleMeasurementsTab({
                   setPage(1);
                 }}
                 placeholder="Filter samples..."
-                className="h-7 pl-7 pr-2 text-[12px] bg-white border border-[#E5E7EB] rounded-[5px] w-36 sm:w-44 placeholder:text-[#6B7280]"
+                className={`h-7 pl-7 pr-2 text-[12px] bg-white border rounded-[5px] w-36 sm:w-44 placeholder:text-[#6B7280] ${
+                  search.trim() ? 'border-[#93C5FD] ring-1 ring-[#BFDBFE]' : 'border-[#E5E7EB]'
+                }`}
               />
             </div>
+            {search.trim() && (
+              <button
+                type="button"
+                data-testid="clear-sample-filter"
+                onClick={() => {
+                  setSearch('');
+                  setPage(1);
+                }}
+                className="h-7 px-2 text-[11px] font-medium text-[#0F52BA] bg-[#EFF6FF] border border-[#BFDBFE] rounded-[5px] hover:bg-[#DBEAFE] whitespace-nowrap cursor-pointer"
+              >
+                Clear filter
+              </button>
+            )}
 
             <select
               aria-label="Filter by sample stage"
@@ -1497,6 +1616,31 @@ export function SampleMeasurementsTab({
                     Sample ID <ArrowUpDown className="w-3 h-3" />
                   </button>
                 </th>
+                {visibleCols.parentSample && (
+                  <th
+                    scope="col"
+                    className="px-2 py-2 min-w-[148px] whitespace-nowrap"
+                    title="Shared parent or batch sample identifier used to pair Initial (C_i) and Final (C_f) aliquots"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => toggleSort('parentSample')}
+                      className="inline-flex items-center gap-1 hover:text-[#111827] cursor-pointer"
+                    >
+                      Parent / Batch Sample ID <ArrowUpDown className="w-3 h-3" />
+                    </button>
+                  </th>
+                )}
+                {visibleCols.trial && (
+                  <th scope="col" className="px-2 py-2 min-w-[74px] whitespace-nowrap">
+                    Trial
+                  </th>
+                )}
+                {visibleCols.component && (
+                  <th scope="col" className="px-2 py-2 min-w-[78px] whitespace-nowrap">
+                    Comp.
+                  </th>
+                )}
                 {visibleCols.analyte && (
                   <th scope="col" className="px-2 py-2 min-w-[70px]">Analyte</th>
                 )}
@@ -1555,7 +1699,7 @@ export function SampleMeasurementsTab({
             <tbody className="divide-y divide-[#F3F4F6]">
               {paginated.length === 0 ? (
                 <tr>
-                  <td colSpan={15} className="px-4 py-8 text-center text-[#6B7280]">
+                  <td colSpan={18} className="px-4 py-8 text-center text-[#6B7280]">
                     No sample measurements match the active filters.
                   </td>
                 </tr>
@@ -1741,6 +1885,104 @@ export function SampleMeasurementsTab({
                           </SpreadsheetCell>
                         );
                       })()}
+                      {visibleCols.parentSample &&
+                        (() => {
+                          const st = cellState('parentSample');
+                          return (
+                            <SpreadsheetCell
+                              rowId={row.id}
+                              colId="parentSample"
+                              ariaLabel={`Parent or Batch Sample ID for ${row.sampleId}`}
+                              isActive={st.isActive}
+                              isSelected={st.isSelected}
+                              isEditing={st.isEditing}
+                              mono
+                              editDraft={grid.editDraft}
+                              editError={st.isEditing ? grid.editError : null}
+                              onEditDraftChange={grid.setEditDraft}
+                              onMouseDown={grid.startPointerSelection}
+                              onMouseEnter={grid.extendPointerSelection}
+                              onDoubleClick={grid.beginEdit}
+                              onCommitEdit={() => grid.commitEdit('stay')}
+                            >
+                              <div className="h-7 px-1.5 flex items-center font-mono text-[11.5px] truncate">
+                                {row.linkedSurveySampleId?.trim() ? (
+                                  <span className="text-[#111827] truncate">
+                                    {row.linkedSurveySampleId}
+                                  </span>
+                                ) : (
+                                  <span className="text-[#9CA3AF]">—</span>
+                                )}
+                              </div>
+                            </SpreadsheetCell>
+                          );
+                        })()}
+                      {visibleCols.trial &&
+                        (() => {
+                          const st = cellState('trial');
+                          const trialLabel = trialLabelByRowId.get(row.id) ?? '';
+                          return (
+                            <SpreadsheetCell
+                              rowId={row.id}
+                              colId="trial"
+                              ariaLabel={`Linked synthesis trial for ${row.sampleId}`}
+                              isActive={st.isActive}
+                              isSelected={st.isSelected}
+                              isEditing={false}
+                              isReadOnly
+                              mono
+                              onMouseDown={grid.startPointerSelection}
+                              onMouseEnter={grid.extendPointerSelection}
+                            >
+                              <div
+                                className="h-7 px-1.5 flex items-center bg-[#F8FAFC] font-mono text-[11px] text-[#374151] truncate"
+                                title={
+                                  trialLabel
+                                    ? `Associated with ${trialLabel}`
+                                    : 'Not linked to a synthesis trial'
+                                }
+                              >
+                                {trialLabel ? (
+                                  <span className="px-1 py-0.5 rounded-[3px] bg-white border border-[#E2E8F0] text-[#1E3A8A] truncate">
+                                    {trialLabel}
+                                  </span>
+                                ) : (
+                                  <span className="text-[#9CA3AF]">—</span>
+                                )}
+                              </div>
+                            </SpreadsheetCell>
+                          );
+                        })()}
+                      {visibleCols.component &&
+                        (() => {
+                          const st = cellState('component');
+                          const compLabel = componentLabelByRowId.get(row.id) ?? '';
+                          return (
+                            <SpreadsheetCell
+                              rowId={row.id}
+                              colId="component"
+                              ariaLabel={`Linked metal component for ${row.sampleId}`}
+                              isActive={st.isActive}
+                              isSelected={st.isSelected}
+                              isEditing={false}
+                              isReadOnly
+                              mono
+                              onMouseDown={grid.startPointerSelection}
+                              onMouseEnter={grid.extendPointerSelection}
+                            >
+                              <div
+                                className="h-7 px-1.5 flex items-center bg-[#F8FAFC] font-mono text-[11px] text-[#374151] truncate"
+                                title={
+                                  compLabel
+                                    ? `Linked component: ${compLabel}`
+                                    : 'Not linked to a synthesis metal component'
+                                }
+                              >
+                                {compLabel || <span className="text-[#9CA3AF]">—</span>}
+                              </div>
+                            </SpreadsheetCell>
+                          );
+                        })()}
                       {visibleCols.analyte &&
                         (() => {
                           const st = cellState('analyte');

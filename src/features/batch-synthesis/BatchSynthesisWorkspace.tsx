@@ -1,6 +1,14 @@
 'use client';
 
-import { ScientificPlanWorksheet, ScientificResultsTable } from './ScientificWorksheet';
+import {
+  BalanceInputs,
+  ScientificPlanWorksheet,
+  ScientificResultsTable,
+} from './ScientificWorksheet';
+import {
+  buildScientificPlan,
+  defaultBalanceBasis,
+} from '../../domain/synthesis/scientificModelProjection';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   RefreshCw,
@@ -27,6 +35,9 @@ import {
   ArrowDownToLine,
   SlidersHorizontal,
   CheckCircle2,
+  Timer,
+  History,
+  X,
 } from 'lucide-react';
 import {
   ActiveModule,
@@ -34,6 +45,7 @@ import {
   DataProvenance,
   Experiment,
   ExperimentTemplate,
+  InstrumentMeasurement,
   Precursor,
   PrecursorPhysicalForm,
   ResearchPlanMetadata,
@@ -122,6 +134,8 @@ interface PlanParameterGridRow {
   min?: number;
   max?: number;
   plannedValue: number | null;
+  plannedIsDerived?: boolean;
+  plannedSourceNote?: string;
   actualValue: number | null;
   epistemicCategory:
     | 'Researcher Planned / Recorded'
@@ -142,6 +156,10 @@ export function BatchSynthesisWorkspace({
   precursors,
   experimentTemplates = [],
   saveStatus = 'saved',
+  activeView: controlledActiveView,
+  onChangeView,
+  onUpdateAnalyticalSamples,
+  onCreateSnapshot,
   requestedView = null,
   requestedTrialId = null,
   requestedComponentId = null,
@@ -161,6 +179,9 @@ export function BatchSynthesisWorkspace({
   onApplyTemplate,
   onSaveTemplate,
   onDeleteTemplate,
+  benchDrawerContent,
+  defaultBenchDrawerOpen = false,
+  onOpenOverview,
 }: {
   experiment: Experiment;
   projects: ResearchProject[];
@@ -168,6 +189,12 @@ export function BatchSynthesisWorkspace({
   precursors: Precursor[];
   experimentTemplates?: ExperimentTemplate[];
   saveStatus?: SaveStatus;
+  activeView?: SynthesisWorksheetViewTab;
+  onChangeView?: (view: SynthesisWorksheetViewTab) => void;
+  onUpdateAnalyticalSamples?: (
+    patches: Array<{ rowId: string; patch: Partial<InstrumentMeasurement> }>
+  ) => void;
+  onCreateSnapshot?: (input: { name: string; description: string }) => void;
   requestedView?: SynthesisWorksheetViewTab | null;
   requestedTrialId?: string | null;
   requestedComponentId?: string | null;
@@ -179,9 +206,24 @@ export function BatchSynthesisWorkspace({
     analyticalSessionId?: string;
     surveyTab?: string;
     analyticalTab?: string;
+    analyticalFilter?: string | null;
     databasesTab?: 'supports' | 'precursors' | 'literature';
     highlightRecordId?: string;
+    synthesisView?: SynthesisWorksheetViewTab;
+    synthesisTrialId?: string | null;
+    synthesisComponentId?: string | null;
+    returnContext?: {
+      module: ActiveModule;
+      label: string;
+      synthesisView?: SynthesisWorksheetViewTab | null;
+      synthesisTrialId?: string | null;
+      synthesisComponentId?: string | null;
+      analyticalFilter?: string | null;
+    } | null;
   }) => void;
+  benchDrawerContent?: React.ReactNode;
+  defaultBenchDrawerOpen?: boolean;
+  onOpenOverview?: () => void;
   onUpdateMeta: (
     patch: Partial<
       Pick<
@@ -227,7 +269,28 @@ export function BatchSynthesisWorkspace({
   const postProcessing: SynthesisPostProcessingRecord =
     normalizedBatch.postProcessing!;
 
-  const [activeView, setActiveView] = useState<SynthesisWorksheetViewTab>('materials');
+  const [internalActiveView, setInternalActiveView] =
+    useState<SynthesisWorksheetViewTab>('materials');
+  const activeView = controlledActiveView ?? internalActiveView;
+  const effectiveView: 'materials' | 'trials' | 'results' =
+    activeView === 'plan' ? 'materials' : activeView;
+  const setActiveView = (next: SynthesisWorksheetViewTab) => {
+    const normalizedNext = next === 'plan' ? 'materials' : next;
+    setInternalActiveView(normalizedNext);
+    onChangeView?.(normalizedNext);
+  };
+  const [benchDrawerOpen, setBenchDrawerOpen] = useState<boolean>(
+    Boolean(defaultBenchDrawerOpen)
+  );
+  const [prevDefaultBenchOpen, setPrevDefaultBenchOpen] = useState<boolean>(
+    Boolean(defaultBenchDrawerOpen)
+  );
+  if (Boolean(defaultBenchDrawerOpen) !== prevDefaultBenchOpen) {
+    setPrevDefaultBenchOpen(Boolean(defaultBenchDrawerOpen));
+    if (defaultBenchDrawerOpen) {
+      setBenchDrawerOpen(true);
+    }
+  }
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [showSnapshotDetails, setShowSnapshotDetails] = useState(false);
   const [showPlanDetails, setShowPlanDetails] = useState(false);
@@ -248,12 +311,22 @@ export function BatchSynthesisWorkspace({
     () => activeTrials[0]?.id ?? trials[0]?.id ?? 'trial-1'
   );
   const [trialMeasurementFilter, setTrialMeasurementFilter] = useState<string>('selected');
+  const [showAdvancedLiquidBoundary, setShowAdvancedLiquidBoundary] =
+    useState<boolean>(false);
   const [associateModalTarget, setAssociateModalTarget] = useState<{
     trialId: string;
     componentId: string;
   } | null>(null);
   const [associateShowAllAnalytes, setAssociateShowAllAnalytes] =
     useState(false);
+  const [pairModalTarget, setPairModalTarget] = useState<{
+    trialId: string;
+    componentId: string;
+  } | null>(null);
+  const [pairInitialId, setPairInitialId] = useState<string>('');
+  const [pairFinalId, setPairFinalId] = useState<string>('');
+  const [pairParentSampleId, setPairParentSampleId] = useState<string>('');
+  const [pairShowAllAnalytes, setPairShowAllAnalytes] = useState(false);
 
   // Results filter state
   const [resultsTrialFilter, setResultsTrialFilter] = useState<string>('all');
@@ -266,7 +339,7 @@ export function BatchSynthesisWorkspace({
   if (navigationNonce && navigationNonce !== lastAppliedNavNonce) {
     setLastAppliedNavNonce(navigationNonce);
     if (requestedView) {
-      setActiveView(requestedView);
+      setInternalActiveView(requestedView === 'plan' ? 'materials' : requestedView);
     }
     if (requestedTrialId) {
       const exists = trials.some((t) => t.id === requestedTrialId);
@@ -409,18 +482,70 @@ export function BatchSynthesisWorkspace({
   };
 
   /* ============================================================================
-   * PLAN VIEW SPREADSHEET GRID SETUP
+   * PLAN VIEW SPREADSHEET GRID SETUP (Synced to Preparation Calculator — F-10)
    * ============================================================================ */
+  const scientificPlan = useMemo(
+    () => buildScientificPlan(normalizedBatch),
+    [normalizedBatch]
+  );
+
   const planRows = useMemo<PlanParameterGridRow[]>(() => {
+    const pickPlanned = (
+      explicitVal: number | null | undefined,
+      derivedVal: number | null | undefined,
+      sourceNote: string
+    ): {
+      plannedValue: number | null;
+      plannedIsDerived: boolean;
+      plannedSourceNote?: string;
+    } => {
+      if (explicitVal !== null && explicitVal !== undefined) {
+        return { plannedValue: explicitVal, plannedIsDerived: false };
+      }
+      if (
+        derivedVal !== null &&
+        derivedVal !== undefined &&
+        Number.isFinite(derivedVal)
+      ) {
+        return {
+          plannedValue: derivedVal,
+          plannedIsDerived: true,
+          plannedSourceNote: sourceNote,
+        };
+      }
+      return { plannedValue: null, plannedIsDerived: false };
+    };
+
+    const plannedSupport = pickPlanned(
+      normalizedBatch.plannedSupportMassG,
+      scientificPlan.sizing.mass.value,
+      'Derived from Preparation Calculator (Required support)'
+    );
+    const plannedVol = pickPlanned(
+      normalizedBatch.plannedSolutionVolumeMl,
+      scientificPlan.sizing.volume.value ?? scientificPlan.preparedVolumeMl,
+      'Derived from Preparation Calculator (Adsorption / prepared volume)'
+    );
+    const plannedSl = pickPlanned(
+      normalizedBatch.plannedSurfaceLoadingM2L,
+      scientificPlan.sizing.surfaceLoading.value,
+      'Derived from Preparation Calculator (Surface Loading SL)'
+    );
+    const plannedPhi = pickPlanned(
+      normalizedBatch.plannedInitialPh,
+      scientificPlan.basis.bulkPreparationPh,
+      'Synced from Preparation Calculator (Bulk preparation pH)'
+    );
+
     const baseRows: PlanParameterGridRow[] = [
       {
         id: 'plan-support-mass',
         scopeLabel: 'Batch',
         parameterLabel: 'Support Mass',
         unit: 'g',
-        decimals: 3,
+        decimals: 4,
         min: 0,
-        plannedValue: normalizedBatch.plannedSupportMassG,
+        ...plannedSupport,
         actualValue: normalizedBatch.actualSupportMassG,
         epistemicCategory: 'Researcher Planned / Recorded',
         provenance: normalizedBatch.dataProvenance,
@@ -433,9 +558,9 @@ export function BatchSynthesisWorkspace({
         scopeLabel: 'Batch',
         parameterLabel: 'Solution Volume',
         unit: 'mL',
-        decimals: 2,
+        decimals: 1,
         min: 0,
-        plannedValue: normalizedBatch.plannedSolutionVolumeMl,
+        ...plannedVol,
         actualValue: normalizedBatch.actualSolutionVolumeMl,
         epistemicCategory: 'Researcher Planned / Recorded',
         provenance: normalizedBatch.dataProvenance,
@@ -450,7 +575,7 @@ export function BatchSynthesisWorkspace({
         unit: 'm²/L',
         decimals: 1,
         min: 0,
-        plannedValue: normalizedBatch.plannedSurfaceLoadingM2L,
+        ...plannedSl,
         actualValue: normalizedBatch.actualSurfaceLoadingM2L,
         epistemicCategory: 'Researcher Planned / Recorded',
         provenance: normalizedBatch.dataProvenance,
@@ -466,7 +591,7 @@ export function BatchSynthesisWorkspace({
         decimals: 2,
         min: 0,
         max: 14,
-        plannedValue: normalizedBatch.plannedInitialPh,
+        ...plannedPhi,
         actualValue: normalizedBatch.actualInitialPh,
         epistemicCategory: 'Researcher Planned / Recorded',
         provenance: normalizedBatch.dataProvenance,
@@ -483,6 +608,7 @@ export function BatchSynthesisWorkspace({
         min: 0,
         max: 14,
         plannedValue: null,
+        plannedIsDerived: false,
         actualValue: normalizedBatch.actualFinalPh,
         epistemicCategory: 'Researcher Planned / Recorded',
         provenance: normalizedBatch.dataProvenance,
@@ -497,6 +623,7 @@ export function BatchSynthesisWorkspace({
         decimals: 1,
         min: 0,
         plannedValue: normalizedBatch.contactTimeMin,
+        plannedIsDerived: false,
         actualValue: normalizedBatch.contactTimeMin,
         epistemicCategory: 'Researcher Planned / Recorded',
         provenance: normalizedBatch.dataProvenance,
@@ -511,6 +638,7 @@ export function BatchSynthesisWorkspace({
         unit: '°C',
         decimals: 1,
         plannedValue: normalizedBatch.temperatureC,
+        plannedIsDerived: false,
         actualValue: normalizedBatch.temperatureC,
         epistemicCategory: 'Researcher Planned / Recorded',
         provenance: normalizedBatch.dataProvenance,
@@ -522,6 +650,45 @@ export function BatchSynthesisWorkspace({
 
     for (const comp of metalComponents) {
       const scope = `M${comp.componentOrder}: ${comp.elementSymbol}`;
+      const planRow = scientificPlan.rows.find(
+        (r) => r.component.id === comp.id
+      );
+      const feedComp = scientificPlan.feedComposition.find(
+        (x) => x.id === comp.id
+      );
+      const areaM2 = scientificPlan.sizing.area.value;
+      const derivedGamma =
+        planRow?.offeredMetalMg.value !== null &&
+        planRow?.offeredMetalMg.value !== undefined &&
+        comp.atomicWeightGPerMol &&
+        comp.atomicWeightGPerMol > 0 &&
+        areaM2 &&
+        areaM2 > 0
+          ? (planRow.offeredMetalMg.value * 1000) /
+            (comp.atomicWeightGPerMol * areaM2)
+          : null;
+
+      const plannedWt = pickPlanned(
+        comp.plannedMetalLoadingWtPct,
+        feedComp?.loading.value,
+        'Derived from Preparation Calculator (Offered metal+support wt%)'
+      );
+      const plannedSd = pickPlanned(
+        comp.plannedSurfaceDensityUmolM2,
+        derivedGamma,
+        'Derived from Preparation Calculator (Offered Γ = m_offered / (M · As))'
+      );
+      const plannedConc = pickPlanned(
+        comp.plannedInitialConcPpm,
+        planRow?.concentration.value,
+        'Derived from Preparation Calculator (Calculated mg metal/L)'
+      );
+      const plannedSaltMass = pickPlanned(
+        comp.plannedPrecursorMassG,
+        planRow?.saltMassG.value,
+        'Derived from Preparation Calculator (Required precursor salt mass)'
+      );
+
       baseRows.push(
         {
           id: `plan-comp-${comp.id}-wt`,
@@ -531,7 +698,7 @@ export function BatchSynthesisWorkspace({
           decimals: 2,
           min: 0,
           max: 100,
-          plannedValue: comp.plannedMetalLoadingWtPct,
+          ...plannedWt,
           actualValue: comp.recordedMetalLoadingWtPct,
           epistemicCategory: 'Component Target / Recorded',
           provenance: comp.provenance,
@@ -547,7 +714,7 @@ export function BatchSynthesisWorkspace({
           unit: 'µmol/m²',
           decimals: 2,
           min: 0,
-          plannedValue: comp.plannedSurfaceDensityUmolM2,
+          ...plannedSd,
           actualValue: comp.recordedSurfaceDensityUmolM2,
           epistemicCategory: 'Component Target / Recorded',
           provenance: comp.provenance,
@@ -563,7 +730,7 @@ export function BatchSynthesisWorkspace({
           unit: 'ppm',
           decimals: 1,
           min: 0,
-          plannedValue: comp.plannedInitialConcPpm,
+          ...plannedConc,
           actualValue: comp.recordedInitialConcPpm,
           epistemicCategory: 'Component Target / Recorded',
           provenance: comp.provenance,
@@ -579,7 +746,7 @@ export function BatchSynthesisWorkspace({
           unit: 'g',
           decimals: 4,
           min: 0,
-          plannedValue: comp.plannedPrecursorMassG,
+          ...plannedSaltMass,
           actualValue: comp.recordedPrecursorMassG,
           epistemicCategory: 'Component Target / Recorded',
           provenance: comp.provenance,
@@ -592,7 +759,7 @@ export function BatchSynthesisWorkspace({
     }
 
     return baseRows;
-  }, [normalizedBatch, metalComponents]);
+  }, [normalizedBatch, metalComponents, scientificPlan]);
 
   const planColumns = useMemo<GridColumnSpec<PlanParameterGridRow, unknown>[]>(() => {
     const cols: GridColumnSpec<PlanParameterGridRow, unknown>[] = [
@@ -1184,25 +1351,26 @@ export function BatchSynthesisWorkspace({
               ))}
             </div>
 
-            {/* Save Status + Provenance + Details Inspector Toggle */}
+            {/* Provenance + Explicit Snapshot + Details Inspector Toggle */}
             <div className="flex flex-wrap items-center gap-2">
               <ProvenanceIndicator provenance={normalizedBatch.dataProvenance} />
-              <span
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] border font-mono text-[11px] ${
-                  saveStatus === 'error'
-                    ? 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
-                    : saveStatus === 'saving'
-                      ? 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]'
-                      : 'bg-[#ECFDF5] border-[#A7F3D0] text-[#065F46]'
-                }`}
-              >
-                <CheckCircle2 className="w-3 h-3" strokeWidth={1.75} />
-                {saveStatus === 'saving'
-                  ? 'Saving…'
-                  : saveStatus === 'error'
-                    ? 'Save Error'
-                    : 'Saved'}
-              </span>
+              {onCreateSnapshot && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onCreateSnapshot({
+                      name: `Planning Snapshot — ${experiment.experimentId}`,
+                      description:
+                        'Explicit immutable snapshot captured from Batch Synthesis & Planning workspace.',
+                    })
+                  }
+                  title="Capture an immutable workspace snapshot now"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[5px] border border-[#D1D5DB] bg-white text-[11.5px] font-medium text-[#374151] hover:bg-[#F3F4F6] hover:text-[#111827] transition-colors cursor-pointer"
+                >
+                  <BookmarkPlus className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  Snapshot
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setInspectorOpen((v) => !v)}
@@ -1224,9 +1392,9 @@ export function BatchSynthesisWorkspace({
             </div>
           </div>
 
-          {/* Concise Inline Metadata Bar: Project, Batch, Set, Date, Researcher */}
-          <div className="pt-2 border-t border-[#F3F4F6] grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 items-center text-[11.5px]">
-            <div className="flex items-center gap-1.5 min-w-0">
+          {/* Concise Inline Metadata Bar: Project, Batch, Set, Date, Researcher, Source */}
+          <div className="pt-2 border-t border-[#F3F4F6] flex flex-wrap items-center gap-x-3 gap-y-2 text-[11.5px]">
+            <div className="flex items-center gap-1.5 min-w-[180px] flex-[1.2_1_190px]">
               <label
                 htmlFor="ws-hdr-project"
                 className="text-[#6B7280] shrink-0 font-medium"
@@ -1240,7 +1408,7 @@ export function BatchSynthesisWorkspace({
                 onChange={(e) =>
                   onUpdateMeta({ projectId: e.target.value || null })
                 }
-                className="h-7 px-1.5 min-w-0 flex-1 text-[11.5px] bg-[#F8F9FA] border border-[#E5E7EB] rounded-[4px] text-[#111827] truncate"
+                className="h-7 px-1.5 min-w-0 flex-1 text-[11.5px] bg-white border border-[#D1D5DB] rounded-[4px] text-[#111827] truncate"
               >
                 <option value="">Unassigned</option>
                 {projects.map((p) => (
@@ -1251,7 +1419,7 @@ export function BatchSynthesisWorkspace({
               </select>
             </div>
 
-            <div className="flex items-center gap-1.5 min-w-0">
+            <div className="flex items-center gap-1.5 w-[132px] shrink-0">
               <label
                 htmlFor="ws-hdr-batch-no"
                 className="text-[#6B7280] shrink-0 font-medium"
@@ -1265,12 +1433,12 @@ export function BatchSynthesisWorkspace({
                 onChange={(e) =>
                   onUpdateBatch({ batchNumber: e.target.value })
                 }
-                placeholder="e.g., BTH-01"
-                className="h-7 px-2 min-w-0 flex-1 font-mono text-[11.5px] bg-[#F8F9FA] border border-[#E5E7EB] rounded-[4px] text-[#111827]"
+                placeholder="BTH-01"
+                className="h-7 px-2 min-w-0 flex-1 font-mono text-[11.5px] bg-white border border-[#D1D5DB] rounded-[4px] text-[#111827]"
               />
             </div>
 
-            <div className="flex items-center gap-1.5 min-w-0">
+            <div className="flex items-center gap-1.5 w-[116px] shrink-0">
               <label
                 htmlFor="ws-hdr-set-no"
                 className="text-[#6B7280] shrink-0 font-medium"
@@ -1282,12 +1450,12 @@ export function BatchSynthesisWorkspace({
                 type="text"
                 value={normalizedBatch.setNumber ?? ''}
                 onChange={(e) => onUpdateBatch({ setNumber: e.target.value })}
-                placeholder="e.g., SET-A"
-                className="h-7 px-2 min-w-0 flex-1 font-mono text-[11.5px] bg-[#F8F9FA] border border-[#E5E7EB] rounded-[4px] text-[#111827]"
+                placeholder="SET-A"
+                className="h-7 px-2 min-w-0 flex-1 font-mono text-[11.5px] bg-white border border-[#D1D5DB] rounded-[4px] text-[#111827]"
               />
             </div>
 
-            <div className="flex items-center gap-1.5 min-w-0">
+            <div className="flex items-center gap-1.5 w-[162px] shrink-0">
               <label
                 htmlFor="ws-hdr-date"
                 className="text-[#6B7280] shrink-0 font-medium"
@@ -1301,11 +1469,11 @@ export function BatchSynthesisWorkspace({
                 onChange={(e) =>
                   onUpdateMeta({ experimentDate: e.target.value })
                 }
-                className="h-7 px-1.5 min-w-0 flex-1 font-mono text-[11.5px] bg-[#F8F9FA] border border-[#E5E7EB] rounded-[4px] text-[#111827]"
+                className="h-7 px-1.5 min-w-0 flex-1 font-mono text-[11.5px] bg-white border border-[#D1D5DB] rounded-[4px] text-[#111827]"
               />
             </div>
 
-            <div className="flex items-center gap-1.5 min-w-0">
+            <div className="flex items-center gap-1.5 min-w-[210px] flex-[1.3_1_220px]">
               <label
                 htmlFor="ws-hdr-researcher"
                 className="text-[#6B7280] shrink-0 font-medium"
@@ -1316,12 +1484,13 @@ export function BatchSynthesisWorkspace({
                 id="ws-hdr-researcher"
                 type="text"
                 value={experiment.researcher}
+                title={experiment.researcher}
                 onChange={(e) => onUpdateMeta({ researcher: e.target.value })}
-                className="h-7 px-2 min-w-0 flex-1 text-[11.5px] bg-[#F8F9FA] border border-[#E5E7EB] rounded-[4px] text-[#111827]"
+                className="h-7 px-2 min-w-0 flex-1 text-[11.5px] bg-white border border-[#D1D5DB] rounded-[4px] text-[#111827]"
               />
             </div>
 
-            <div className="flex items-center gap-1.5 min-w-0">
+            <div className="flex items-center gap-1.5 w-[176px] shrink-0">
               <label
                 htmlFor="batch-provenance"
                 className="text-[#6B7280] shrink-0 font-medium"
@@ -1337,7 +1506,7 @@ export function BatchSynthesisWorkspace({
                     dataProvenance: e.target.value as DataProvenance,
                   })
                 }
-                className="h-7 px-1.5 min-w-0 flex-1 text-[11.5px] bg-[#F8F9FA] border border-[#E5E7EB] rounded-[4px] text-[#111827]"
+                className="h-7 px-1.5 min-w-0 flex-1 text-[11.5px] bg-white border border-[#D1D5DB] rounded-[4px] text-[#111827]"
               >
                 {PROVENANCE_OPTIONS.map((p) => (
                   <option key={p} value={p}>
@@ -1604,44 +1773,38 @@ export function BatchSynthesisWorkspace({
       </Panel>
 
       {/* =====================================================================
-       * §5 UNIFIED SYNTHESIS WORKSHEET VIEW TABS (Materials | Plan | Trials | Results)
+       * §5 FLATTENED SYNTHESIS WORKFLOW RAIL (1. Materials & Plan | 2. Trials & Bench | 3. Results | Overview & History)
        * ===================================================================== */}
       <div
         role="tablist"
-        aria-label="Unified Synthesis Worksheet Views"
-        className="bg-white border border-[#E5E7EB] rounded-[8px] p-1 flex flex-wrap items-center justify-between gap-1.5"
+        aria-label="Synthesis workflow stages"
+        className="bg-white border border-[#E5E7EB] rounded-[8px] p-1 flex flex-wrap items-center justify-between gap-1.5 no-print"
       >
         <div className="flex flex-wrap items-center gap-1">
           {(
             [
               {
                 id: 'materials',
-                label: '1. Materials',
-                badge: `${metalComponents.length} Metal${metalComponents.length === 1 ? '' : 's'}`,
+                label: '1. Materials & Plan',
+                badge: `${metalComponents.length} Metal${metalComponents.length === 1 ? '' : 's'} · ${calcBoundary.inputCompleteness.completedCount}/${calcBoundary.inputCompleteness.totalCount}`,
                 icon: Layers,
               },
               {
-                id: 'plan',
-                label: '2. Plan',
-                badge: `${calcBoundary.inputCompleteness.completedCount}/${calcBoundary.inputCompleteness.totalCount} Core`,
-                icon: FlaskConical,
-              },
-              {
                 id: 'trials',
-                label: '3. Trials',
-                badge: `${activeTrials.length} Trial${activeTrials.length === 1 ? '' : 's'} · ${integratedMeasurementRows.filter(r => r.sourceExists !== false).length} Meas.`,
+                label: '2. Trials & Bench',
+                badge: `${activeTrials.length} Trial${activeTrials.length === 1 ? '' : 's'} · ${integratedMeasurementRows.filter((r) => r.sourceExists !== false).length} Meas.`,
                 icon: Table2,
               },
               {
                 id: 'results',
-                label: '4. Results',
+                label: '3. Results',
                 badge: `${resultMatrixRows.length} Row${resultMatrixRows.length === 1 ? '' : 's'}`,
                 icon: BarChart3,
               },
             ] as const
           ).map((tab) => {
             const Icon = tab.icon;
-            const isActive = activeView === tab.id;
+            const isActive = effectiveView === tab.id;
             return (
               <button
                 key={tab.id}
@@ -1651,7 +1814,7 @@ export function BatchSynthesisWorkspace({
                 aria-selected={isActive}
                 aria-controls={`worksheet-panel-${tab.id}`}
                 onClick={() => setActiveView(tab.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] text-[12.5px] font-medium transition-colors cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] text-[12.5px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   isActive
                     ? 'bg-[#0F52BA] text-white'
                     : 'text-[#374151] hover:bg-[#F3F4F6]'
@@ -1671,27 +1834,46 @@ export function BatchSynthesisWorkspace({
               </button>
             );
           })}
+          {onOpenOverview && (
+            <button
+              type="button"
+              role="tab"
+              id="worksheet-tab-overview"
+              aria-selected={false}
+              onClick={onOpenOverview}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] text-[12.5px] font-medium text-[#374151] hover:bg-[#F3F4F6] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <History className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+              <span>Overview &amp; History</span>
+              {(experiment.snapshots?.length ?? 0) > 0 && (
+                <span className="px-1.5 py-0.2 rounded-[4px] font-mono text-[10.5px] bg-[#F3F4F6] text-[#4B5563]">
+                  {experiment.snapshots?.length ?? 0}
+                </span>
+              )}
+            </button>
+          )}
         </div>
 
-        <div className="px-2 text-[11px] font-mono text-[#6B7280] hidden xl:block">
+        <div className="px-2 text-[10.5px] font-mono text-[#6B7280] hidden 2xl:block whitespace-nowrap">
           Calc Engine {calcBoundary.engineVersion} · Schema {WORKSPACE_SCHEMA_VERSION}
         </div>
       </div>
 
       {/* =====================================================================
-       * §7 VIEW 1 — MATERIALS (Support Batch Identity + Dynamic 1..N Metals)
+       * §7–8 MERGED VIEW 1 — MATERIALS & PLAN (2-Column Planning Sheet)
        * ===================================================================== */}
-      {activeView === 'materials' && (
+      {effectiveView === 'materials' && (
         <div
           id="worksheet-panel-materials"
           role="tabpanel"
           aria-labelledby="worksheet-tab-materials"
           className="space-y-3.5"
         >
-          {/* Top Grid: Curated Support Reference Snapshot vs. Physical Support Batch / Lot Identity */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
-            {/* Curated Support Catalog Assignment (5 cols) */}
-            <div className="lg:col-span-5">
+          {/* Compact 2-Column Planning Sheet: Left = Materials & Inputs | Right = Live Stoichiometry & Plan */}
+          <div className="grid grid-cols-1 xl:grid-cols-[minmax(360px,4.3fr)_minmax(0,7.7fr)] gap-3.5 items-start">
+            <div className="space-y-3.5 min-w-0">
+              {/* Curated Support Reference Snapshot */}
+              <div>
               <Panel>
                 <PanelHeader
                   title={`Support Reference Identity (${supports.length} Curated)`}
@@ -1873,12 +2055,12 @@ export function BatchSynthesisWorkspace({
               </Panel>
             </div>
 
-            {/* Physical Support Batch / Lot Instance Record (7 cols) */}
-            <div className="lg:col-span-7">
+            {/* Physical Support Batch / Lot Instance Record */}
+            <div>
               <Panel>
                 <PanelHeader
-                  title="Support Batch / Physical Lot Characterization (Experiment-Local)"
-                  subtitle="Experiment-local lot records (preserves catalog & snapshot)."
+                  title="Support Batch / Physical Lot (Local)"
+                  subtitle="Overrides apply only to this experiment."
                 />
                 <div className="p-3 space-y-2.5">
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
@@ -2025,6 +2207,13 @@ export function BatchSynthesisWorkspace({
                   </div>
                 </div>
               </Panel>
+            </div>
+
+            </div>
+
+            {/* Right Column: Live Calculated Stoichiometry, KPI Strip & Inline Reagent Basis */}
+            <div className="space-y-3.5 min-w-0">
+              <ScientificPlanWorksheet experiment={experiment} onUpdateBatch={onUpdateBatch} />
             </div>
           </div>
 
@@ -2451,20 +2640,8 @@ export function BatchSynthesisWorkspace({
               </div>
             </div>
           </Panel>
-        </div>
-      )}
 
-      {/* =====================================================================
-       * §8 VIEW 2 — PLAN (Spreadsheet Planned-vs-Recorded + Post-Processing)
-       * ===================================================================== */}
-      {activeView === 'plan' && (
-        <div
-          id="worksheet-panel-plan"
-          role="tabpanel"
-          aria-labelledby="worksheet-tab-plan"
-          className="space-y-3.5"
-        >
-          <ScientificPlanWorksheet experiment={experiment} onUpdateBatch={onUpdateBatch} />
+          {/* Full-Width Planned vs. Recorded Synthesis Parameter Worksheet */}
           <Panel>
             <PanelHeader
               title="Planned vs. Recorded Synthesis Parameter Worksheet"
@@ -2639,6 +2816,18 @@ export function BatchSynthesisWorkspace({
                             (row.id === 'plan-final-ph' &&
                               col.colId === 'plannedValue');
 
+                          const isDerivedPlannedCell =
+                            col.colId === 'plannedValue' &&
+                            Boolean(row.plannedIsDerived);
+                          const cellTooltip =
+                            col.colId === 'plannedValue' &&
+                            row.plannedValue !== null
+                              ? `${row.plannedIsDerived && row.plannedSourceNote ? `${row.plannedSourceNote}\n` : ''}Exact: ${String(row.plannedValue)} ${row.unit}`
+                              : col.colId === 'actualValue' &&
+                                  row.actualValue !== null
+                                ? `Exact: ${String(row.actualValue)} ${row.unit}`
+                                : undefined;
+
                           return (
                             <SpreadsheetCell
                               key={col.colId}
@@ -2672,8 +2861,10 @@ export function BatchSynthesisWorkspace({
                               }
                               className={
                                 isReadOnly
-                                  ? 'bg-[#F8F9FA]/60 text-[#4B5563]'
-                                  : 'bg-white text-[#111827] font-medium'
+                                  ? 'bg-[#F8FAFC] text-[#4B5563]'
+                                  : isDerivedPlannedCell
+                                    ? 'bg-[#F8FAFC] text-[#1E3A8A] font-medium'
+                                    : 'bg-white text-[#111827] font-medium'
                               }
                             >
                               {col.colId === 'scopeLabel' ? (
@@ -2687,7 +2878,24 @@ export function BatchSynthesisWorkspace({
                                   {row.scopeLabel}
                                 </span>
                               ) : (
-                                (col.getDisplayValue ?? col.getEditValue)(row)
+                                <span
+                                  title={cellTooltip}
+                                  className="inline-flex items-center justify-end gap-1"
+                                >
+                                  <span>
+                                    {(col.getDisplayValue ?? col.getEditValue)(
+                                      row
+                                    )}
+                                  </span>
+                                  {isDerivedPlannedCell && (
+                                    <span
+                                      className="text-[9.5px] font-mono text-[#2563EB] bg-[#EFF6FF] px-1 rounded-[2px]"
+                                      title={row.plannedSourceNote}
+                                    >
+                                      calc
+                                    </span>
+                                  )}
+                                </span>
                               )}
                             </SpreadsheetCell>
                           );
@@ -2870,15 +3078,20 @@ export function BatchSynthesisWorkspace({
       )}
 
       {/* =====================================================================
-       * §9 & §10 VIEW 3 — TRIALS (Flexible 1..K Trials + Integrated Measurements)
+       * §9 & §10 VIEW 2 — TRIALS & BENCH (Flexible Trials + Collapsible Bench Drawer)
        * ===================================================================== */}
-      {activeView === 'trials' && (
+      {effectiveView === 'trials' && (
         <div
           id="worksheet-panel-trials"
           role="tabpanel"
           aria-labelledby="worksheet-tab-trials"
-          className="space-y-3.5"
+          className={
+            benchDrawerOpen && benchDrawerContent
+              ? 'grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_390px] gap-3.5 items-start'
+              : 'space-y-3.5'
+          }
         >
+          <div className="space-y-3.5 min-w-0">
           {/* Flexible Trials Selector & Management Bar */}
           <Panel>
             <PanelHeader
@@ -2932,6 +3145,29 @@ export function BatchSynthesisWorkspace({
                     <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
                     Add Trial
                   </Button>
+                  {benchDrawerContent && (
+                    <Button
+                      size="sm"
+                      variant={benchDrawerOpen ? 'primary' : 'secondary'}
+                      data-testid="toggle-bench-drawer"
+                      aria-expanded={benchDrawerOpen}
+                      onClick={() => setBenchDrawerOpen((v) => !v)}
+                    >
+                      <Timer className="w-3.5 h-3.5" strokeWidth={1.75} />
+                      <span>Bench &amp; Timers</span>
+                      {(experiment.timers?.length ?? 0) > 0 && (
+                        <span
+                          className={`px-1 rounded-[3px] font-mono text-[10px] ${
+                            benchDrawerOpen
+                              ? 'bg-white/20 text-white'
+                              : 'bg-[#F3F4F6] text-[#4B5563]'
+                          }`}
+                        >
+                          {experiment.timers?.length ?? 0}
+                        </span>
+                      )}
+                    </Button>
+                  )}
                 </div>
               }
             />
@@ -3158,7 +3394,13 @@ export function BatchSynthesisWorkspace({
                       </FieldLabel>
                       <div
                         id="trial-dph"
-                        className="h-8 px-2.5 flex items-center justify-end font-mono text-[12px] font-semibold bg-white border border-[#E5E7EB] rounded-[6px] text-[#0F52BA]"
+                        title={
+                          selectedTrial.initialPh !== null &&
+                          selectedTrial.finalPh !== null
+                            ? `Exact: ${String(selectedTrial.finalPh - selectedTrial.initialPh)} pH`
+                            : undefined
+                        }
+                        className="h-8 px-2.5 flex items-center justify-end font-mono tabular-nums text-[12px] font-semibold bg-[#F8FAFC] rounded-[6px] text-[#1E3A8A]"
                       >
                         {selectedTrial.initialPh !== null &&
                         selectedTrial.finalPh !== null
@@ -3171,7 +3413,149 @@ export function BatchSynthesisWorkspace({
                     </div>
                   </div>
 
-                  {/* Associated Samples, Observations & Deviations */}
+                  {/* Structured Bench Execution Conditions (F-06) */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                      <FieldLabel htmlFor="trial-temp-c">
+                        Temperature (°C)
+                      </FieldLabel>
+                      <NumericInput
+                        id="trial-temp-c"
+                        value={selectedTrial.temperatureC ?? null}
+                        onChange={(v) =>
+                          onUpdateBatch(
+                            updateSynthesisTrial(
+                              normalizedBatch,
+                              selectedTrial.id,
+                              { temperatureC: v },
+                              precursors
+                            )
+                          )
+                        }
+                        unit="°C"
+                        placeholder="e.g., 25.0"
+                      />
+                    </div>
+                    <div>
+                      <FieldLabel htmlFor="trial-contact-min">
+                        Contact Time (min)
+                      </FieldLabel>
+                      <NumericInput
+                        id="trial-contact-min"
+                        value={selectedTrial.contactTimeMin ?? null}
+                        onChange={(v) =>
+                          onUpdateBatch(
+                            updateSynthesisTrial(
+                              normalizedBatch,
+                              selectedTrial.id,
+                              { contactTimeMin: v },
+                              precursors
+                            )
+                          )
+                        }
+                        unit="min"
+                        min={0}
+                        placeholder="e.g., 60"
+                      />
+                    </div>
+                    <div>
+                      <FieldLabel htmlFor="trial-agitation-rpm">
+                        Agitation (RPM)
+                      </FieldLabel>
+                      <NumericInput
+                        id="trial-agitation-rpm"
+                        value={selectedTrial.agitationRpm ?? null}
+                        onChange={(v) =>
+                          onUpdateBatch(
+                            updateSynthesisTrial(
+                              normalizedBatch,
+                              selectedTrial.id,
+                              { agitationRpm: v },
+                              precursors
+                            )
+                          )
+                        }
+                        unit="RPM"
+                        min={0}
+                        placeholder="e.g., 160"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Collapsible Advanced Liquid-Boundary & Analytical Sampling Basis (Authoritative source for 4. Results — F-06) */}
+                  <div className="border border-[#E5E7EB] rounded-[6px] bg-white">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setShowAdvancedLiquidBoundary((prev) => !prev)
+                      }
+                      aria-expanded={showAdvancedLiquidBoundary}
+                      data-testid="toggle-trial-liquid-boundary"
+                      className="w-full px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-left text-[11.5px] font-medium text-[#111827] hover:bg-[#F8FAFC] cursor-pointer"
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        {showAdvancedLiquidBoundary ? (
+                          <ChevronDown className="w-3.5 h-3.5 text-[#4B5563]" />
+                        ) : (
+                          <ChevronRight className="w-3.5 h-3.5 text-[#4B5563]" />
+                        )}
+                        <span>
+                          Liquid-Boundary &amp; Analytical Sampling Execution (
+                          {selectedTrial.trialLabel})
+                        </span>
+                      </span>
+                      <span className="font-mono text-[10.5px] text-[#6B7280]">
+                        {(() => {
+                          const b =
+                            selectedTrial.metalBalanceBasis ??
+                            defaultBalanceBasis();
+                          const volText =
+                            b.volumeMode === 'prepared'
+                              ? `Vprep ${b.preparedVolumeMl ?? '—'} mL`
+                              : `Vads ${selectedTrial.solutionVolumeMl ?? '—'} mL`;
+                          const initText = `Init samp ${b.initialSampleMl ?? '—'} mL`;
+                          const basisText =
+                            b.concentrationConvention === 'mg_metal_L'
+                              ? 'mg/L'
+                              : b.concentrationConvention ===
+                                  'dilute_aqueous_ppm'
+                                ? 'ppm (ρ≈1)'
+                                : 'ppm basis unset';
+                          return `${volText} · ${initText} · ${basisText} · Synced to 3. Results`;
+                        })()}
+                      </span>
+                    </button>
+                    {showAdvancedLiquidBoundary && (
+                      <div className="px-3 pb-3 pt-2 border-t border-[#E5E7EB] bg-[#FAFBFC]">
+                        <BalanceInputs
+                          basis={
+                            selectedTrial.metalBalanceBasis ??
+                            defaultBalanceBasis()
+                          }
+                          onChange={(patch) => {
+                            const currentBasis =
+                              selectedTrial.metalBalanceBasis ??
+                              defaultBalanceBasis();
+                            onUpdateBatch(
+                              updateSynthesisTrial(
+                                normalizedBatch,
+                                selectedTrial.id,
+                                {
+                                  metalBalanceBasis: {
+                                    ...currentBasis,
+                                    ...patch,
+                                  },
+                                },
+                                precursors
+                              )
+                            );
+                          }}
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Associated Samples, Observations & Deviations (Multi-line textareas — F-06) */}
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
                     <div>
                       <FieldLabel htmlFor="trial-samples">
@@ -3204,9 +3588,9 @@ export function BatchSynthesisWorkspace({
                       <FieldLabel htmlFor="trial-observations">
                         Trial Execution Observations
                       </FieldLabel>
-                      <input
+                      <textarea
                         id="trial-observations"
-                        type="text"
+                        rows={2}
                         value={selectedTrial.observations}
                         onChange={(e) =>
                           onUpdateBatch(
@@ -3218,17 +3602,17 @@ export function BatchSynthesisWorkspace({
                             )
                           )
                         }
-                        placeholder="Visual filtrate clarity, color change..."
-                        className={`${inputBaseClass} bg-white`}
+                        placeholder="Visual filtrate clarity, color change, settling behavior..."
+                        className={`${inputBaseClass} h-auto min-h-[54px] py-1.5 bg-white resize-y`}
                       />
                     </div>
                     <div>
                       <FieldLabel htmlFor="trial-deviations">
                         Trial Deviations / Notes
                       </FieldLabel>
-                      <input
+                      <textarea
                         id="trial-deviations"
-                        type="text"
+                        rows={2}
                         value={selectedTrial.deviationNotes}
                         onChange={(e) =>
                           onUpdateBatch(
@@ -3240,8 +3624,8 @@ export function BatchSynthesisWorkspace({
                             )
                           )
                         }
-                        placeholder="Any deviation from planned contact/pH..."
-                        className={`${inputBaseClass} bg-white`}
+                        placeholder="Any deviation from planned contact/pH, filtration notes..."
+                        className={`${inputBaseClass} h-auto min-h-[54px] py-1.5 bg-white resize-y`}
                       />
                     </div>
                   </div>
@@ -3552,20 +3936,68 @@ export function BatchSynthesisWorkspace({
               )}
             </div>
           </Panel>
+          </div>
+
+          {benchDrawerOpen && benchDrawerContent && (
+            <aside
+              aria-label="Bench & Timers Drawer"
+              data-testid="bench-timers-drawer"
+              className="xl:sticky xl:top-3 bg-[#F8FAFC] border border-[#D1D5DB] rounded-[8px] overflow-hidden shadow-xs"
+            >
+              <div className="px-3 py-2 bg-white border-b border-[#E5E7EB] flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[#111827]">
+                  <Timer className="w-3.5 h-3.5 text-[#0F52BA]" strokeWidth={1.75} />
+                  <span>Bench &amp; Timers</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setBenchDrawerOpen(false)}
+                  aria-label="Close Bench & Timers drawer"
+                  className="p-1 text-[#6B7280] hover:text-[#111827] hover:bg-[#F3F4F6] rounded-[4px] cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" strokeWidth={1.75} />
+                </button>
+              </div>
+              <div className="p-2.5 xl:max-h-[calc(100vh-140px)] xl:overflow-y-auto">
+                {benchDrawerContent}
+              </div>
+            </aside>
+          )}
         </div>
       )}
 
       {/* =====================================================================
-       * §11 VIEW 4 — RESULTS (Spreadsheet Component Results Matrix & Figures)
+       * §11 VIEW 3 — RESULTS (Spreadsheet Component Results Matrix & Figures)
        * ===================================================================== */}
-      {activeView === 'results' && (
+      {effectiveView === 'results' && (
         <div
           id="worksheet-panel-results"
           role="tabpanel"
           aria-labelledby="worksheet-tab-results"
           className="space-y-3.5"
         >
-          <ScientificResultsTable experiment={{ ...experiment, batch: normalizedBatch }} onUpdateBatch={onUpdateBatch} />
+          <ScientificResultsTable
+            experiment={{ ...experiment, batch: normalizedBatch }}
+            onUpdateBatch={onUpdateBatch}
+            onJumpToTrials={(trialId) => {
+              setSelectedTrialId(trialId);
+              setShowAdvancedLiquidBoundary(true);
+              setActiveView('trials');
+            }}
+            onOpenPairModal={(trialId, componentId) => {
+              const targetTrial = trials.find((t) => t.id === trialId);
+              const compRec = targetTrial?.componentRecords.find(
+                (cr) => cr.componentId === componentId
+              );
+              setPairInitialId(compRec?.initialMeasurementIds?.[0] ?? '');
+              setPairFinalId(compRec?.finalMeasurementIds?.[0] ?? '');
+              setPairParentSampleId(
+                `${experiment.experimentId}-T${targetTrial?.trialNumber ?? 1}`
+              );
+              setPairShowAllAnalytes(false);
+              setPairModalTarget({ trialId, componentId });
+            }}
+          />
           <Panel>
             <PanelHeader
               title="Trial & Component Results Matrix"
@@ -3875,13 +4307,80 @@ export function BatchSynthesisWorkspace({
                                 }
                                 className={
                                   isDerivedCol
-                                    ? 'bg-[#EFF6FF]/40 text-[#1E3A8A] whitespace-nowrap'
+                                    ? 'bg-[#F8FAFC] text-[#1E3A8A] whitespace-nowrap'
                                     : isReadOnly
-                                      ? 'bg-[#F8F9FA]/60 text-[#374151] whitespace-nowrap'
+                                      ? 'bg-[#F8FAFC] text-[#374151] whitespace-nowrap'
                                       : 'bg-white text-[#111827] font-medium whitespace-nowrap'
                                 }
                               >
-                                {(col.getDisplayValue ?? col.getEditValue)(row)}
+                                {col.colId === 'verifiedDeltaConc' &&
+                                row.verifiedDeltaConcStatus ===
+                                  'distinct_samples' ? (
+                                  <div className="flex flex-col items-end gap-1">
+                                    <span
+                                      title={
+                                        row.verifiedDeltaConcReason || undefined
+                                      }
+                                      className="text-[#991B1B] text-[11px]"
+                                    >
+                                      {(
+                                        col.getDisplayValue ?? col.getEditValue
+                                      )(row)}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      data-testid={`matrix-pair-ci-cf-${row.trialId}-${row.componentId}`}
+                                      onClick={() => {
+                                        const targetTrial = trials.find(
+                                          (t) => t.id === row.trialId
+                                        );
+                                        const compRec =
+                                          targetTrial?.componentRecords.find(
+                                            (cr) =>
+                                              cr.componentId === row.componentId
+                                          );
+                                        setPairInitialId(
+                                          compRec?.initialMeasurementIds?.[0] ??
+                                            ''
+                                        );
+                                        setPairFinalId(
+                                          compRec?.finalMeasurementIds?.[0] ??
+                                            ''
+                                        );
+                                        setPairParentSampleId(
+                                          `${experiment.experimentId}-T${targetTrial?.trialNumber ?? 1}`
+                                        );
+                                        setPairShowAllAnalytes(false);
+                                        setPairModalTarget({
+                                          trialId: row.trialId,
+                                          componentId: row.componentId,
+                                        });
+                                      }}
+                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] bg-[#EFF6FF] border border-[#BFDBFE] text-[#0F52BA] hover:bg-[#DBEAFE] text-[10.5px] font-medium cursor-pointer"
+                                    >
+                                      Pair C_i / C_f →
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <span
+                                    title={
+                                      col.colId === 'verifiedDeltaConc' &&
+                                      row.verifiedDeltaConc !== null
+                                        ? `Exact: ${String(row.verifiedDeltaConc)} ${row.verifiedDeltaConcUnit}`
+                                        : col.colId === 'initialSummary' &&
+                                            row.initialSummary.mean !== null
+                                          ? `Exact mean: ${String(row.initialSummary.mean)} ${row.initialSummary.unit}`
+                                          : col.colId === 'finalSummary' &&
+                                              row.finalSummary.mean !== null
+                                            ? `Exact mean: ${String(row.finalSummary.mean)} ${row.finalSummary.unit}`
+                                            : undefined
+                                    }
+                                  >
+                                    {(col.getDisplayValue ?? col.getEditValue)(
+                                      row
+                                    )}
+                                  </span>
+                                )}
                               </SpreadsheetCell>
                             );
                           })}
@@ -3990,6 +4489,19 @@ export function BatchSynthesisWorkspace({
                                             analyticalTab: 'samples',
                                             highlightRecordId:
                                               m.sourceMeasurementId,
+                                            returnContext: {
+                                              module: 'batch-synthesis',
+                                              label: 'Back to Results',
+                                              synthesisView: 'results',
+                                              synthesisTrialId:
+                                                resultsTrialFilter !== 'all'
+                                                  ? resultsTrialFilter
+                                                  : null,
+                                              synthesisComponentId:
+                                                resultsComponentFilter !== 'all'
+                                                  ? resultsComponentFilter
+                                                  : null,
+                                            },
                                           });
                                         } else {
                                           onNavigateToContext({
@@ -4050,6 +4562,19 @@ export function BatchSynthesisWorkspace({
                             onNavigateToContext({
                               module: 'analytical',
                               analyticalTab: 'figures',
+                              returnContext: {
+                                module: 'batch-synthesis',
+                                label: 'Back to Results',
+                                synthesisView: 'results',
+                                synthesisTrialId:
+                                  resultsTrialFilter !== 'all'
+                                    ? resultsTrialFilter
+                                    : null,
+                                synthesisComponentId:
+                                  resultsComponentFilter !== 'all'
+                                    ? resultsComponentFilter
+                                    : null,
+                              },
                             })
                           }
                         >
@@ -4275,6 +4800,106 @@ export function BatchSynthesisWorkspace({
                           Match Trial Sample IDs ({matchingBySampleIds.length})
                         </Button>
                       )}
+                      {(() => {
+                        const linkedInitIds =
+                          associatingTrialCompRec?.initialMeasurementIds ?? [];
+                        const linkedFinIds =
+                          associatingTrialCompRec?.finalMeasurementIds ?? [];
+                        const candidateInits =
+                          linkedInitIds.length > 0
+                            ? visibleCandidates.filter((c) =>
+                                linkedInitIds.includes(c.m.id)
+                              )
+                            : visibleCandidates.filter(
+                                (c) => c.m.stage === 'Initial'
+                              );
+                        const candidateFins =
+                          linkedFinIds.length > 0
+                            ? visibleCandidates.filter((c) =>
+                                linkedFinIds.includes(c.m.id)
+                              )
+                            : visibleCandidates.filter(
+                                (c) => c.m.stage === 'Final'
+                              );
+                        if (
+                          !onUpdateAnalyticalSamples ||
+                          candidateInits.length === 0 ||
+                          candidateFins.length === 0
+                        ) {
+                          return null;
+                        }
+                        const sharedParentId =
+                          associatingTrial.associatedSampleIds[0]?.trim() ||
+                          `${experiment.experimentId}-T${associatingTrial.trialNumber}`;
+                        const toPairInit =
+                          linkedInitIds.length > 0
+                            ? candidateInits
+                            : candidateInits.slice(0, 1);
+                        const toPairFin =
+                          linkedFinIds.length > 0
+                            ? candidateFins
+                            : candidateFins.slice(0, 1);
+                        return (
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            data-testid="assoc-modal-pair-init-final"
+                            onClick={() => {
+                              const patches: Array<{
+                                rowId: string;
+                                patch: Partial<InstrumentMeasurement>;
+                              }> = [...toPairInit, ...toPairFin].map((c) => ({
+                                rowId: c.m.id,
+                                patch: { linkedSurveySampleId: sharedParentId },
+                              }));
+                              onUpdateAnalyticalSamples(patches);
+                              const nextInitIds = Array.from(
+                                new Set([
+                                  ...linkedInitIds,
+                                  ...toPairInit.map((c) => c.m.id),
+                                ])
+                              );
+                              const nextFinIds = Array.from(
+                                new Set([
+                                  ...linkedFinIds,
+                                  ...toPairFin.map((c) => c.m.id),
+                                ])
+                              );
+                              let updatedBatch = updateSynthesisTrialComponent(
+                                normalizedBatch,
+                                associatingTrial.id,
+                                associatingComp.id,
+                                {
+                                  initialMeasurementIds: nextInitIds,
+                                  finalMeasurementIds: nextFinIds,
+                                },
+                                precursors
+                              );
+                              if (
+                                !associatingTrial.associatedSampleIds.includes(
+                                  sharedParentId
+                                )
+                              ) {
+                                updatedBatch = updateSynthesisTrial(
+                                  updatedBatch,
+                                  associatingTrial.id,
+                                  {
+                                    associatedSampleIds: [
+                                      ...associatingTrial.associatedSampleIds,
+                                      sharedParentId,
+                                    ],
+                                  },
+                                  precursors
+                                );
+                              }
+                              onUpdateBatch(updatedBatch);
+                            }}
+                          >
+                            <Link2 className="w-3.5 h-3.5" />
+                            Pair Initial + Final for {associatingTrial.trialLabel}
+                          </Button>
+                        );
+                      })()}
                       {hiddenOtherCount > 0 && (
                         <label className="inline-flex items-center gap-1.5 text-[11px] text-[#4B5563] cursor-pointer select-none">
                           <input
@@ -4484,6 +5109,241 @@ export function BatchSynthesisWorkspace({
           </div>
         </Modal>
       )}
+
+      {/* Pre-Filtered 2-Click Initial + Final Parent-Sample Pairing Modal (F-01) */}
+      {pairModalTarget &&
+        (() => {
+          const pTrial = trials.find((t) => t.id === pairModalTarget.trialId);
+          const pComp = metalComponents.find(
+            (c) => c.id === pairModalTarget.componentId
+          );
+          if (!pTrial || !pComp) return null;
+          const pCompRec = pTrial.componentRecords.find(
+            (cr) => cr.componentId === pComp.id
+          );
+          const allInst = (experiment.analyticalSessions ?? []).flatMap(
+            (sess) =>
+              (sess.sampleMeasurements ?? []).map((m) => {
+                const analyteRaw = (
+                  m.analyte ||
+                  sess.analytes.find((a) => a.id === m.analyteId)?.symbol ||
+                  sess.analytes[0]?.symbol ||
+                  ''
+                ).trim();
+                const firstToken = analyteRaw
+                  .toLowerCase()
+                  .split(/[\s(/-]+/)[0];
+                const matchesComp =
+                  firstToken === pComp.elementSymbol.trim().toLowerCase();
+                return { sess, m, analyteRaw, matchesComp };
+              })
+          );
+          const initOptions = allInst.filter(
+            (x) =>
+              x.m.stage === 'Initial' && (pairShowAllAnalytes || x.matchesComp)
+          );
+          const finOptions = allInst.filter(
+            (x) =>
+              x.m.stage === 'Final' && (pairShowAllAnalytes || x.matchesComp)
+          );
+          const effectiveInitId = pairInitialId || initOptions[0]?.m.id || '';
+          const effectiveFinId = pairFinalId || finOptions[0]?.m.id || '';
+          const canConfirm = Boolean(
+            onUpdateAnalyticalSamples &&
+              effectiveInitId &&
+              effectiveFinId &&
+              pairParentSampleId.trim()
+          );
+
+          return (
+            <Modal
+              open
+              onClose={() => setPairModalTarget(null)}
+              title={`Pair Initial (C_i) & Final (C_f) — ${pTrial.trialLabel} · M${pComp.componentOrder} (${pComp.elementSymbol})`}
+              maxWidthClass="max-w-xl"
+            >
+              <div className="space-y-3 text-[12px]">
+                <p className="text-[#4B5563]">
+                  Assign a shared <strong>Parent / Batch Sample ID</strong> to an
+                  Initial and Final analytical measurement so solution-depletion
+                  mass balance establishes a verified paired parent sample
+                  context without weakening validation.
+                </p>
+
+                <div>
+                  <FieldLabel htmlFor="pair-parent-id">
+                    Shared Parent / Batch Sample ID
+                  </FieldLabel>
+                  <input
+                    id="pair-parent-id"
+                    type="text"
+                    value={pairParentSampleId}
+                    onChange={(e) => setPairParentSampleId(e.target.value)}
+                    placeholder={`e.g., ${experiment.experimentId}-T${pTrial.trialNumber}`}
+                    className={`${inputBaseClass} font-mono`}
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <FieldLabel htmlFor="pair-initial-select">
+                      Initial Measurement (C_i)
+                    </FieldLabel>
+                    <select
+                      id="pair-initial-select"
+                      value={effectiveInitId}
+                      onChange={(e) => setPairInitialId(e.target.value)}
+                      className={inputBaseClass}
+                    >
+                      <option value="">— Select Initial sample —</option>
+                      {initOptions.map(({ sess, m, analyteRaw }) => (
+                        <option key={m.id} value={m.id}>
+                          {m.sampleId} ({m.replicateId}) · {analyteRaw} ·{' '}
+                          {m.reportedConc !== null ? m.reportedConc : '—'}{' '}
+                          {m.concUnit} [{sess.sessionId}]
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <FieldLabel htmlFor="pair-final-select">
+                      Final Measurement (C_f)
+                    </FieldLabel>
+                    <select
+                      id="pair-final-select"
+                      value={effectiveFinId}
+                      onChange={(e) => setPairFinalId(e.target.value)}
+                      className={inputBaseClass}
+                    >
+                      <option value="">— Select Final sample —</option>
+                      {finOptions.map(({ sess, m, analyteRaw }) => (
+                        <option key={m.id} value={m.id}>
+                          {m.sampleId} ({m.replicateId}) · {analyteRaw} ·{' '}
+                          {m.reportedConc !== null ? m.reportedConc : '—'}{' '}
+                          {m.concUnit} [{sess.sessionId}]
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-[#4B5563] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={pairShowAllAnalytes}
+                    onChange={(e) => setPairShowAllAnalytes(e.target.checked)}
+                    className="accent-[#0F52BA]"
+                  />
+                  Show measurements from all analytes
+                </label>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E5E7EB]">
+                  {onNavigateToContext ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      data-testid="pair-modal-open-analytical"
+                      onClick={() => {
+                        const suggestedFilter =
+                          pairParentSampleId.trim() ||
+                          pTrial.associatedSampleIds[0] ||
+                          pComp.elementSymbol;
+                        setPairModalTarget(null);
+                        onNavigateToContext({
+                          module: 'analytical',
+                          analyticalTab: 'samples',
+                          analyticalFilter: suggestedFilter,
+                          returnContext: {
+                            module: 'batch-synthesis',
+                            label: 'Back to Results',
+                            synthesisView: 'results',
+                            synthesisTrialId: pTrial.id,
+                            synthesisComponentId: pComp.id,
+                            analyticalFilter: suggestedFilter,
+                          },
+                        });
+                      }}
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      Filter in Analytical →
+                    </Button>
+                  ) : (
+                    <span />
+                  )}
+                  <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setPairModalTarget(null)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    disabled={!canConfirm}
+                    data-testid="confirm-pair-ci-cf"
+                    onClick={() => {
+                      if (!canConfirm || !onUpdateAnalyticalSamples) return;
+                      const sharedId = pairParentSampleId.trim();
+                      onUpdateAnalyticalSamples([
+                        {
+                          rowId: effectiveInitId,
+                          patch: { linkedSurveySampleId: sharedId },
+                        },
+                        {
+                          rowId: effectiveFinId,
+                          patch: { linkedSurveySampleId: sharedId },
+                        },
+                      ]);
+                      const nextInitIds = Array.from(
+                        new Set([
+                          ...(pCompRec?.initialMeasurementIds ?? []),
+                          effectiveInitId,
+                        ])
+                      );
+                      const nextFinIds = Array.from(
+                        new Set([
+                          ...(pCompRec?.finalMeasurementIds ?? []),
+                          effectiveFinId,
+                        ])
+                      );
+                      let nextBatch = updateSynthesisTrialComponent(
+                        normalizedBatch,
+                        pTrial.id,
+                        pComp.id,
+                        {
+                          initialMeasurementIds: nextInitIds,
+                          finalMeasurementIds: nextFinIds,
+                        },
+                        precursors
+                      );
+                      if (!pTrial.associatedSampleIds.includes(sharedId)) {
+                        nextBatch = updateSynthesisTrial(
+                          nextBatch,
+                          pTrial.id,
+                          {
+                            associatedSampleIds: [
+                              ...pTrial.associatedSampleIds,
+                              sharedId,
+                            ],
+                          },
+                          precursors
+                        );
+                      }
+                      onUpdateBatch(nextBatch);
+                      setPairModalTarget(null);
+                    }}
+                  >
+                    <Link2 className="w-3.5 h-3.5" />
+                    Pair Initial + Final for {pTrial.trialLabel}
+                  </Button>
+                  </div>
+                </div>
+              </div>
+            </Modal>
+          );
+        })()}
 
       {/* Snapshot Refresh Confirmation Dialog */}
       <ConfirmDialog

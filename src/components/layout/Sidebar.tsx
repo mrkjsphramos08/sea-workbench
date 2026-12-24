@@ -36,7 +36,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'library', label: 'Experiments', icon: FolderKanban },
   {
     id: 'batch-synthesis',
-    label: 'Planning',
+    label: 'Synthesis',
     icon: FlaskConical,
     matchModules: ['batch-synthesis', 'bench-runner', 'overview'],
   },

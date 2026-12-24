@@ -108,8 +108,42 @@ import {
   saveWorkspaceToStorage,
 } from '../services/persistence/storage';
 import { applyBatchConfigurationPatch } from '../domain/synthesis/synthesisWorksheetEngine';
+import { normalizeAnalyteToken } from '../domain/calculations/seaMath';
+import {
+  ExperimentMergeResult,
+  ExperimentMergeSelection,
+  mergeExperimentsIntoWorkspace,
+} from '../services/import-export/backup';
+
+function extractNextSequentialIndex(
+  existingIds: string[],
+  prefix: string
+): number {
+  const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`^${escaped}-(\\d+)(?:\\b|-|$)`, 'i');
+  let maxNum = 0;
+  for (const id of existingIds) {
+    const match = id.trim().match(re);
+    if (match) {
+      const parsed = Number.parseInt(match[1], 10);
+      if (Number.isFinite(parsed) && parsed > maxNum) {
+        maxNum = parsed;
+      }
+    }
+  }
+  return maxNum + 1;
+}
 
 export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
+
+export interface NavigationReturnContext {
+  module: ActiveModule;
+  label: string;
+  synthesisView?: SynthesisWorksheetViewTab | null;
+  synthesisTrialId?: string | null;
+  synthesisComponentId?: string | null;
+  analyticalFilter?: string | null;
+}
 
 export interface NavigationContextState {
   overviewTab: OverviewWorkspaceTab;
@@ -118,9 +152,11 @@ export interface NavigationContextState {
   synthesisComponentId: string | null;
   surveyTab: string | null;
   analyticalTab: string | null;
+  analyticalFilter: string | null;
   analyticsTab: ResearchAnalyticsTab;
   databasesTab: 'supports' | 'precursors' | 'literature' | null;
   highlightRecordId: string | null;
+  returnContext: NavigationReturnContext | null;
   navigationNonce: number;
 }
 
@@ -134,6 +170,7 @@ export interface WorkbenchStore extends WorkspaceStateData {
   storageRecoveryJson: string | null;
   storageDiagnostics: StorageDiagnostics | null;
   navigationContext: NavigationContextState;
+  planningViewByExperiment: Record<string, SynthesisWorksheetViewTab>;
   statusBanner: {
     type: 'info' | 'warning' | 'error' | 'success';
     message: string;
@@ -151,10 +188,17 @@ export interface WorkbenchStore extends WorkspaceStateData {
     synthesisComponentId?: string | null;
     surveyTab?: string;
     analyticalTab?: string;
+    analyticalFilter?: string | null;
     analyticsTab?: ResearchAnalyticsTab;
     databasesTab?: 'supports' | 'precursors' | 'literature';
     highlightRecordId?: string;
+    returnContext?: NavigationReturnContext | null;
   }) => void;
+  clearReturnContext: () => void;
+  setExperimentPlanningView: (
+    uuid: string,
+    view: SynthesisWorksheetViewTab
+  ) => void;
   setOverviewTab: (tab: OverviewWorkspaceTab) => void;
   setAnalyticsTab: (tab: ResearchAnalyticsTab) => void;
   markBackupExported: () => void;
@@ -467,6 +511,10 @@ export interface WorkbenchStore extends WorkspaceStateData {
     patch: Partial<InstrumentMeasurement>
   ) => void;
   applyAnalyticalSamplePatches: (
+    uuid: string,
+    patches: Array<{ rowId: string; patch: Partial<InstrumentMeasurement> }>
+  ) => void;
+  applyExperimentAnalyticalSamplePatches: (
     uuid: string,
     patches: Array<{ rowId: string; patch: Partial<InstrumentMeasurement> }>
   ) => void;
@@ -807,6 +855,10 @@ export interface WorkbenchStore extends WorkspaceStateData {
 
   // Workspace Import / Reset
   replaceWorkspace: (workspace: WorkspaceStateData) => void;
+  mergeExperimentsFromBackup: (
+    incoming: WorkspaceStateData,
+    selections: ExperimentMergeSelection[]
+  ) => ExperimentMergeResult;
   getSerializableWorkspace: () => WorkspaceStateData;
 }
 
@@ -1008,11 +1060,14 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
     synthesisComponentId: null,
     surveyTab: null,
     analyticalTab: null,
+    analyticalFilter: null,
     analyticsTab: 'comparison',
     databasesTab: null,
     highlightRecordId: null,
+    returnContext: null,
     navigationNonce: 0,
   },
+  planningViewByExperiment: {},
   statusBanner: null,
 
   navigateToContext: (target) => {
@@ -1057,10 +1112,19 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
         });
       }
 
+      const nextPlanningViewByExperiment =
+        target.synthesisView && nextExpUuid
+          ? {
+              ...state.planningViewByExperiment,
+              [nextExpUuid]: target.synthesisView,
+            }
+          : state.planningViewByExperiment;
+
       return {
         experiments: nextExperiments,
         activeExperimentUuid: nextExpUuid,
         activeModule: target.module,
+        planningViewByExperiment: nextPlanningViewByExperiment,
         navigationContext: {
           overviewTab: target.overviewTab ?? state.navigationContext.overviewTab,
           synthesisView:
@@ -1082,17 +1146,45 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
           surveyTab: target.surveyTab ?? state.navigationContext.surveyTab,
           analyticalTab:
             target.analyticalTab ?? state.navigationContext.analyticalTab,
+          analyticalFilter:
+            target.analyticalFilter !== undefined
+              ? target.analyticalFilter
+              : target.module === 'analytical'
+                ? state.navigationContext.analyticalFilter
+                : null,
           analyticsTab:
             target.analyticsTab ?? state.navigationContext.analyticsTab,
           databasesTab:
             target.databasesTab ?? state.navigationContext.databasesTab,
           highlightRecordId: target.highlightRecordId ?? null,
+          returnContext:
+            target.returnContext !== undefined
+              ? target.returnContext
+              : target.module === 'batch-synthesis'
+                ? null
+                : state.navigationContext.returnContext,
           navigationNonce: state.navigationContext.navigationNonce + 1,
         },
       };
     });
     schedulePersist(get, set);
   },
+
+  clearReturnContext: () =>
+    set((state) => ({
+      navigationContext: {
+        ...state.navigationContext,
+        returnContext: null,
+      },
+    })),
+
+  setExperimentPlanningView: (uuid, view) =>
+    set((state) => ({
+      planningViewByExperiment: {
+        ...state.planningViewByExperiment,
+        [uuid]: view,
+      },
+    })),
 
   setOverviewTab: (tab) =>
     set((state) => ({
@@ -1257,7 +1349,22 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
 
   dismissBanner: () => set({ statusBanner: null }),
 
-  setActiveModule: (module) => set({ activeModule: module }),
+  setActiveModule: (module) =>
+    set((state) => ({
+      activeModule: module,
+      navigationContext:
+        state.navigationContext.returnContext &&
+        module !== state.activeModule
+          ? {
+              ...state.navigationContext,
+              returnContext: null,
+              analyticalFilter:
+                module === 'analytical'
+                  ? state.navigationContext.analyticalFilter
+                  : null,
+            }
+          : state.navigationContext,
+    })),
 
   toggleSidebar: () => {
     set((state) => ({
@@ -1338,10 +1445,33 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
 
   updateExperimentMeta: (uuid, patch) => {
     set((state) => ({
-      experiments: updateExperimentInList(state.experiments, uuid, (exp) => ({
-        ...exp,
-        ...patch,
-      })),
+      experiments: updateExperimentInList(state.experiments, uuid, (exp) => {
+        const nextStatus = patch.status;
+        const isMeaningfulStatusTransition =
+          Boolean(nextStatus) &&
+          nextStatus !== exp.status &&
+          ((exp.status === 'Draft' || exp.status === 'Planned') &&
+            (nextStatus === 'In Progress' ||
+              nextStatus === 'Under Review' ||
+              nextStatus === 'Completed') ||
+            (exp.status === 'In Progress' &&
+              (nextStatus === 'Under Review' || nextStatus === 'Completed')));
+        const snapshots = isMeaningfulStatusTransition
+          ? [
+              ...(exp.snapshots ?? []),
+              createExperimentSnapshotRecord(exp, {
+                snapshotId: generateUuid('snap'),
+                name: `Before status → ${nextStatus}`,
+                description: `Automatic milestone snapshot captured before transitioning status from ${exp.status} to ${nextStatus}.`,
+              }),
+            ]
+          : exp.snapshots;
+        return {
+          ...exp,
+          ...patch,
+          snapshots,
+        };
+      }),
     }));
     schedulePersist(get, set);
   },
@@ -1397,14 +1527,36 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
     set((state) => ({
       experiments: updateExperimentInList(state.experiments, uuid, (exp) => {
         const batch = applyBatchConfigurationPatch(exp.batch, patch, precursors);
-        const changedBasis = JSON.stringify(exp.batch.scientificPlanningBasis) !== JSON.stringify(batch.scientificPlanningBasis)
-          || JSON.stringify(exp.batch.metalComponents?.map(c => [c.id,c.plannedInitialConcPpm,c.plannedSurfaceDensityUmolM2,c.targetRatioWrtM1,c.precursorQuantityBasis])) !== JSON.stringify(batch.metalComponents?.map(c => [c.id,c.plannedInitialConcPpm,c.plannedSurfaceDensityUmolM2,c.targetRatioWrtM1,c.precursorQuantityBasis]))
-          || exp.batch.supportBatchInstance?.measuredBetSurfaceAreaM2G !== batch.supportBatchInstance?.measuredBetSurfaceAreaM2G;
+        const prevLotBet = exp.batch.supportBatchInstance?.measuredBetSurfaceAreaM2G ?? null;
+        const nextLotBet = batch.supportBatchInstance?.measuredBetSurfaceAreaM2G ?? null;
+        const prevPlanBet = exp.batch.scientificPlanningBasis?.planBetM2G ?? null;
+        const nextPlanBet = batch.scientificPlanningBasis?.planBetM2G ?? null;
+        const prevPlanBetSrc = exp.batch.scientificPlanningBasis?.planBetSource;
+        const nextPlanBetSrc = batch.scientificPlanningBasis?.planBetSource;
+        const betChanged =
+          prevLotBet !== nextLotBet ||
+          prevPlanBet !== nextPlanBet ||
+          (prevPlanBetSrc !== undefined &&
+            nextPlanBetSrc !== undefined &&
+            prevPlanBetSrc !== nextPlanBetSrc);
         const recent = exp.snapshots?.at(-1);
-        const capture = changedBasis && !(recent?.name === 'Before plan / BET refinement' && Date.now() - Date.parse(recent.capturedAt) < 1000);
-        const snapshots = capture ? [...(exp.snapshots ?? []), createExperimentSnapshotRecord(exp, {
-          snapshotId: generateUuid('snap'), name: 'Before plan / BET refinement', description: 'Original input basis preserved automatically; actual quantities and finalized reports unchanged.'
-        })] : exp.snapshots;
+        const capture =
+          betChanged &&
+          !(
+            recent?.name === 'Before BET basis revision' &&
+            Date.now() - Date.parse(recent.capturedAt) < 5000
+          );
+        const snapshots = capture
+          ? [
+              ...(exp.snapshots ?? []),
+              createExperimentSnapshotRecord(exp, {
+                snapshotId: generateUuid('snap'),
+                name: 'Before BET basis revision',
+                description:
+                  'Prior BET surface area basis preserved automatically before BET revision; actual execution quantities and finalized reports unchanged.',
+              }),
+            ]
+          : exp.snapshots;
         return { ...exp, batch, snapshots };
       }),
     }));
@@ -2203,6 +2355,16 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
     const sessionCode =
       input.sessionId?.trim() ||
       generateUniqueSessionId(exp.analyticalSessions ?? [], input.technique);
+    const m1 = exp.batch.metalComponents?.[0];
+    const fallbackMetal =
+      exp.batch.precursorSnapshot?.precursorData?.metalIdentity?.trim() || '';
+    const defaultAnalyteSymbol =
+      m1?.elementSymbol?.trim() ||
+      fallbackMetal.split(/[\s(]/)[0]?.trim() ||
+      undefined;
+    const defaultAnalyteName =
+      m1?.elementName?.trim() ||
+      (fallbackMetal || defaultAnalyteSymbol || undefined);
     const created = createBlankAnalyticalSession({
       experimentUuid: exp.uuid,
       sessionId: sessionCode,
@@ -2211,6 +2373,8 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
       customTechniqueName: input.customTechniqueName,
       analyst: input.analyst?.trim() || exp.researcher || get().preferences.defaultResearcher,
       analysisDate: exp.experimentDate,
+      defaultAnalyteSymbol,
+      defaultAnalyteName,
     });
 
     set((state) => ({
@@ -2383,12 +2547,63 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
   updateAnalyticalAnalyte: (uuid, analyteId, patch) => {
     set((state) => ({
       experiments: updateExperimentInList(state.experiments, uuid, (exp) =>
-        updateActiveAnalyticalSession(exp, (sess) => ({
-          ...sess,
-          analytes: sess.analytes.map((a) =>
+        updateActiveAnalyticalSession(exp, (sess) => {
+          const prevAnalyte = sess.analytes.find((a) => a.id === analyteId);
+          const nextAnalytes = sess.analytes.map((a) =>
             a.id === analyteId ? { ...a, ...patch } : a
-          ),
-        }))
+          );
+          const nextAnalyte = nextAnalytes.find((a) => a.id === analyteId);
+          const identityChanged =
+            patch.symbol !== undefined || patch.name !== undefined;
+          if (!prevAnalyte || !nextAnalyte || !identityChanged) {
+            return {
+              ...sess,
+              analytes: nextAnalytes,
+            };
+          }
+          const prevToken = normalizeAnalyteToken(
+            prevAnalyte.symbol || prevAnalyte.name
+          );
+          const nextLabel = (nextAnalyte.symbol || nextAnalyte.name || '').trim();
+          const nextToken = normalizeAnalyteToken(nextLabel);
+          const calIdsForAnalyte = new Set(
+            sess.calibrationDatasets
+              .filter((c) => c.analyteId === analyteId)
+              .map((c) => c.id)
+          );
+          const nextSamples = sess.sampleMeasurements.map((m) => {
+            const sampleToken = normalizeAnalyteToken(m.analyte);
+            const belongsById = m.analyteId === analyteId;
+            const belongsByPrevToken =
+              Boolean(prevToken) &&
+              sampleToken === prevToken &&
+              (!m.analyteId ||
+                m.analyteId === analyteId ||
+                (m.calibrationDatasetId !== null &&
+                  m.calibrationDatasetId !== undefined &&
+                  calIdsForAnalyte.has(m.calibrationDatasetId)));
+            const matchesNewToken = Boolean(nextToken) && sampleToken === nextToken;
+            if (belongsById || belongsByPrevToken) {
+              return {
+                ...m,
+                analyte: nextLabel || m.analyte,
+                analyteId,
+              };
+            }
+            if (matchesNewToken && m.analyteId !== analyteId) {
+              return {
+                ...m,
+                analyteId,
+              };
+            }
+            return m;
+          });
+          return {
+            ...sess,
+            analytes: nextAnalytes,
+            sampleMeasurements: nextSamples,
+          };
+        })
       ),
     }));
     schedulePersist(get, set);
@@ -2742,6 +2957,34 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
           }),
         }))
       ),
+    }));
+    schedulePersist(get, set);
+  },
+
+  applyExperimentAnalyticalSamplePatches: (uuid, patches) => {
+    if (patches.length === 0) return;
+    const patchMap = new Map<string, Partial<InstrumentMeasurement>>();
+    for (const item of patches) {
+      const existing = patchMap.get(item.rowId);
+      patchMap.set(
+        item.rowId,
+        existing ? { ...existing, ...item.patch } : item.patch
+      );
+    }
+    set((state) => ({
+      experiments: updateExperimentInList(state.experiments, uuid, (exp) => {
+        const nextSessions = exp.analyticalSessions.map((sess) => ({
+          ...sess,
+          sampleMeasurements: sess.sampleMeasurements.map((m) => {
+            const p = patchMap.get(m.id);
+            return p ? { ...m, ...p } : m;
+          }),
+        }));
+        return projectExperimentCompatibilityMirrors({
+          ...exp,
+          analyticalSessions: nextSessions,
+        });
+      }),
     }));
     schedulePersist(get, set);
   },
@@ -3219,7 +3462,10 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
           const activeAn =
             sess.analytes.find((a) => a.id === sess.activeAnalyteId) ??
             sess.analytes[0];
-          const nextNum = sess.sampleMeasurements.length + 1;
+          const nextNum = extractNextSequentialIndex(
+            sess.sampleMeasurements.map((m) => m.sampleId),
+            'ANA'
+          );
           const tag =
             stage === 'Initial'
               ? 'INIT'
@@ -4766,6 +5012,95 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
         message: `Imported workspace (${normalized.experiments.length} experiments, ${normalized.precursors.length} precursors, ${normalized.supports.length} supports).`,
       },
     });
+  },
+
+  mergeExperimentsFromBackup: (incoming, selections) => {
+    const incomingValidation = validateWorkspaceState(incoming);
+    if (!incomingValidation.valid || !incomingValidation.data) {
+      throw new Error(
+        `Experiment merge rejected: ${incomingValidation.errors.join(' ')}`
+      );
+    }
+
+    const currentData = extractWorkspaceData(get());
+    const result = mergeExperimentsIntoWorkspace(
+      currentData,
+      incomingValidation.data,
+      selections
+    );
+
+    if (result.importedCount === 0) {
+      set({
+        statusBanner: {
+          type: 'info',
+          message:
+            result.skippedCount > 0
+              ? `No experiments imported (${result.skippedCount} skipped due to conflict resolution).`
+              : 'No experiments were selected for import.',
+        },
+      });
+      return result;
+    }
+
+    const mergedValidation = validateWorkspaceState(result.workspace);
+    if (!mergedValidation.valid || !mergedValidation.data) {
+      throw new Error(
+        `Merged workspace failed validation: ${mergedValidation.errors.join(' ')}`
+      );
+    }
+
+    const normalized: WorkspaceStateData = {
+      ...mergedValidation.data,
+      schemaVersion: WORKSPACE_SCHEMA_VERSION,
+      appVersion: APP_VERSION,
+      literatureDatabase: mergeCuratedLiteratureSeed(
+        mergedValidation.data.literatureDatabase
+      ),
+      hasInitializedDemo: true,
+    };
+
+    if (autoSaveTimer) {
+      clearTimeout(autoSaveTimer);
+      autoSaveTimer = null;
+    }
+
+    const saved = saveWorkspaceToStorage(normalized);
+    if (!saved.ok) {
+      throw new Error(
+        saved.error ??
+          'Merged workspace could not be saved. Your existing workspace was preserved.'
+      );
+    }
+
+    const extras: string[] = [];
+    if (result.renamedCount > 0) extras.push(`${result.renamedCount} renamed`);
+    if (result.skippedCount > 0) extras.push(`${result.skippedCount} skipped`);
+    if (result.mergedPrecursorsCount > 0) {
+      extras.push(`${result.mergedPrecursorsCount} precursor(s) added`);
+    }
+    if (result.mergedSupportsCount > 0) {
+      extras.push(`${result.mergedSupportsCount} support(s) added`);
+    }
+    if (result.mergedProjectsCount > 0) {
+      extras.push(`${result.mergedProjectsCount} project(s) added`);
+    }
+
+    set({
+      ...normalized,
+      saveStatus: 'saved',
+      lastSavedAt: saved.savedAt ?? normalized.lastSavedAt,
+      storageBytes: saved.byteSize,
+      storageError: null,
+      storageRecoveryRequired: false,
+      storageRecoveryJson: null,
+      storageDiagnostics: computeStorageDiagnostics(normalized),
+      statusBanner: {
+        type: 'success',
+        message: `Merged ${result.importedCount} experiment${result.importedCount === 1 ? '' : 's'} without overwriting existing records${extras.length > 0 ? ` (${extras.join(', ')})` : ''}.`,
+      },
+    });
+
+    return result;
   },
 
   getSerializableWorkspace: () => extractWorkspaceData(get()),

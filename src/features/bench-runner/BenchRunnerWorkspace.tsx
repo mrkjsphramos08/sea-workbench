@@ -157,8 +157,10 @@ export function BenchRunnerWorkspace({
   onAddResearchTimer,
   onUpdateResearchTimer,
   onDeleteResearchTimer,
+  compact = false,
 }: {
   experiment: Experiment;
+  compact?: boolean;
   onAddChecklistItem: (label: string, plannedTime: string) => void;
   onUpdateChecklistItem: (
     itemId: string,
@@ -628,35 +630,43 @@ export function BenchRunnerWorkspace({
     totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
 
   return (
-    <div className="space-y-3.5">
-      <WorkspaceHeader
-        title="Bench & Timers"
-        description="Persistent primary and named timers, milestones, and timestamped observations."
-        metadata={
-          <>
-            <strong className="font-mono text-[#0F52BA]">
-              {experiment.experimentId}
-            </strong>
-            <span aria-hidden="true">·</span>
-            <span>
-              Milestones{' '}
-              <strong className="font-mono tabular-nums text-[#111827]">
-                {completedCount}/{totalCount}
+    <div className={compact ? 'space-y-2.5' : 'space-y-3.5'}>
+      {!compact && (
+        <WorkspaceHeader
+          title="Bench & Timers"
+          description="Persistent primary and named timers, milestones, and timestamped observations."
+          metadata={
+            <>
+              <strong className="font-mono text-[#0F52BA]">
+                {experiment.experimentId}
               </strong>
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              Timers{' '}
-              <strong className="font-mono tabular-nums text-[#111827]">
-                {(experiment.timers ?? []).length}
-              </strong>
-            </span>
-          </>
-        }
-      />
+              <span aria-hidden="true">·</span>
+              <span>
+                Milestones{' '}
+                <strong className="font-mono tabular-nums text-[#111827]">
+                  {completedCount}/{totalCount}
+                </strong>
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                Timers{' '}
+                <strong className="font-mono tabular-nums text-[#111827]">
+                  {(experiment.timers ?? []).length}
+                </strong>
+              </span>
+            </>
+          }
+        />
+      )}
 
       {/* Primary Timers Row */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+      <div
+        className={
+          compact
+            ? 'grid grid-cols-1 gap-2.5'
+            : 'grid grid-cols-1 lg:grid-cols-2 gap-3.5'
+        }
+      >
         {/* Elapsed Timer */}
         <Panel>
           <PanelHeader
@@ -840,9 +850,13 @@ export function BenchRunnerWorkspace({
           <div className="p-3 space-y-2.5">
             <form
               onSubmit={handleCreateNamedTimer}
-              className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end"
+              className={
+                compact
+                  ? 'grid grid-cols-2 gap-2 items-end'
+                  : 'grid grid-cols-1 sm:grid-cols-12 gap-2 items-end'
+              }
             >
-              <div className="sm:col-span-5">
+              <div className={compact ? 'col-span-2' : 'sm:col-span-5'}>
                 <FieldLabel htmlFor="named-timer-name">Timer Label</FieldLabel>
                 <input
                   id="named-timer-name"
@@ -853,7 +867,7 @@ export function BenchRunnerWorkspace({
                   className={inputBaseClass}
                 />
               </div>
-              <div className="sm:col-span-3">
+              <div className={compact ? 'col-span-1' : 'sm:col-span-3'}>
                 <FieldLabel htmlFor="named-timer-mode">Mode</FieldLabel>
                 <select
                   id="named-timer-mode"
@@ -867,7 +881,7 @@ export function BenchRunnerWorkspace({
                   <option value="elapsed">Elapsed</option>
                 </select>
               </div>
-              <div className="sm:col-span-2">
+              <div className={compact ? 'col-span-1' : 'sm:col-span-2'}>
                 <FieldLabel htmlFor="named-timer-mins" unit="min">
                   Duration
                 </FieldLabel>
@@ -882,7 +896,7 @@ export function BenchRunnerWorkspace({
                   className={`${inputBaseClass} font-mono tabular-nums text-right`}
                 />
               </div>
-              <div className="sm:col-span-2">
+              <div className={compact ? 'col-span-2' : 'sm:col-span-2'}>
                 <Button
                   type="submit"
                   variant="primary"
@@ -896,7 +910,7 @@ export function BenchRunnerWorkspace({
             </form>
 
             {(experiment.timers ?? []).length > 0 && (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div className={compact ? 'grid grid-cols-1 gap-2' : 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3'}>
                 {(experiment.timers ?? []).map((t) => {
                   const rec = recoverResearchTimer(t, namedNowMs);
                   const displayMs =
@@ -981,9 +995,15 @@ export function BenchRunnerWorkspace({
       )}
 
       {/* Milestones & Observations Split */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
+      <div
+        className={
+          compact
+            ? 'grid grid-cols-1 gap-2.5 items-start'
+            : 'grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start'
+        }
+      >
         {/* Researcher-Defined Milestones (7 cols) */}
-        <div className="lg:col-span-7 space-y-3.5">
+        <div className={compact ? 'space-y-2.5' : 'lg:col-span-7 space-y-3.5'}>
           <Panel>
             <PanelHeader
               title={`Milestones (${completedCount}/${totalCount})`}
@@ -1277,7 +1297,7 @@ export function BenchRunnerWorkspace({
         </div>
 
         {/* Categorized Observations & Activity Log (5 cols) */}
-        <div className="lg:col-span-5 space-y-3.5">
+        <div className={compact ? 'space-y-2.5' : 'lg:col-span-5 space-y-3.5'}>
           <Panel>
             <PanelHeader title={`Observations (${experiment.observations.length})`} />
             <div className="p-3 space-y-2.5">

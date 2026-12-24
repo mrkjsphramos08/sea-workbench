@@ -62,6 +62,36 @@ const PLOT_TYPE_OPTIONS: { value: FigurePlotType; label: string }[] = [
   { value: 'comparative', label: 'Comparative Multi-Dataset Overlay' },
 ];
 
+const DEFAULT_PLOT_TITLE_LABELS: Record<FigurePlotType, string> = {
+  error_bar: 'Metal Uptake vs. Final Equilibrium pH',
+  scatter: 'Metal Uptake vs. Final Equilibrium pH',
+  scatter_line: 'Metal Uptake Profile vs. Final Equilibrium pH',
+  replicate_means: 'Replicate Mean Uptake vs. Final Equilibrium pH',
+  pzc_final_vs_initial: 'Final pH vs. Initial pH',
+  pzc_delta_vs_initial: 'ΔpH vs. Initial pH',
+  distribution: 'Observation Frequency Distribution',
+  box_plot: 'Quartile & 1.5×IQR Distribution Summary',
+  comparative: 'Comparative Multi-Dataset Overlay',
+};
+
+function buildSyncedPlotTitle(
+  currentTitle: string,
+  nextType: FigurePlotType
+): string {
+  const nextLabel = DEFAULT_PLOT_TITLE_LABELS[nextType];
+  const trimmed = (currentTitle || '').trim();
+  const parenMatch = trimmed.match(/^(.*?\S)\s+\(([^()]+)\)$/);
+  if (
+    parenMatch &&
+    /(?:pH|ΔpH|Uptake|Distribution|Quartile|Comparative|Scatter|Replicate|pHf)/i.test(
+      parenMatch[2]
+    )
+  ) {
+    return `${parenMatch[1]} (${nextLabel})`;
+  }
+  return nextLabel;
+}
+
 const MARKER_SHAPES: MarkerShape[] = [
   'circle',
   'square',
@@ -106,6 +136,10 @@ export function FiguresComparisonTab({
   const [inspectedObs, setInspectedObs] = useState<InspectedObservation | null>(
     null
   );
+  const [manualTitleDatasetId, setManualTitleDatasetId] = useState<string | null>(
+    null
+  );
+  const isTitleManuallyEdited = manualTitleDatasetId === dataset.id;
 
   // Flatten all selectable datasets across the entire workspace (active experiment first)
   const selectableDatasets = useMemo(() => {
@@ -240,6 +274,9 @@ export function FiguresComparisonTab({
               const patch: Partial<FigureConfiguration> = {
                 plotType: nextType,
               };
+              if (!isTitleManuallyEdited) {
+                patch.title = buildSyncedPlotTitle(figureConfig.title, nextType);
+              }
               if (nextType === 'pzc_final_vs_initial') {
                 patch.xAxisTitle = 'Measured Initial pH';
                 patch.xAxisUnit = 'pH';
@@ -467,9 +504,10 @@ export function FiguresComparisonTab({
                   id="fig-title"
                   type="text"
                   value={figureConfig.title}
-                  onChange={(e) =>
-                    onUpdateFigureConfig({ title: e.target.value })
-                  }
+                  onChange={(e) => {
+                    setManualTitleDatasetId(dataset.id);
+                    onUpdateFigureConfig({ title: e.target.value });
+                  }}
                   className={inputBaseClass}
                 />
               </div>

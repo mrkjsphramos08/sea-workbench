@@ -103,6 +103,45 @@ function getTickCount(density: FigureConfiguration['tickDensity']): number {
   return 8;
 }
 
+function formatAxisLabel(title: string, unit?: string | null): string {
+  const cleanTitle = (title || '').trim();
+  const cleanUnit = (unit || '').trim();
+  if (!cleanUnit) return cleanTitle;
+  if (
+    cleanUnit.toLowerCase() === 'ph' &&
+    (/\bpH\s*$/i.test(cleanTitle) ||
+      /\(pH[fi]\s*[−-]\s*pH[fi]\)\s*$/i.test(cleanTitle))
+  ) {
+    return cleanTitle;
+  }
+  if (cleanTitle.toLowerCase().endsWith(`(${cleanUnit.toLowerCase()})`)) {
+    return cleanTitle;
+  }
+  return `${cleanTitle} (${cleanUnit})`;
+}
+
+function computeStaggeredPzcReferenceLanes<T extends { valuePh: number }>(
+  markers: T[],
+  proximityThresholdPh = 1.4
+): Array<{ marker: T; dy: number }> {
+  const sorted = [...markers].sort((a, b) => a.valuePh - b.valuePh);
+  const laneLastPh: number[] = [];
+  return sorted.map((marker) => {
+    let lane = 0;
+    while (
+      lane < laneLastPh.length &&
+      marker.valuePh - laneLastPh[lane] < proximityThresholdPh
+    ) {
+      lane += 1;
+    }
+    laneLastPh[lane] = marker.valuePh;
+    return {
+      marker,
+      dy: 4 + lane * 16,
+    };
+  });
+}
+
 function renderCustomMarker(
   shape: MarkerShape,
   size: number,
@@ -553,47 +592,31 @@ export function ScientificFigureCanvas({
     return computeDistributionBins(values, 6, precision);
   }, [isDistribution, dataset.mode, points, precision]);
 
-  // Effective axis labels
+  // Effective axis labels (omit redundant "(pH)" when title already ends in pH or ΔpH expression)
   const xLabel = isComparative
     ? comparePlotMode === 'uptake_vs_phf'
-      ? 'Final Equilibrium pH (pH)'
-      : 'Measured Initial pH (pH)'
+      ? 'Final Equilibrium pH'
+      : 'Measured Initial pH'
     : isDistribution
       ? dataset.mode === 'pzc'
         ? 'Recorded ΔpH Bin (pHf − pHi)'
         : `Recorded Uptake Bin (${figureConfig.yAxisUnit || 'µmol/m²'})`
-      : `${figureConfig.xAxisTitle}${figureConfig.xAxisUnit ? ` (${figureConfig.xAxisUnit})` : ''}`;
+      : formatAxisLabel(figureConfig.xAxisTitle, figureConfig.xAxisUnit);
 
   const yLabel = isComparative
     ? comparePlotMode === 'uptake_vs_phf'
       ? `Selected Uptake (${comparison?.entries[0]?.uptakeUnit || 'µmol/m²'})`
       : comparePlotMode === 'phf_vs_phi'
-        ? 'Measured Final pH (pH)'
+        ? 'Measured Final pH'
         : 'Recorded ΔpH (pHf − pHi)'
     : isDistribution
       ? 'Observation Count (n)'
       : inferredUptake
-        ? `${figureConfig.yAxisTitle.replace(/\bRecorded\b/gi, 'Inferred')} (µmol/m²)`
-        : `${figureConfig.yAxisTitle}${figureConfig.yAxisUnit ? ` (${figureConfig.yAxisUnit})` : ''}`;
-
-  const xDomain: [number | 'auto', number | 'auto'] = [
-    figureConfig.xMin !== null ? figureConfig.xMin : isPzcFinal || isPzcDelta ? 0 : 'auto',
-    figureConfig.xMax !== null ? figureConfig.xMax : isPzcFinal || isPzcDelta ? 14 : 'auto',
-  ];
-
-  const yDomain: [number | 'auto', number | 'auto'] = [
-    figureConfig.yMin !== null ? figureConfig.yMin : isPzcFinal ? 0 : 'auto',
-    figureConfig.yMax !== null ? figureConfig.yMax : isPzcFinal ? 14 : 'auto',
-  ];
-
-  const identityData = useMemo(() => {
-    const low = figureConfig.xMin !== null ? figureConfig.xMin : 0;
-    const high = figureConfig.xMax !== null ? figureConfig.xMax : 14;
-    return [
-      { x: low, y: low },
-      { x: high, y: high },
-    ];
-  }, [figureConfig.xMin, figureConfig.xMax]);
+        ? formatAxisLabel(
+            figureConfig.yAxisTitle.replace(/\bRecorded\b/gi, 'Inferred'),
+            'µmol/m²'
+          )
+        : formatAxisLabel(figureConfig.yAxisTitle, figureConfig.yAxisUnit);
 
   const showIndividual =
     figureConfig.plotType === 'scatter' ||
@@ -612,6 +635,128 @@ export function ScientificFigureCanvas({
     ((isPzcFinal || isPzcDelta) &&
       (figureConfig.displayMode === 'means' ||
         figureConfig.displayMode === 'both'));
+
+  const xDomain: [number | 'auto', number | 'auto'] = [
+    figureConfig.xMin !== null ? figureConfig.xMin : isPzcFinal || isPzcDelta ? 0 : 'auto',
+    figureConfig.xMax !== null ? figureConfig.xMax : isPzcFinal || isPzcDelta ? 14 : 'auto',
+  ];
+
+  // Auto Y-axis domain with 10% top/bottom padding so extreme points (e.g. ΔpH = -3.6) are never clipped
+  const yDomain: [number | 'auto', number | 'auto'] = useMemo(() => {
+    if (figureConfig.yMin !== null && figureConfig.yMax !== null) {
+      return [figureConfig.yMin, figureConfig.yMax];
+    }
+    const isFixedPhRange =
+      isPzcFinal || (isComparative && comparePlotMode === 'phf_vs_phi');
+    const ys: number[] = [];
+    const pushPoint = (pt: PlotPoint) => {
+      if (!Number.isFinite(pt.y)) return;
+      ys.push(pt.y);
+      if (typeof pt.errY === 'number' && Number.isFinite(pt.errY)) {
+        ys.push(pt.y - pt.errY, pt.y + pt.errY);
+      }
+    };
+    if (isComparative) {
+      for (const s of comparativeSeries) {
+        for (const pt of s.points) pushPoint(pt);
+      }
+    } else {
+      if (showIndividual) {
+        for (const pt of individualPlotPoints) pushPoint(pt);
+      }
+      if (showMeans) {
+        for (const pt of groupMeanPoints) pushPoint(pt);
+      }
+    }
+    const isDeltaPlot =
+      isPzcDelta || (isComparative && comparePlotMode === 'delta_ph_vs_phi');
+    if (isDeltaPlot && ys.length > 0) {
+      ys.push(0);
+    }
+
+    if (isFixedPhRange) {
+      const dataMin = ys.length > 0 ? Math.min(...ys) : 0;
+      const dataMax = ys.length > 0 ? Math.max(...ys) : 14;
+      const autoMin = dataMin < 0 ? Number((dataMin - 0.5).toFixed(2)) : 0;
+      const autoMax = dataMax > 14 ? Number((dataMax + 0.5).toFixed(2)) : 14;
+      return [
+        figureConfig.yMin !== null ? figureConfig.yMin : autoMin,
+        figureConfig.yMax !== null ? figureConfig.yMax : autoMax,
+      ];
+    }
+
+    if (ys.length === 0) {
+      return [
+        figureConfig.yMin !== null ? figureConfig.yMin : 'auto',
+        figureConfig.yMax !== null ? figureConfig.yMax : 'auto',
+      ];
+    }
+
+    const minY = Math.min(...ys);
+    const maxY = Math.max(...ys);
+    const span = maxY - minY;
+    const pad = span > 0 ? span * 0.1 : Math.max(Math.abs(maxY) * 0.1, 0.5);
+    const rawMin = minY - pad;
+    const rawMax = maxY + pad;
+    const autoMin =
+      !isDeltaPlot && minY >= 0
+        ? minY === 0
+          ? 0
+          : Math.max(0, Number(rawMin.toFixed(4)))
+        : Number(rawMin.toFixed(4));
+    const autoMax = Number(rawMax.toFixed(4));
+
+    return [
+      figureConfig.yMin !== null ? figureConfig.yMin : autoMin,
+      figureConfig.yMax !== null ? figureConfig.yMax : autoMax,
+    ];
+  }, [
+    figureConfig.yMin,
+    figureConfig.yMax,
+    isPzcFinal,
+    isPzcDelta,
+    isComparative,
+    comparePlotMode,
+    comparativeSeries,
+    showIndividual,
+    showMeans,
+    individualPlotPoints,
+    groupMeanPoints,
+  ]);
+
+  const hasFlaggedPlottedPoints = useMemo(() => {
+    if (isComparative) {
+      return (
+        !compareShowGroupMeans &&
+        comparativeSeries.some((s) =>
+          s.points.some((p) => p.qualityStatus === 'flagged')
+        )
+      );
+    }
+    if (excludeFlagged || !showIndividual) return false;
+    return individualPlotPoints.some((p) => p.qualityStatus === 'flagged');
+  }, [
+    isComparative,
+    compareShowGroupMeans,
+    comparativeSeries,
+    excludeFlagged,
+    showIndividual,
+    individualPlotPoints,
+  ]);
+
+  const staggeredPzcMarkers = useMemo(
+    () => computeStaggeredPzcReferenceLanes(referencePzcMarkers, 1.4),
+    [referencePzcMarkers]
+  );
+
+  const identityData = useMemo(() => {
+    const low = figureConfig.xMin !== null ? figureConfig.xMin : 0;
+    const high = figureConfig.xMax !== null ? figureConfig.xMax : 14;
+    return [
+      { x: low, y: low },
+      { x: high, y: high },
+    ];
+  }, [figureConfig.xMin, figureConfig.xMax]);
 
   const connectLine =
     figureConfig.plotType === 'scatter_line' || figureConfig.showLines;
@@ -884,6 +1029,18 @@ export function ScientificFigureCanvas({
               <span className="font-mono text-[#111827]">{s.shortLabel}</span>
             </span>
           ))}
+          {hasFlaggedPlottedPoints && (
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                className="inline-block w-2.5 h-2.5 rounded-full border-2"
+                style={{
+                  backgroundColor: '#FFFBEB',
+                  borderColor: '#B45309',
+                }}
+              />
+              <span>Flagged Observations (Included)</span>
+            </span>
+          )}
         </div>
       );
     }
@@ -927,6 +1084,18 @@ export function ScientificFigureCanvas({
                 ? ` (${errLabel})`
                 : ''}
             </span>
+          </span>
+        )}
+        {hasFlaggedPlottedPoints && (
+          <span className="inline-flex items-center gap-1.5">
+            <span
+              className="inline-block w-2.5 h-2.5 rounded-full border-2"
+              style={{
+                backgroundColor: '#FFFBEB',
+                borderColor: '#B45309',
+              }}
+            />
+            <span>Flagged Observations (Included)</span>
           </span>
         )}
         {showMeans && (
@@ -1142,6 +1311,7 @@ export function ScientificFigureCanvas({
                   type="number"
                   dataKey="y"
                   domain={yDomain}
+                  padding={{ top: 8, bottom: 8 }}
                   tickCount={getTickCount(figureConfig.tickDensity)}
                   tickFormatter={(v) =>
                     typeof v === 'number' ? v.toFixed(precision) : String(v)
@@ -1166,24 +1336,27 @@ export function ScientificFigureCanvas({
                   }}
                 />
 
-                {/* Reference PZC markers */}
+                {/* Reference PZC markers (staggered vertical lanes when proximate) */}
                 {figureConfig.showReferenceLine &&
-                  referencePzcMarkers.map((marker) => (
-                    <ReferenceLine
-                      key={marker.id}
-                      x={marker.valuePh}
-                      stroke={figureConfig.grayscaleMode ? '#4B5563' : '#6B7280'}
-                      strokeDasharray="4 4"
-                      label={{
-                        value: `Ref PZC ${marker.valuePh.toFixed(2)}`,
-                        position: 'insideTopLeft',
-                        dx: 5,
-                        dy: 4,
-                        fill: '#4B5563',
-                        fontSize: 10.5,
-                      }}
-                    />
-                  ))}
+                  staggeredPzcMarkers.map(({ marker, dy }) => {
+                    const nearRightEdge = marker.valuePh >= 12;
+                    return (
+                      <ReferenceLine
+                        key={marker.id}
+                        x={marker.valuePh}
+                        stroke={figureConfig.grayscaleMode ? '#4B5563' : '#6B7280'}
+                        strokeDasharray="4 4"
+                        label={{
+                          value: `Ref PZC ${marker.valuePh.toFixed(2)}`,
+                          position: nearRightEdge ? 'insideTopRight' : 'insideTopLeft',
+                          dx: nearRightEdge ? -5 : 5,
+                          dy,
+                          fill: '#4B5563',
+                          fontSize: 10.5,
+                        }}
+                      />
+                    );
+                  })}
 
                 {/* Delta pH = 0 zero line */}
                 {(isPzcDelta ||

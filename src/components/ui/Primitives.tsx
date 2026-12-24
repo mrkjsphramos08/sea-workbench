@@ -136,10 +136,10 @@ export function FieldLabel({
 }
 
 export const inputBaseClass =
-  'w-full min-w-0 h-8 px-2.5 text-[13px] leading-normal text-[#111827] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[6px] hover:border-[#D1D5DB] focus:bg-white focus:border-[#0F52BA] transition-colors placeholder:text-[#6B7280] disabled:opacity-60 disabled:cursor-not-allowed';
+  'w-full min-w-0 h-8 px-2.5 text-[13px] leading-normal text-[#111827] bg-white border border-[#D1D5DB] rounded-[6px] hover:border-[#9CA3AF] focus:bg-white focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/20 focus:outline-none transition-colors placeholder:text-[#6B7280] disabled:opacity-60 disabled:bg-[#F8FAFC] disabled:cursor-not-allowed';
 
 export const compactCellInputClass =
-  'w-full min-w-0 h-7 px-2 text-[12px] leading-normal text-[#111827] bg-transparent border border-transparent hover:border-[#D1D5DB] focus:bg-white focus:border-[#0F52BA] rounded-[4px] transition-colors placeholder:text-[#6B7280]';
+  'w-full min-w-0 h-7 px-2 text-[12px] leading-normal text-[#111827] bg-white border border-[#D1D5DB] hover:border-[#9CA3AF] focus:bg-white focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/20 focus:outline-none rounded-[4px] transition-colors placeholder:text-[#6B7280] disabled:opacity-60 disabled:bg-[#F8FAFC]';
 
 export function NumericInput({
   id,

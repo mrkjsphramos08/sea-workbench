@@ -155,6 +155,7 @@ export function useSpreadsheetGrid<TRow extends { id: string }, TContext = unkno
 
   const draggingRef = useRef(false);
   const lastContextKeyRef = useRef(contextKey);
+  const suppressBlurCommitRef = useRef(false);
 
   const [rawActiveCell, setActiveCell] = useState<GridCellCoord | null>(null);
   const [rawSelection, setSelection] = useState<GridSelectionRange | null>(null);
@@ -373,6 +374,7 @@ export function useSpreadsheetGrid<TRow extends { id: string }, TContext = unkno
         });
         return;
       }
+      suppressBlurCommitRef.current = false;
       setActiveCell(coord);
       setSelection({ anchor: coord, focus: coord });
       setEditingCell(coord);
@@ -386,6 +388,7 @@ export function useSpreadsheetGrid<TRow extends { id: string }, TContext = unkno
 
   const cancelEdit = useCallback(() => {
     const target = editingCell ?? activeCell;
+    suppressBlurCommitRef.current = true;
     setEditingCell(null);
     setEditError(null);
     setEditDraft('');
@@ -397,10 +400,15 @@ export function useSpreadsheetGrid<TRow extends { id: string }, TContext = unkno
     (
       moveDirection: 'down' | 'up' | 'tab_next' | 'tab_prev' | 'stay' = 'stay'
     ): boolean => {
+      if (moveDirection === 'stay' && suppressBlurCommitRef.current) {
+        suppressBlurCommitRef.current = false;
+        return true;
+      }
       if (!editingCell) return true;
       const row = findRow(editingCell.rowId);
       const col = findCol(editingCell.colId);
       if (!row || !col) {
+        suppressBlurCommitRef.current = true;
         setEditingCell(null);
         setEditError(null);
         return true;
@@ -434,6 +442,9 @@ export function useSpreadsheetGrid<TRow extends { id: string }, TContext = unkno
         }
       }
 
+      if (moveDirection !== 'stay') {
+        suppressBlurCommitRef.current = true;
+      }
       setEditingCell(null);
       setEditError(null);
 
@@ -450,8 +461,8 @@ export function useSpreadsheetGrid<TRow extends { id: string }, TContext = unkno
           focusCellDom(nextCoord);
           return true;
         }
+        focusCellDom(editingCell);
       }
-      focusCellDom(editingCell);
       return true;
     },
     [

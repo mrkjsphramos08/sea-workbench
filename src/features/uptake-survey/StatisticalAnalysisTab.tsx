@@ -236,9 +236,18 @@ export function StatisticalAnalysisTab({
               Exclude flagged observations from statistics &amp; plots
             </span>
           </label>
-          <span className="text-[11.5px] font-mono text-[#6B7280]">
-            Included: {analysis.includedRows}/{analysis.totalRows} · Flagged:{' '}
-            {analysis.flaggedCount} · Excluded: {analysis.excludedByUserCount}
+          <span
+            data-testid="survey-stats-inclusion-summary"
+            className="text-[11.5px] font-mono tabular-nums text-[#6B7280]"
+          >
+            Included: {analysis.includedRows}/{analysis.totalRows}
+            {analysis.flaggedCount > 0 && !analysisConfig.excludeFlaggedInStats
+              ? ` (${analysis.flaggedCount} flagged)`
+              : ''}{' '}
+            · Excluded: {analysis.excludedByUserCount}
+            {analysis.flaggedCount > 0 && analysisConfig.excludeFlaggedInStats
+              ? ` (+${analysis.flaggedCount} flagged)`
+              : ''}
           </span>
         </div>
 

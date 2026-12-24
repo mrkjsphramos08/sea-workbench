@@ -384,36 +384,36 @@ export function ExperimentLibrary({
             <table className="w-full text-left border-collapse min-w-[740px]">
               <thead>
                 <tr className="bg-[#F3F4F6] border-b border-[#E5E7EB] text-[11px] font-semibold tracking-[0.01em] text-[#4B5563]">
-                  <th scope="col" className="py-2.5 px-2.5 font-semibold">
+                  <th scope="col" className="py-2 px-2 font-semibold">
                     Experiment ID
                   </th>
-                  <th scope="col" className="py-2.5 px-2.5 font-semibold">
+                  <th scope="col" className="py-2 px-2 font-semibold">
                     Title &amp; Project
                   </th>
-                  <th scope="col" className="py-2.5 px-2.5 font-semibold">
+                  <th scope="col" className="py-2 px-2 font-semibold">
                     Type
                   </th>
-                  <th scope="col" className="py-2.5 px-2.5 font-semibold">
+                  <th scope="col" className="py-2 px-2 font-semibold">
                     Researcher
                   </th>
-                  <th scope="col" className="py-2.5 px-2.5 font-semibold">
+                  <th scope="col" className="py-2 px-2 font-semibold">
                     Status
                   </th>
                   <th
                     scope="col"
-                    className="py-2.5 px-2.5 font-semibold text-right"
+                    className="py-2 px-2 font-semibold text-right"
                   >
                     Date
                   </th>
                   <th
                     scope="col"
-                    className="hidden 2xl:table-cell py-2.5 px-2.5 font-semibold text-right"
+                    className="hidden 2xl:table-cell py-2 px-2 font-semibold text-right"
                   >
                     Modified
                   </th>
                   <th
                     scope="col"
-                    className="py-2.5 px-2.5 font-semibold text-right"
+                    className="sticky right-0 z-10 bg-[#F3F4F6] border-l border-[#E5E7EB] shadow-[-2px_0_4px_-2px_rgba(0,0,0,0.06)] py-2 px-2 font-semibold text-right"
                   >
                     Actions
                   </th>
@@ -429,11 +429,11 @@ export function ExperimentLibrary({
                   return (
                     <tr
                       key={exp.uuid}
-                      className={`transition-colors ${
-                        isActive ? 'bg-[#EFF6FF]/50' : 'hover:bg-[#F8F9FA]'
+                      className={`group transition-colors ${
+                        isActive ? 'bg-[#F5F9FF]' : 'bg-white hover:bg-[#F8F9FA]'
                       }`}
                     >
-                      <td className="py-2.5 px-2.5 align-top whitespace-nowrap">
+                      <td className="py-2 px-2 align-top whitespace-nowrap">
                         <button
                           type="button"
                           onClick={() =>
@@ -452,7 +452,7 @@ export function ExperimentLibrary({
                           </div>
                         )}
                       </td>
-                      <td className="py-2.5 px-2.5 align-top max-w-[290px] xl:max-w-[340px]">
+                      <td className="py-2 px-2 align-top max-w-[270px] xl:max-w-[330px]">
                         <div className="font-medium text-[#111827] leading-snug">
                           {exp.title}
                         </div>
@@ -483,25 +483,31 @@ export function ExperimentLibrary({
                           )}
                         </div>
                       </td>
-                      <td className="py-2.5 px-2.5 align-top text-[12.5px] text-[#4B5563] whitespace-nowrap">
+                      <td className="py-2 px-2 align-top text-[12.5px] text-[#4B5563] whitespace-nowrap">
                         {exp.type}
                       </td>
-                      <td className="py-2.5 px-2.5 align-top text-[12.5px] text-[#4B5563] whitespace-nowrap">
+                      <td className="py-2 px-2 align-top text-[12.5px] text-[#4B5563] whitespace-nowrap">
                         {exp.researcher}
                       </td>
-                      <td className="py-2.5 px-2.5 align-top whitespace-nowrap">
+                      <td className="py-2 px-2 align-top whitespace-nowrap">
                         <StatusText status={exp.status} />
                       </td>
-                      <td className="py-2.5 px-2.5 align-top text-right font-mono tabular-nums text-[12px] text-[#4B5563] whitespace-nowrap">
+                      <td className="py-2 px-2 align-top text-right font-mono tabular-nums text-[12px] text-[#4B5563] whitespace-nowrap">
                         <div>{exp.experimentDate}</div>
                         <div className="2xl:hidden text-[10.5px] text-[#6B7280] mt-0.5">
                           Mod {formatShortDate(exp.updatedAt)}
                         </div>
                       </td>
-                      <td className="hidden 2xl:table-cell py-2.5 px-2.5 align-top text-right font-mono tabular-nums text-[12px] text-[#6B7280] whitespace-nowrap">
+                      <td className="hidden 2xl:table-cell py-2 px-2 align-top text-right font-mono tabular-nums text-[12px] text-[#6B7280] whitespace-nowrap">
                         {formatShortDate(exp.updatedAt)}
                       </td>
-                      <td className="py-2.5 px-2.5 align-top text-right whitespace-nowrap">
+                      <td
+                        className={`sticky right-0 z-10 border-l border-[#E5E7EB] shadow-[-2px_0_4px_-2px_rgba(0,0,0,0.06)] py-2 px-2 align-top text-right whitespace-nowrap transition-colors ${
+                          isActive
+                            ? 'bg-[#F5F9FF]'
+                            : 'bg-white group-hover:bg-[#F8F9FA]'
+                        }`}
+                      >
                         <div className="inline-flex items-center justify-end gap-0.5">
                           <Button
                             variant="secondary"

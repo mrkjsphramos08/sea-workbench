@@ -1,24 +1,115 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { X } from 'lucide-react';
 import { useWorkbenchStore } from '../store/useWorkbenchStore';
 import { TopBar } from '../components/layout/TopBar';
 import { Sidebar } from '../components/layout/Sidebar';
 import { Button, EmptyState } from '../components/ui/Primitives';
 import { ExperimentLibrary } from '../features/experiments/ExperimentLibrary';
-import { NewExperimentModal } from '../features/experiments/NewExperimentModal';
-import { WorkspaceTransferModal } from '../features/experiments/WorkspaceTransferModal';
-import { ExperimentOverviewWorkspace } from '../features/overview/ExperimentOverviewWorkspace';
-import { BatchSynthesisWorkspace } from '../features/batch-synthesis/BatchSynthesisWorkspace';
-import { UptakeSurveyWorkspace } from '../features/uptake-survey/UptakeSurveyWorkspace';
-import { DilutionStandardsWorkspace } from '../features/analytical/DilutionStandardsWorkspace';
-import { BenchRunnerWorkspace } from '../features/bench-runner/BenchRunnerWorkspace';
-import { LabReportWorkspace } from '../features/reports/LabReportWorkspace';
-import { DatabasesWorkspace } from '../features/databases/DatabasesWorkspace';
-import { ResearchAnalyticsWorkspace } from '../features/analytics/ResearchAnalyticsWorkspace';
-import { WorkspaceSearchModal } from '../features/search/WorkspaceSearchModal';
-import { DocumentationModal } from '../features/documentation/DocumentationModal';
+
+const WorkspaceLoading = () => (
+  <div className="bg-white border border-[#E5E7EB] rounded-[8px] px-4 py-8 text-center text-[12px] text-[#6B7280] font-mono">
+    Loading workspace module…
+  </div>
+);
+
+const NewExperimentModal = dynamic(
+  () =>
+    import('../features/experiments/NewExperimentModal').then(
+      (m) => m.NewExperimentModal
+    ),
+  { ssr: false }
+);
+
+const WorkspaceTransferModal = dynamic(
+  () =>
+    import('../features/experiments/WorkspaceTransferModal').then(
+      (m) => m.WorkspaceTransferModal
+    ),
+  { ssr: false }
+);
+
+const ExperimentOverviewWorkspace = dynamic(
+  () =>
+    import('../features/overview/ExperimentOverviewWorkspace').then(
+      (m) => m.ExperimentOverviewWorkspace
+    ),
+  { ssr: false, loading: WorkspaceLoading }
+);
+
+const BatchSynthesisWorkspace = dynamic(
+  () =>
+    import('../features/batch-synthesis/BatchSynthesisWorkspace').then(
+      (m) => m.BatchSynthesisWorkspace
+    ),
+  { ssr: false, loading: WorkspaceLoading }
+);
+
+const UptakeSurveyWorkspace = dynamic(
+  () =>
+    import('../features/uptake-survey/UptakeSurveyWorkspace').then(
+      (m) => m.UptakeSurveyWorkspace
+    ),
+  { ssr: false, loading: WorkspaceLoading }
+);
+
+const DilutionStandardsWorkspace = dynamic(
+  () =>
+    import('../features/analytical/DilutionStandardsWorkspace').then(
+      (m) => m.DilutionStandardsWorkspace
+    ),
+  { ssr: false, loading: WorkspaceLoading }
+);
+
+const BenchRunnerWorkspace = dynamic(
+  () =>
+    import('../features/bench-runner/BenchRunnerWorkspace').then(
+      (m) => m.BenchRunnerWorkspace
+    ),
+  { ssr: false, loading: WorkspaceLoading }
+);
+
+const LabReportWorkspace = dynamic(
+  () =>
+    import('../features/reports/LabReportWorkspace').then(
+      (m) => m.LabReportWorkspace
+    ),
+  { ssr: false, loading: WorkspaceLoading }
+);
+
+const DatabasesWorkspace = dynamic(
+  () =>
+    import('../features/databases/DatabasesWorkspace').then(
+      (m) => m.DatabasesWorkspace
+    ),
+  { ssr: false, loading: WorkspaceLoading }
+);
+
+const ResearchAnalyticsWorkspace = dynamic(
+  () =>
+    import('../features/analytics/ResearchAnalyticsWorkspace').then(
+      (m) => m.ResearchAnalyticsWorkspace
+    ),
+  { ssr: false, loading: WorkspaceLoading }
+);
+
+const WorkspaceSearchModal = dynamic(
+  () =>
+    import('../features/search/WorkspaceSearchModal').then(
+      (m) => m.WorkspaceSearchModal
+    ),
+  { ssr: false }
+);
+
+const DocumentationModal = dynamic(
+  () =>
+    import('../features/documentation/DocumentationModal').then(
+      (m) => m.DocumentationModal
+    ),
+  { ssr: false }
+);
 
 export function SEAWorkbenchApp() {
   const store = useWorkbenchStore();
@@ -197,43 +288,54 @@ export function SEAWorkbenchApp() {
 
           {/* Module Content */}
           <div className="max-w-[1600px] mx-auto">
-            {activeExperiment &&
-              (store.activeModule === 'batch-synthesis' ||
-                store.activeModule === 'bench-runner' ||
-                store.activeModule === 'overview') && (
-                <div
-                  role="tablist"
-                  aria-label="Planning sections"
-                  className="mb-3 border-b border-[#E5E7EB] flex items-center gap-1 overflow-x-auto no-print"
-                >
+            {activeExperiment && store.activeModule === 'overview' && (
+              <div
+                role="tablist"
+                aria-label="Synthesis workflow stages"
+                className="mb-3.5 bg-white border border-[#E5E7EB] rounded-[8px] p-1 flex flex-wrap items-center justify-between gap-1.5 no-print"
+              >
+                <div className="flex flex-wrap items-center gap-1">
                   {(
                     [
-                      { id: 'batch-synthesis', label: 'Batch & Materials' },
-                      { id: 'bench-runner', label: 'Bench & Timers' },
-                      { id: 'overview', label: 'Overview & History' },
+                      { id: 'materials', label: '1. Materials & Plan' },
+                      { id: 'trials', label: '2. Trials & Bench' },
+                      { id: 'results', label: '3. Results' },
                     ] as const
-                  ).map((sub) => {
-                    const isActive = store.activeModule === sub.id;
-                    return (
-                      <button
-                        key={sub.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={isActive}
-                        tabIndex={isActive ? 0 : -1}
-                        onClick={() => store.setActiveModule(sub.id)}
-                        className={`px-3 py-1.5 text-[12.5px] font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                          isActive
-                            ? 'border-[#0F52BA] text-[#0F52BA]'
-                            : 'border-transparent text-[#6B7280] hover:text-[#111827]'
-                        }`}
-                      >
-                        {sub.label}
-                      </button>
-                    );
-                  })}
+                  ).map((stage) => (
+                    <button
+                      key={stage.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={false}
+                      onClick={() => {
+                        store.setExperimentPlanningView(
+                          activeExperiment.uuid,
+                          stage.id
+                        );
+                        store.setActiveModule('batch-synthesis');
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] text-[12.5px] font-medium text-[#374151] hover:bg-[#F3F4F6] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      {stage.label}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={true}
+                    onClick={() => store.setActiveModule('overview')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] text-[12.5px] font-medium bg-[#0F52BA] text-white whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <span>Overview &amp; History</span>
+                    {(activeExperiment.snapshots?.length ?? 0) > 0 && (
+                      <span className="px-1.5 py-0.2 rounded-[4px] font-mono text-[10.5px] bg-white/20 text-white">
+                        {activeExperiment.snapshots?.length ?? 0}
+                      </span>
+                    )}
+                  </button>
                 </div>
-              )}
+              </div>
+            )}
             {store.activeModule === 'library' && (
               <ExperimentLibrary
                 experiments={store.experiments}
@@ -368,7 +470,9 @@ export function SEAWorkbenchApp() {
               />
             )}
 
-            {activeExperiment && store.activeModule === 'batch-synthesis' && (
+            {activeExperiment &&
+              (store.activeModule === 'batch-synthesis' ||
+                store.activeModule === 'bench-runner') && (
               <BatchSynthesisWorkspace
                 experiment={activeExperiment}
                 projects={store.projects}
@@ -376,6 +480,127 @@ export function SEAWorkbenchApp() {
                 precursors={store.precursors}
                 experimentTemplates={store.experimentTemplates ?? []}
                 saveStatus={store.saveStatus}
+                activeView={
+                  store.activeModule === 'bench-runner'
+                    ? 'trials'
+                    : (store.planningViewByExperiment[activeExperiment.uuid] ??
+                      'materials')
+                }
+                onChangeView={(view) => {
+                  store.setExperimentPlanningView(activeExperiment.uuid, view);
+                  if (store.activeModule === 'bench-runner') {
+                    store.setActiveModule('batch-synthesis');
+                  }
+                }}
+                defaultBenchDrawerOpen={store.activeModule === 'bench-runner'}
+                onOpenOverview={() => store.setActiveModule('overview')}
+                benchDrawerContent={
+                  <BenchRunnerWorkspace
+                    key={activeExperiment.uuid}
+                    compact
+                    experiment={activeExperiment}
+                    onAddChecklistItem={(label, plannedTime) =>
+                      store.addChecklistItem(
+                        activeExperiment.uuid,
+                        label,
+                        plannedTime
+                      )
+                    }
+                    onUpdateChecklistItem={(itemId, patch) =>
+                      store.updateChecklistItem(
+                        activeExperiment.uuid,
+                        itemId,
+                        patch
+                      )
+                    }
+                    onToggleChecklistItem={(itemId) =>
+                      store.toggleChecklistItem(activeExperiment.uuid, itemId)
+                    }
+                    onDeleteChecklistItem={(itemId) =>
+                      store.deleteChecklistItem(activeExperiment.uuid, itemId)
+                    }
+                    onUpdateTimer={(patch, logMessage) =>
+                      store.updateBenchTimer(
+                        activeExperiment.uuid,
+                        patch,
+                        logMessage
+                      )
+                    }
+                    onAddObservation={(text, options) =>
+                      store.addObservation(activeExperiment.uuid, {
+                        module: 'bench-runner',
+                        category: options?.category ?? 'General observation',
+                        author: activeExperiment.researcher || 'Researcher',
+                        text,
+                        provenance: 'user_entered',
+                        references: options?.references,
+                      })
+                    }
+                    onDeleteObservation={(obsId) =>
+                      store.deleteObservation(activeExperiment.uuid, obsId)
+                    }
+                    onAddMilestone={(input) =>
+                      store.addMilestone(activeExperiment.uuid, input)
+                    }
+                    onUpdateMilestone={(milestoneId, patch) =>
+                      store.updateMilestone(
+                        activeExperiment.uuid,
+                        milestoneId,
+                        patch
+                      )
+                    }
+                    onReorderMilestone={(milestoneId, direction) =>
+                      store.reorderMilestone(
+                        activeExperiment.uuid,
+                        milestoneId,
+                        direction
+                      )
+                    }
+                    onDuplicateMilestone={(milestoneId) =>
+                      store.duplicateMilestone(activeExperiment.uuid, milestoneId)
+                    }
+                    onSetMilestoneStatus={(milestoneId, status) =>
+                      store.setMilestoneStatus(
+                        activeExperiment.uuid,
+                        milestoneId,
+                        status
+                      )
+                    }
+                    onDeleteMilestone={(milestoneId) =>
+                      store.deleteMilestone(activeExperiment.uuid, milestoneId)
+                    }
+                    onAddResearchTimer={(input) =>
+                      store.addResearchTimer(activeExperiment.uuid, input)
+                    }
+                    onUpdateResearchTimer={(
+                      timerId,
+                      patch,
+                      historyAction,
+                      detail
+                    ) =>
+                      store.updateResearchTimer(
+                        activeExperiment.uuid,
+                        timerId,
+                        patch,
+                        historyAction
+                          ? { action: historyAction, detail: detail ?? '' }
+                          : undefined
+                      )
+                    }
+                    onDeleteResearchTimer={(timerId) =>
+                      store.deleteResearchTimer(activeExperiment.uuid, timerId)
+                    }
+                  />
+                }
+                onUpdateAnalyticalSamples={(patches) =>
+                  store.applyExperimentAnalyticalSamplePatches(
+                    activeExperiment.uuid,
+                    patches
+                  )
+                }
+                onCreateSnapshot={(input) =>
+                  store.createExperimentSnapshot(activeExperiment.uuid, input)
+                }
                 requestedView={store.navigationContext.synthesisView}
                 requestedTrialId={store.navigationContext.synthesisTrialId}
                 requestedComponentId={
@@ -654,6 +879,20 @@ export function SEAWorkbenchApp() {
                 }
                 navigationNonce={store.navigationContext.navigationNonce}
                 highlightRecordId={store.navigationContext.highlightRecordId}
+                requestedSampleFilter={store.navigationContext.analyticalFilter}
+                returnContext={store.navigationContext.returnContext}
+                onReturnToOrigin={() => {
+                  const ctx = store.navigationContext.returnContext;
+                  if (!ctx) return;
+                  store.navigateToContext({
+                    module: ctx.module,
+                    experimentUuid: activeExperiment.uuid,
+                    synthesisView: ctx.synthesisView ?? undefined,
+                    synthesisTrialId: ctx.synthesisTrialId ?? undefined,
+                    synthesisComponentId: ctx.synthesisComponentId ?? undefined,
+                    returnContext: null,
+                  });
+                }}
                 onNavigateToContext={(target) =>
                   store.navigateToContext({
                     ...target,
@@ -867,99 +1106,6 @@ export function SEAWorkbenchApp() {
               />
             )}
 
-            {activeExperiment && store.activeModule === 'bench-runner' && (
-              <BenchRunnerWorkspace
-                key={activeExperiment.uuid}
-                experiment={activeExperiment}
-                onAddChecklistItem={(label, plannedTime) =>
-                  store.addChecklistItem(
-                    activeExperiment.uuid,
-                    label,
-                    plannedTime
-                  )
-                }
-                onUpdateChecklistItem={(itemId, patch) =>
-                  store.updateChecklistItem(
-                    activeExperiment.uuid,
-                    itemId,
-                    patch
-                  )
-                }
-                onToggleChecklistItem={(itemId) =>
-                  store.toggleChecklistItem(activeExperiment.uuid, itemId)
-                }
-                onDeleteChecklistItem={(itemId) =>
-                  store.deleteChecklistItem(activeExperiment.uuid, itemId)
-                }
-                onUpdateTimer={(patch, logMessage) =>
-                  store.updateBenchTimer(
-                    activeExperiment.uuid,
-                    patch,
-                    logMessage
-                  )
-                }
-                onAddObservation={(text, options) =>
-                  store.addObservation(activeExperiment.uuid, {
-                    module: 'bench-runner',
-                    category: options?.category ?? 'General observation',
-                    author: activeExperiment.researcher || 'Researcher',
-                    text,
-                    provenance: 'user_entered',
-                    references: options?.references,
-                  })
-                }
-                onDeleteObservation={(obsId) =>
-                  store.deleteObservation(activeExperiment.uuid, obsId)
-                }
-                onAddMilestone={(input) =>
-                  store.addMilestone(activeExperiment.uuid, input)
-                }
-                onUpdateMilestone={(milestoneId, patch) =>
-                  store.updateMilestone(
-                    activeExperiment.uuid,
-                    milestoneId,
-                    patch
-                  )
-                }
-                onReorderMilestone={(milestoneId, direction) =>
-                  store.reorderMilestone(
-                    activeExperiment.uuid,
-                    milestoneId,
-                    direction
-                  )
-                }
-                onDuplicateMilestone={(milestoneId) =>
-                  store.duplicateMilestone(activeExperiment.uuid, milestoneId)
-                }
-                onSetMilestoneStatus={(milestoneId, status) =>
-                  store.setMilestoneStatus(
-                    activeExperiment.uuid,
-                    milestoneId,
-                    status
-                  )
-                }
-                onDeleteMilestone={(milestoneId) =>
-                  store.deleteMilestone(activeExperiment.uuid, milestoneId)
-                }
-                onAddResearchTimer={(input) =>
-                  store.addResearchTimer(activeExperiment.uuid, input)
-                }
-                onUpdateResearchTimer={(timerId, patch, historyAction, detail) =>
-                  store.updateResearchTimer(
-                    activeExperiment.uuid,
-                    timerId,
-                    patch,
-                    historyAction
-                      ? { action: historyAction, detail: detail ?? '' }
-                      : undefined
-                  )
-                }
-                onDeleteResearchTimer={(timerId) =>
-                  store.deleteResearchTimer(activeExperiment.uuid, timerId)
-                }
-              />
-            )}
-
             {activeExperiment && store.activeModule === 'lab-report' && (
               <LabReportWorkspace
                 experiment={activeExperiment}
@@ -981,42 +1127,51 @@ export function SEAWorkbenchApp() {
         </main>
       </div>
 
-      {/* Global Modals */}
-      <NewExperimentModal
-        open={newExpOpen}
-        onClose={() => setNewExpOpen(false)}
-        projects={store.projects}
-        existingExperiments={store.experiments}
-        defaultResearcher={store.preferences.defaultResearcher}
-        onCreate={(input) => {
-          store.createExperiment(input);
-          const targetModule =
-            input.type === 'Batch Synthesis'
-              ? 'batch-synthesis'
-              : 'uptake-survey';
-          store.setActiveModule(targetModule);
-        }}
-      />
+      {/* Global Modals (mounted lazily when opened) */}
+      {newExpOpen && (
+        <NewExperimentModal
+          open={newExpOpen}
+          onClose={() => setNewExpOpen(false)}
+          projects={store.projects}
+          existingExperiments={store.experiments}
+          defaultResearcher={store.preferences.defaultResearcher}
+          onCreate={(input) => {
+            store.createExperiment(input);
+            const targetModule =
+              input.type === 'Batch Synthesis'
+                ? 'batch-synthesis'
+                : 'uptake-survey';
+            store.setActiveModule(targetModule);
+          }}
+        />
+      )}
 
-      <WorkspaceTransferModal
-        open={transferOpen}
-        onClose={() => setTransferOpen(false)}
-        getSerializableWorkspace={store.getSerializableWorkspace}
-        onImportWorkspace={store.replaceWorkspace}
-        storageDiagnostics={store.storageDiagnostics}
-        onBackupExported={store.markBackupExported}
-        recoveryJson={store.storageRecoveryJson}
-      />
+      {transferOpen && (
+        <WorkspaceTransferModal
+          open={transferOpen}
+          onClose={() => setTransferOpen(false)}
+          getSerializableWorkspace={store.getSerializableWorkspace}
+          onImportWorkspace={store.replaceWorkspace}
+          onMergeExperiments={store.mergeExperimentsFromBackup}
+          storageDiagnostics={store.storageDiagnostics}
+          onBackupExported={store.markBackupExported}
+          recoveryJson={store.storageRecoveryJson}
+        />
+      )}
 
-      <WorkspaceSearchModal
-        open={searchOpen}
-        onClose={() => setSearchOpen(false)}
-      />
+      {searchOpen && (
+        <WorkspaceSearchModal
+          open={searchOpen}
+          onClose={() => setSearchOpen(false)}
+        />
+      )}
 
-      <DocumentationModal
-        open={docOpen}
-        onClose={() => setDocOpen(false)}
-      />
+      {docOpen && (
+        <DocumentationModal
+          open={docOpen}
+          onClose={() => setDocOpen(false)}
+        />
+      )}
     </div>
   );
 }

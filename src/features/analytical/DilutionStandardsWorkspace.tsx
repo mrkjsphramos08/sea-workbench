@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
+  ArrowLeft,
   Copy,
   Database,
   FlaskConical,
@@ -83,8 +84,18 @@ export interface DilutionStandardsWorkspaceProps {
   experiment: Experiment;
   templates: ImportMappingTemplate[];
   requestedTab?: AnalyticalWorkspaceTab | null;
+  requestedSampleFilter?: string | null;
   navigationNonce?: number;
   highlightRecordId?: string | null;
+  returnContext?: {
+    module: ActiveModule;
+    label: string;
+    synthesisView?: 'materials' | 'plan' | 'trials' | 'results' | null;
+    synthesisTrialId?: string | null;
+    synthesisComponentId?: string | null;
+    analyticalFilter?: string | null;
+  } | null;
+  onReturnToOrigin?: () => void;
   onNavigateToContext?: (target: {
     module: ActiveModule;
     surveyDatasetId?: string;
@@ -255,8 +266,11 @@ export function DilutionStandardsWorkspace({
   experiment,
   templates,
   requestedTab,
+  requestedSampleFilter = null,
   navigationNonce,
   highlightRecordId,
+  returnContext = null,
+  onReturnToOrigin,
   onNavigateToContext,
   onSelectSession,
   onCreateSession,
@@ -421,16 +435,31 @@ export function DilutionStandardsWorkspace({
 
   return (
     <div className="space-y-2.5">
-      {/* Unified Compact Analytical Bar: Session + Analyte + Actions + Segmented Views */}
+      {/* Unified Compact Analytical Bar: Return Pill + Session + Analyte + Actions + Segmented Views */}
       <div className="bg-white border border-[#E5E7EB] rounded-[6px] px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
           <h1 className="sr-only">Analytical Data — {experiment.experimentId}</h1>
+          {returnContext && onReturnToOrigin && (
+            <button
+              type="button"
+              data-testid="return-to-origin-pill"
+              onClick={onReturnToOrigin}
+              className="inline-flex items-center gap-1 h-7 px-2.5 text-[12px] font-semibold text-[#0F52BA] bg-[#EFF6FF] border border-[#93C5FD] rounded-[5px] hover:bg-[#DBEAFE] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
+              <span>{returnContext.label}</span>
+            </button>
+          )}
           <select
             id="analytical-session-selector"
             aria-label="Select analytical session"
             value={activeSession?.id ?? ''}
             onChange={(e) => onSelectSession(e.target.value)}
-            className="h-7 max-w-[260px] sm:max-w-[320px] min-w-[150px] px-2 text-[12px] font-medium text-[#111827] bg-[#F8F9FA] border border-[#E5E7EB] rounded-[5px] hover:border-[#D1D5DB] focus:bg-white focus:border-[#0F52BA] truncate cursor-pointer"
+            className={`h-7 min-w-[140px] px-2 text-[12px] font-medium text-[#111827] bg-[#F8F9FA] border border-[#E5E7EB] rounded-[5px] hover:border-[#D1D5DB] focus:bg-white focus:border-[#0F52BA] truncate cursor-pointer ${
+              returnContext
+                ? 'max-w-[190px] xl:max-w-[220px]'
+                : 'max-w-[260px] sm:max-w-[320px]'
+            }`}
           >
             {filteredSessions.map((s) => (
               <option key={s.id} value={s.id}>
@@ -704,6 +733,7 @@ export function DilutionStandardsWorkspace({
               activeCalDataset={activeCalDataset}
               calibrationAnalysis={calibrationAnalysis}
               highlightRecordId={highlightRecordId}
+              requestedSampleFilter={requestedSampleFilter}
               navigationNonce={navigationNonce}
               onNavigateToContext={onNavigateToContext}
               onSwitchAnalyticalTab={setActiveTab}

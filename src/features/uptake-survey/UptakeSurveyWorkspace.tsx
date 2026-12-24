@@ -249,174 +249,279 @@ export function UptakeSurveyWorkspace(props: UptakeSurveyWorkspaceProps) {
 
   return (
     <div className="space-y-2.5">
-      {/* Unified Compact Workspace Bar: Dataset Selector + Actions + Segmented Views */}
-      <div className="bg-white border border-[#E5E7EB] rounded-[6px] px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 min-w-0 flex-1">
-          <h1 className="sr-only">Survey Data — {experiment.experimentId}</h1>
-          <label className="text-xs">Survey BET source <select aria-label="Survey BET source" className="border rounded h-7 text-xs" value={activeDataset.supportAreaBasis?.experimentLot ? 'lot' : 'snapshot'} onChange={e => props.onUpdateDatasetMeta(activeDataset.id, { supportAreaBasis: { experimentLot: e.target.value === 'lot', lotIdentity: experiment.batch.supportBatchInstance?.batchNo ?? '', measuredBetM2G: null } })}><option value="snapshot">Captured supplier / survey area</option><option value="lot">Linked experiment lot BET</option></select></label>
-          <label className="text-xs">Uptake source <select aria-label="Survey uptake source" className="border rounded h-7 text-xs" value={activeDataset.config.uptakeResultSource ?? 'recorded'} onChange={e => props.onUpdateConfig({ uptakeResultSource: e.target.value as 'recorded' | 'inferred' })}><option value="recorded">Recorded</option><option value="inferred">Live inferred (source-linked)</option></select></label>
-          <select
-            aria-label="Select survey dataset"
-            value={activeDataset.id}
-            onChange={(e) => props.onSelectDataset(e.target.value)}
-            className="h-7 max-w-[300px] sm:max-w-[360px] min-w-[160px] px-2 text-[12px] font-medium text-[#111827] bg-[#F8F9FA] border border-[#E5E7EB] rounded-[5px] hover:border-[#D1D5DB] focus:bg-white focus:border-[#0F52BA] truncate cursor-pointer"
-          >
-            {visibleDatasets.map((ds) => (
-              <option key={ds.id} value={ds.id}>
-                {ds.datasetId} · {ds.title} ({ds.mode === 'pzc' ? 'PZC' : 'Uptake'})
-                {ds.status === 'Archived' ? ' [Archived]' : ''}
-              </option>
-            ))}
-          </select>
-
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => {
-              setNewDsMode(activeDataset.mode);
-              setNewDatasetModalOpen(true);
-            }}
-          >
-            <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
-            <span className="hidden sm:inline">New</span>
-          </Button>
-
-          {/* Compact Dataset Actions Dropdown */}
-          <div ref={actionsMenuRef} className="relative">
-            <Button
-              variant="ghost"
-              size="sm"
-              ariaLabel="Dataset actions"
-              aria-expanded={actionsMenuOpen}
-              aria-haspopup="menu"
-              onClick={() => setActionsMenuOpen((v) => !v)}
-              className="px-1.5 border border-[#E5E7EB]"
+      {/* Two-Row Compact Workspace Header: Row 1 Dataset + Views, Row 2 Basis + KPI Strip (F-03) */}
+      <div className="bg-white border border-[#E5E7EB] rounded-[6px]">
+        {/* Row 1: Dataset Selector + Actions (left) | Segmented View Tabs (right) */}
+        <div className="px-2.5 py-1.5 flex items-center justify-between gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0 flex-1">
+            <h1 className="sr-only">Survey Data — {experiment.experimentId}</h1>
+            <select
+              aria-label="Select survey dataset"
+              value={activeDataset.id}
+              onChange={(e) => props.onSelectDataset(e.target.value)}
+              className="h-7 w-full max-w-[320px] min-w-[160px] px-2 text-[12px] font-medium text-[#111827] bg-white border border-[#D1D5DB] rounded-[5px] hover:border-[#9CA3AF] focus:bg-white focus:border-[#2563EB] focus:outline-none truncate cursor-pointer"
             >
-              <MoreHorizontal className="w-3.5 h-3.5" strokeWidth={1.75} />
+              {visibleDatasets.map((ds) => (
+                <option key={ds.id} value={ds.id}>
+                  {ds.datasetId} · {ds.title} ({ds.mode === 'pzc' ? 'PZC' : 'Uptake'})
+                  {ds.status === 'Archived' ? ' [Archived]' : ''}
+                </option>
+              ))}
+            </select>
+
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setNewDsMode(activeDataset.mode);
+                setNewDatasetModalOpen(true);
+              }}
+            >
+              <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
+              <span className="hidden sm:inline">New</span>
             </Button>
 
-            {actionsMenuOpen && (
-              <div
-                role="menu"
-                aria-label="Survey dataset actions"
-                className="absolute left-0 mt-1 w-52 bg-white border border-[#D1D5DB] rounded-[6px] py-1 z-40 shadow-sm text-[12px]"
+            {/* Compact Dataset Actions Dropdown */}
+            <div ref={actionsMenuRef} className="relative shrink-0">
+              <Button
+                variant="ghost"
+                size="sm"
+                ariaLabel="Dataset actions"
+                aria-expanded={actionsMenuOpen}
+                aria-haspopup="menu"
+                onClick={() => setActionsMenuOpen((v) => !v)}
+                className="px-1.5 border border-[#E5E7EB]"
               >
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setActionsMenuOpen(false);
-                    props.onLoadSyntheticDataset(activeDataset.mode);
-                  }}
-                  className="w-full px-3 py-1.5 text-left text-[#111827] hover:bg-[#F3F4F6] flex items-center gap-2 cursor-pointer"
-                >
-                  <FlaskConical className="w-3.5 h-3.5 text-[#4B5563]" />
-                  Load Synthetic Demo Series
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setActionsMenuOpen(false);
-                    props.onDuplicateDataset(activeDataset.id);
-                  }}
-                  className="w-full px-3 py-1.5 text-left text-[#111827] hover:bg-[#F3F4F6] flex items-center gap-2 cursor-pointer"
-                >
-                  <Copy className="w-3.5 h-3.5 text-[#4B5563]" />
-                  Duplicate Dataset
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setActionsMenuOpen(false);
-                    props.onArchiveDataset(activeDataset.id);
-                  }}
-                  className="w-full px-3 py-1.5 text-left text-[#111827] hover:bg-[#F3F4F6] flex items-center gap-2 cursor-pointer"
-                >
-                  <Archive className="w-3.5 h-3.5 text-[#4B5563]" />
-                  {activeDataset.status === 'Archived'
-                    ? 'Restore Dataset'
-                    : 'Archive Dataset'}
-                </button>
-                {archivedCount > 0 && (
-                  <label className="w-full px-3 py-1.5 text-left text-[#4B5563] hover:bg-[#F3F4F6] flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={showArchivedDatasets}
-                      onChange={(e) => setShowArchivedDatasets(e.target.checked)}
-                      className="accent-[#0F52BA]"
-                    />
-                    <span>Show Archived ({archivedCount})</span>
-                  </label>
-                )}
-                <div className="my-1 border-t border-[#E5E7EB]" />
-                <button
-                  type="button"
-                  role="menuitem"
-                  disabled={experiment.surveyDatasets.length <= 1}
-                  onClick={() => {
-                    setActionsMenuOpen(false);
-                    setDeleteDatasetTarget(activeDataset);
-                  }}
-                  className="w-full px-3 py-1.5 text-left text-[#991B1B] hover:bg-[#FEF2F2] disabled:opacity-40 flex items-center gap-2 cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  Delete Dataset
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
+                <MoreHorizontal className="w-3.5 h-3.5" strokeWidth={1.75} />
+              </Button>
 
-        {/* Segmented Task Views */}
-        <nav
-          aria-label="Uptake and PZC research views"
-          role="tablist"
-          className="inline-flex items-center p-0.5 bg-[#F3F4F6] border border-[#E5E7EB] rounded-[6px] overflow-x-auto max-w-full"
-        >
-          {WORKSPACE_TABS.map((tab, idx) => {
-            const Icon = tab.icon;
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                tabIndex={isActive ? 0 : -1}
-                onClick={() => setActiveTab(tab.id)}
-                onKeyDown={(e) =>
-                  handleTabListKeyDown(
-                    e,
-                    WORKSPACE_TABS.map((t) => t.id),
-                    idx,
-                    setActiveTab
-                  )
-                }
-                className={`inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-medium rounded-[4px] whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                  isActive
-                    ? 'bg-white text-[#0F52BA] border border-[#E5E7EB]'
-                    : 'text-[#4B5563] hover:text-[#111827] border border-transparent'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
-                <span>{tab.label}</span>
-                {tab.id === 'data' && (
-                  <span className="font-mono text-[10.5px] text-[#6B7280]">
-                    ({activeDataset.measurements.length})
-                  </span>
-                )}
-                {tab.id === 'interpretation' &&
-                  activeDataset.annotations.length > 0 && (
+              {actionsMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label="Survey dataset actions"
+                  className="absolute left-0 mt-1 w-52 bg-white border border-[#D1D5DB] rounded-[6px] py-1 z-40 shadow-sm text-[12px]"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setActionsMenuOpen(false);
+                      props.onLoadSyntheticDataset(activeDataset.mode);
+                    }}
+                    className="w-full px-3 py-1.5 text-left text-[#111827] hover:bg-[#F3F4F6] flex items-center gap-2 cursor-pointer"
+                  >
+                    <FlaskConical className="w-3.5 h-3.5 text-[#4B5563]" />
+                    Load Synthetic Demo Series
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setActionsMenuOpen(false);
+                      props.onDuplicateDataset(activeDataset.id);
+                    }}
+                    className="w-full px-3 py-1.5 text-left text-[#111827] hover:bg-[#F3F4F6] flex items-center gap-2 cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5 text-[#4B5563]" />
+                    Duplicate Dataset
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setActionsMenuOpen(false);
+                      props.onArchiveDataset(activeDataset.id);
+                    }}
+                    className="w-full px-3 py-1.5 text-left text-[#111827] hover:bg-[#F3F4F6] flex items-center gap-2 cursor-pointer"
+                  >
+                    <Archive className="w-3.5 h-3.5 text-[#4B5563]" />
+                    {activeDataset.status === 'Archived'
+                      ? 'Restore Dataset'
+                      : 'Archive Dataset'}
+                  </button>
+                  {archivedCount > 0 && (
+                    <label className="w-full px-3 py-1.5 text-left text-[#4B5563] hover:bg-[#F3F4F6] flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={showArchivedDatasets}
+                        onChange={(e) => setShowArchivedDatasets(e.target.checked)}
+                        className="accent-[#0F52BA]"
+                      />
+                      <span>Show Archived ({archivedCount})</span>
+                    </label>
+                  )}
+                  <div className="my-1 border-t border-[#E5E7EB]" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={experiment.surveyDatasets.length <= 1}
+                    onClick={() => {
+                      setActionsMenuOpen(false);
+                      setDeleteDatasetTarget(activeDataset);
+                    }}
+                    className="w-full px-3 py-1.5 text-left text-[#991B1B] hover:bg-[#FEF2F2] disabled:opacity-40 flex items-center gap-2 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Delete Dataset
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Segmented Task Views */}
+          <nav
+            aria-label="Uptake and PZC research views"
+            role="tablist"
+            className="inline-flex items-center p-0.5 bg-[#F3F4F6] border border-[#E5E7EB] rounded-[6px] shrink-0"
+          >
+            {WORKSPACE_TABS.map((tab, idx) => {
+              const Icon = tab.icon;
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  tabIndex={isActive ? 0 : -1}
+                  onClick={() => setActiveTab(tab.id)}
+                  onKeyDown={(e) =>
+                    handleTabListKeyDown(
+                      e,
+                      WORKSPACE_TABS.map((t) => t.id),
+                      idx,
+                      setActiveTab
+                    )
+                  }
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-medium rounded-[4px] whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    isActive
+                      ? 'bg-white text-[#0F52BA] border border-[#E5E7EB]'
+                      : 'text-[#4B5563] hover:text-[#111827] border border-transparent'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                  <span>{tab.label}</span>
+                  {tab.id === 'data' && (
                     <span className="font-mono text-[10.5px] text-[#6B7280]">
-                      ({activeDataset.annotations.length})
+                      ({activeDataset.measurements.length})
                     </span>
                   )}
-              </button>
-            );
-          })}
-        </nav>
+                  {tab.id === 'interpretation' &&
+                    activeDataset.annotations.length > 0 && (
+                      <span className="font-mono text-[10.5px] text-[#6B7280]">
+                        ({activeDataset.annotations.length})
+                      </span>
+                    )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Row 2: Compact Basis Controls & Dataset KPI Strip */}
+        {(() => {
+          const snapshotBet =
+            activeDataset.supportSnapshot?.supportData?.betSurfaceArea.value ??
+            experiment.batch.supportSnapshot?.supportData?.betSurfaceArea.value ??
+            null;
+          const lotBet =
+            experiment.batch.supportBatchInstance?.measuredBetSurfaceAreaM2G ??
+            null;
+          const hasDifferingLotBet =
+            lotBet !== null &&
+            (snapshotBet === null || Math.abs(lotBet - snapshotBet) > 1e-6);
+          const usingLotBet = Boolean(activeDataset.supportAreaBasis?.experimentLot);
+          const flaggedCount = activeDataset.measurements.filter(
+            (m) => m.qualityStatus === 'flagged'
+          ).length;
+          const excludedCount = activeDataset.measurements.filter(
+            (m) => m.qualityStatus === 'excluded_by_user'
+          ).length;
+          return (
+            <div
+              data-testid="survey-basis-kpi-strip"
+              className="px-2.5 py-1.5 border-t border-[#E5E7EB] bg-[#F8FAFC] flex flex-wrap items-center justify-between gap-2 text-[11.5px]"
+            >
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="inline-flex items-center gap-1.5 text-[#4B5563]">
+                  <span className="font-medium whitespace-nowrap">
+                    Survey BET source
+                  </span>
+                  <select
+                    aria-label="Survey BET source"
+                    className="h-6.5 px-1.5 text-[11.5px] text-[#111827] bg-white border border-[#D1D5DB] rounded-[4px] focus:border-[#2563EB] focus:outline-none cursor-pointer"
+                    value={usingLotBet ? 'lot' : 'snapshot'}
+                    onChange={(e) =>
+                      props.onUpdateDatasetMeta(activeDataset.id, {
+                        supportAreaBasis: {
+                          experimentLot: e.target.value === 'lot',
+                          lotIdentity:
+                            experiment.batch.supportBatchInstance?.batchNo ?? '',
+                          measuredBetM2G: null,
+                        },
+                      })
+                    }
+                  >
+                    <option value="snapshot">
+                      Captured supplier / survey area
+                    </option>
+                    <option value="lot">Linked experiment lot BET</option>
+                  </select>
+                </label>
+
+                {hasDifferingLotBet && (
+                  <span
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E] font-mono text-[10.5px]"
+                    title="Experiment lot has a measured BET value that differs from the captured snapshot BET"
+                  >
+                    Lot BET {lotBet.toFixed(1)} m²/g
+                    {snapshotBet !== null
+                      ? ` vs snapshot ${snapshotBet.toFixed(1)} m²/g`
+                      : ''}
+                    {usingLotBet ? ' (active)' : ' (available)'}
+                  </span>
+                )}
+
+                <label className="inline-flex items-center gap-1.5 text-[#4B5563]">
+                  <span className="font-medium whitespace-nowrap">
+                    Uptake source
+                  </span>
+                  <select
+                    aria-label="Survey uptake source"
+                    className="h-6.5 px-1.5 text-[11.5px] text-[#111827] bg-white border border-[#D1D5DB] rounded-[4px] focus:border-[#2563EB] focus:outline-none cursor-pointer"
+                    value={activeDataset.config.uptakeResultSource ?? 'recorded'}
+                    onChange={(e) =>
+                      props.onUpdateConfig({
+                        uptakeResultSource: e.target.value as
+                          | 'recorded'
+                          | 'inferred',
+                      })
+                    }
+                  >
+                    <option value="recorded">Recorded</option>
+                    <option value="inferred">
+                      Live inferred (source-linked)
+                    </option>
+                  </select>
+                </label>
+              </div>
+
+              <div className="flex items-center gap-2 font-mono text-[11px] text-[#4B5563] tabular-nums">
+                <span className="px-1.5 py-0.5 rounded-[3px] bg-white border border-[#E5E7EB] text-[#111827]">
+                  {activeDataset.mode === 'pzc' ? 'PZC Series' : 'Uptake Series'}
+                </span>
+                <span>{activeDataset.measurements.length} rows</span>
+                {flaggedCount > 0 && (
+                  <span className="text-[#92400E]">· {flaggedCount} flagged</span>
+                )}
+                {excludedCount > 0 && (
+                  <span className="text-[#6B7280]">· {excludedCount} excluded</span>
+                )}
+              </div>
+            </div>
+          );
+        })()}
       </div>
 
       {/* Compact Read-Only Mode & Authoritative Material Snapshot Reference Strip */}

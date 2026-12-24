@@ -47,6 +47,190 @@ export function parseWorkspaceBackup(
   return validateBackupEnvelope(rawJson);
 }
 
+export interface ExperimentMergeSelection {
+  sourceUuid: string;
+  conflictResolution: 'rename' | 'skip';
+  newExperimentId?: string;
+}
+
+export interface ExperimentMergeResult {
+  workspace: WorkspaceStateData;
+  importedCount: number;
+  skippedCount: number;
+  renamedCount: number;
+  mergedPrecursorsCount: number;
+  mergedSupportsCount: number;
+  mergedProjectsCount: number;
+  importedExperimentUuids: string[];
+  warnings: string[];
+}
+
+export function suggestUniqueExperimentId(
+  baseId: string,
+  existingIdsLower: Set<string>
+): string {
+  const clean = baseId.trim() || 'EXP-IMPORT';
+  if (!existingIdsLower.has(clean.toLowerCase())) return clean;
+  for (let i = 1; i < 1000; i += 1) {
+    const candidate = `${clean}-IMP${i}`;
+    if (!existingIdsLower.has(candidate.toLowerCase())) return candidate;
+  }
+  return `${clean}-${Date.now().toString(36).toUpperCase()}`;
+}
+
+function makeImportedUuid(existingUuids: Set<string>, sourceUuid: string): string {
+  const base =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${sourceUuid}-imp-${Date.now().toString(36)}`;
+  if (!existingUuids.has(base)) return base;
+  let idx = 1;
+  while (existingUuids.has(`${base}-${idx}`)) idx += 1;
+  return `${base}-${idx}`;
+}
+
+/**
+ * Non-destructively merges selected experiments (plus any missing referenced
+ * projects, supports, and precursors) from a validated backup into the current
+ * workspace without wiping unrelated records or overwriting existing materials.
+ */
+export function mergeExperimentsIntoWorkspace(
+  current: WorkspaceStateData,
+  incoming: WorkspaceStateData,
+  selections: ExperimentMergeSelection[]
+): ExperimentMergeResult {
+  const existingUuids = new Set(current.experiments.map((e) => e.uuid));
+  const existingIdsLower = new Set(
+    current.experiments.map((e) => e.experimentId.trim().toLowerCase())
+  );
+  const existingProjectIds = new Set(current.projects.map((p) => p.id));
+  const existingPrecursorIds = new Set(current.precursors.map((p) => p.id));
+  const existingSupportIds = new Set(current.supports.map((s) => s.id));
+
+  const nextExperiments = [...current.experiments];
+  const nextProjects = [...current.projects];
+  const nextPrecursors = [...current.precursors];
+  const nextSupports = [...current.supports];
+
+  const referencedProjectIds = new Set<string>();
+  const referencedPrecursorIds = new Set<string>();
+  const referencedSupportIds = new Set<string>();
+
+  const importedExperimentUuids: string[] = [];
+  const warnings: string[] = [];
+  let importedCount = 0;
+  let skippedCount = 0;
+  let renamedCount = 0;
+
+  const incomingByUuid = new Map(incoming.experiments.map((e) => [e.uuid, e]));
+
+  for (const sel of selections) {
+    const src = incomingByUuid.get(sel.sourceUuid);
+    if (!src) {
+      skippedCount += 1;
+      warnings.push(`Skipped missing source record "${sel.sourceUuid}".`);
+      continue;
+    }
+
+    const cloned: Experiment = JSON.parse(JSON.stringify(src)) as Experiment;
+    const uuidConflict = existingUuids.has(cloned.uuid);
+    const idConflict = existingIdsLower.has(
+      cloned.experimentId.trim().toLowerCase()
+    );
+
+    if (uuidConflict || idConflict) {
+      if (sel.conflictResolution === 'skip') {
+        skippedCount += 1;
+        continue;
+      }
+      const nextUuid = uuidConflict
+        ? makeImportedUuid(existingUuids, cloned.uuid)
+        : cloned.uuid;
+      const requestedId = (sel.newExperimentId ?? '').trim();
+      const nextId =
+        requestedId && !existingIdsLower.has(requestedId.toLowerCase())
+          ? requestedId
+          : suggestUniqueExperimentId(cloned.experimentId, existingIdsLower);
+
+      if (requestedId && requestedId !== nextId) {
+        warnings.push(
+          `Experiment ID "${requestedId}" was already in use; assigned "${nextId}".`
+        );
+      }
+      if (nextId !== cloned.experimentId) {
+        renamedCount += 1;
+      }
+      cloned.uuid = nextUuid;
+      cloned.experimentId = nextId;
+    }
+
+    existingUuids.add(cloned.uuid);
+    existingIdsLower.add(cloned.experimentId.trim().toLowerCase());
+    nextExperiments.unshift(cloned);
+    importedExperimentUuids.push(cloned.uuid);
+    importedCount += 1;
+
+    if (cloned.projectId) referencedProjectIds.add(cloned.projectId);
+    if (cloned.batch.supportId) referencedSupportIds.add(cloned.batch.supportId);
+    if (cloned.batch.precursorId) {
+      referencedPrecursorIds.add(cloned.batch.precursorId);
+    }
+    for (const comp of cloned.batch.metalComponents ?? []) {
+      if (comp.precursorId) referencedPrecursorIds.add(comp.precursorId);
+    }
+  }
+
+  let mergedProjectsCount = 0;
+  for (const proj of incoming.projects) {
+    if (referencedProjectIds.has(proj.id) && !existingProjectIds.has(proj.id)) {
+      nextProjects.push(JSON.parse(JSON.stringify(proj)));
+      existingProjectIds.add(proj.id);
+      mergedProjectsCount += 1;
+    }
+  }
+
+  let mergedPrecursorsCount = 0;
+  for (const prec of incoming.precursors) {
+    if (
+      referencedPrecursorIds.has(prec.id) &&
+      !existingPrecursorIds.has(prec.id)
+    ) {
+      nextPrecursors.push(JSON.parse(JSON.stringify(prec)));
+      existingPrecursorIds.add(prec.id);
+      mergedPrecursorsCount += 1;
+    }
+  }
+
+  let mergedSupportsCount = 0;
+  for (const supp of incoming.supports) {
+    if (referencedSupportIds.has(supp.id) && !existingSupportIds.has(supp.id)) {
+      nextSupports.push(JSON.parse(JSON.stringify(supp)));
+      existingSupportIds.add(supp.id);
+      mergedSupportsCount += 1;
+    }
+  }
+
+  return {
+    workspace: {
+      ...current,
+      projects: nextProjects,
+      experiments: nextExperiments,
+      precursors: nextPrecursors,
+      supports: nextSupports,
+      activeExperimentUuid:
+        importedExperimentUuids[0] ?? current.activeExperimentUuid,
+    },
+    importedCount,
+    skippedCount,
+    renamedCount,
+    mergedPrecursorsCount,
+    mergedSupportsCount,
+    mergedProjectsCount,
+    importedExperimentUuids,
+    warnings,
+  };
+}
+
 export function serializeSurveyDatasetJson(
   experiment: Pick<Experiment, 'uuid' | 'experimentId' | 'title'>,
   dataset: SurveyDataset

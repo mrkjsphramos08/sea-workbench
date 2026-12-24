@@ -11,6 +11,8 @@ import {
   ArrowDown,
   ArrowUp,
   BookmarkCheck,
+  ChevronDown,
+  ChevronRight,
   Lock,
   Package,
   Printer,
@@ -113,6 +115,94 @@ const REPORT_TYPE_KEYS: ReportType[] = [
   'data-review-summary',
 ];
 
+interface ReportSectionToggleOption {
+  key: keyof ReportConfiguration;
+  label: string;
+}
+
+interface ReportSectionCluster {
+  id: 'metadata-materials' | 'planning-execution' | 'survey-analytical' | 'results-provenance';
+  title: string;
+  options: ReadonlyArray<ReportSectionToggleOption>;
+}
+
+const REPORT_SECTION_CLUSTERS: ReadonlyArray<ReportSectionCluster> = [
+  {
+    id: 'metadata-materials',
+    title: 'Metadata & Materials',
+    options: [
+      { key: 'includeMaterialSnapshots', label: 'Materials' },
+      { key: 'includeSampleRegistry', label: 'Sample Registry' },
+      { key: 'includeScientificReferences', label: 'References' },
+      { key: 'includeObservations', label: 'Lab Log Notes' },
+    ],
+  },
+  {
+    id: 'planning-execution',
+    title: 'Planning & Execution',
+    options: [
+      { key: 'includeBatchRecords', label: 'Batch Records' },
+      { key: 'includePlannedVsActual', label: 'Research Plan & Deviations' },
+      { key: 'includeResearchTimeline', label: 'Research Timeline' },
+      { key: 'includeBenchChecklist', label: 'Milestones / Checklist' },
+    ],
+  },
+  {
+    id: 'survey-analytical',
+    title: 'Survey & Analytical',
+    options: [
+      { key: 'includeSurveyOverview', label: 'Survey Overview' },
+      { key: 'includeSurveyTable', label: 'Survey Tables' },
+      { key: 'includeStatisticalSummaries', label: 'Stats & Replicates' },
+      { key: 'includeSurveyFigure', label: 'Survey Figures' },
+      { key: 'includeComparativeSummary', label: 'Comparative Summary' },
+      { key: 'includeDataQualityLimitations', label: 'Survey Quality' },
+      { key: 'includeResearchInterpretations', label: 'Interpretations' },
+      { key: 'includeAnalyticalOverview', label: 'Analytical Overview' },
+      { key: 'includeCalibrationRecords', label: 'Calibration & OLS' },
+      { key: 'includeAnalyticalFigures', label: 'Analytical Figures' },
+      { key: 'includeAnalyticalRecords', label: 'Analytical Samples' },
+      { key: 'includeDilutionRecords', label: 'Dilution Records' },
+      { key: 'includeAnalyticalQualityReview', label: 'Analytical Quality' },
+      { key: 'includeSurveyAnalyticalLinks', label: 'Survey–Analytical Links' },
+    ],
+  },
+  {
+    id: 'results-provenance',
+    title: 'Results & Provenance',
+    options: [
+      { key: 'includeCrossExperimentSummary', label: 'Cross-Exp Summary' },
+      { key: 'includeResearchMatrix', label: 'Research Matrix' },
+      { key: 'includeAdvancedStatistics', label: 'Quartiles / IQR / MAD' },
+      { key: 'includeMeasurementUncertainty', label: 'Measurement Uncertainty' },
+      { key: 'includeSnapshotMetadata', label: 'Provenance Block' },
+    ],
+  },
+];
+
+function isReportSectionOptionChecked(
+  reportConfig: ReportConfiguration,
+  key: keyof ReportConfiguration
+): boolean {
+  const rawVal = reportConfig[key];
+  if (typeof rawVal === 'boolean') return rawVal;
+  if (
+    key === 'includeAnalyticalOverview' ||
+    key === 'includeDilutionRecords' ||
+    key === 'includeAnalyticalQualityReview' ||
+    key === 'includeSurveyAnalyticalLinks'
+  ) {
+    return reportConfig.includeAnalyticalRecords;
+  }
+  if (
+    key === 'includeCalibrationRecords' ||
+    key === 'includeAnalyticalFigures'
+  ) {
+    return reportConfig.includeRegressionSummary;
+  }
+  return false;
+}
+
 export function LabReportWorkspace({
   experiment,
   allExperiments = [],
@@ -147,6 +237,9 @@ export function LabReportWorkspace({
   const [finalizeNotes, setFinalizeNotes] = useState('');
   const [finalizeSnapshotChoice, setFinalizeSnapshotChoice] = useState('new');
   const [showCustomization, setShowCustomization] = useState(false);
+  const [collapsedClusters, setCollapsedClusters] = useState<
+    Record<string, boolean>
+  >({});
   const [showSectionOrder, setShowSectionOrder] = useState(false);
   const [exportStatusMsg, setExportStatusMsg] = useState<string | null>(null);
   const [citationPickerPubId, setCitationPickerPubId] = useState<string>(
@@ -721,8 +814,13 @@ export function LabReportWorkspace({
               <select
                 aria-label="Report type preset"
                 value={reportConfig.reportType ?? 'complete-research'}
+                title={
+                  REPORT_TYPE_PRESETS[
+                    reportConfig.reportType ?? 'complete-research'
+                  ].label
+                }
                 onChange={(e) => handleApplyPreset(e.target.value as ReportType)}
-                className="h-7 px-2 text-[12px] font-medium bg-[#F8F9FA] border border-[#E5E7EB] rounded-[5px] text-[#111827] max-w-[210px]"
+                className="h-7 px-2 text-[12px] font-medium bg-[#F8F9FA] border border-[#E5E7EB] rounded-[5px] text-[#111827] min-w-[180px] max-w-[280px]"
               >
                 {REPORT_TYPE_KEYS.map((key) => (
                   <option key={key} value={key}>
@@ -736,12 +834,17 @@ export function LabReportWorkspace({
               <select
                 aria-label="Report version"
                 value={selectedFinalizedId ?? '__live__'}
+                title={
+                  activeFinalizedReport
+                    ? `Locked v${activeFinalizedReport.versionNumber} — ${activeFinalizedReport.title}`
+                    : `Live Report (${experiment.experimentId})`
+                }
                 onChange={(e) =>
                   setSelectedFinalizedId(
                     e.target.value === '__live__' ? null : e.target.value
                   )
                 }
-                className={`h-7 px-2 text-[12px] border rounded-[5px] max-w-[200px] ${
+                className={`h-7 px-2 text-[12px] border rounded-[5px] min-w-[180px] max-w-[300px] ${
                   isViewingFinalized
                     ? 'bg-[#EFF6FF] border-[#BFDBFE] text-[#0F52BA] font-medium'
                     : 'bg-[#F8F9FA] border-[#E5E7EB] text-[#374151]'
@@ -776,42 +879,63 @@ export function LabReportWorkspace({
                 )}
             </div>
 
-            {!isViewingFinalized && (
-              <div
-                role="tablist"
-                aria-label="A4 report mode"
-                className="inline-flex items-center flex-nowrap overflow-x-auto overflow-y-hidden p-0.5 bg-[#F3F4F6] border border-[#E5E7EB] rounded-[5px]"
-              >
-                {REPORT_MODE_TABS.map((tab) => {
-                  const isActive = reportConfig.mode === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={isActive}
-                      tabIndex={isActive ? 0 : -1}
-                      onKeyDown={(e) =>
-                        handleTabListKeyDown(
-                          e,
-                          REPORT_MODE_TABS,
-                          reportConfig.mode,
-                          handleModeChange
-                        )
-                      }
-                      onClick={() => handleModeChange(tab.id)}
-                      className={`px-2 py-0.5 text-[11.5px] font-medium rounded-[4px] whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                        isActive
-                          ? 'bg-white text-[#0F52BA] border border-[#E5E7EB]'
-                          : 'text-[#4B5563] hover:text-[#111827] border border-transparent'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+            {!isViewingFinalized && (() => {
+              const allSectionOpts = REPORT_SECTION_CLUSTERS.flatMap(
+                (c) => c.options
+              );
+              const activeCount = allSectionOpts.filter((opt) =>
+                isReportSectionOptionChecked(reportConfig, opt.key)
+              ).length;
+              const activeModeLabel =
+                REPORT_MODE_TABS.find((t) => t.id === reportConfig.mode)
+                  ?.label ?? 'Post-Exp';
+              return (
+                <div className="inline-flex flex-wrap items-center gap-1.5">
+                  <div
+                    role="tablist"
+                    aria-label="A4 report mode"
+                    className="inline-flex items-center flex-nowrap overflow-x-auto overflow-y-hidden p-0.5 bg-[#F3F4F6] border border-[#E5E7EB] rounded-[5px]"
+                  >
+                    {REPORT_MODE_TABS.map((tab) => {
+                      const isActive = reportConfig.mode === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={isActive}
+                          tabIndex={isActive ? 0 : -1}
+                          onKeyDown={(e) =>
+                            handleTabListKeyDown(
+                              e,
+                              REPORT_MODE_TABS,
+                              reportConfig.mode,
+                              handleModeChange
+                            )
+                          }
+                          onClick={() => handleModeChange(tab.id)}
+                          className={`px-2 py-0.5 text-[11.5px] font-medium rounded-[4px] whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                            isActive
+                              ? 'bg-white text-[#0F52BA] border border-[#E5E7EB]'
+                              : 'text-[#4B5563] hover:text-[#111827] border border-transparent'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <span
+                    data-testid="report-active-sections-summary"
+                    className="inline-flex items-center h-7 px-2 rounded-[5px] bg-[#F8FAFC] border border-[#E5E7EB] text-[11px] font-mono tabular-nums text-[#374151] whitespace-nowrap"
+                    title="Active report sections for the selected mode and preset"
+                  >
+                    {activeCount}/{allSectionOpts.length} sections ·{' '}
+                    {activeModeLabel}
+                  </span>
+                </div>
+              );
+            })()}
           </div>
 
           {/* Right: Customize · Finalize · .zip · Print / PDF */}
@@ -1173,132 +1297,87 @@ export function LabReportWorkspace({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[12px] text-[#4B5563]">
-                    {[
-                      { key: 'includeMaterialSnapshots', label: 'Materials' },
-                      { key: 'includeBatchRecords', label: 'Batch Records' },
-                      {
-                        key: 'includePlannedVsActual',
-                        label: 'Research Plan & Deviations',
-                      },
-                      { key: 'includeSampleRegistry', label: 'Sample Registry' },
-                      {
-                        key: 'includeResearchTimeline',
-                        label: 'Research Timeline',
-                      },
-                      { key: 'includeSurveyOverview', label: 'Survey Overview' },
-                      { key: 'includeSurveyTable', label: 'Survey Tables' },
-                      {
-                        key: 'includeStatisticalSummaries',
-                        label: 'Stats & Replicates',
-                      },
-                      { key: 'includeSurveyFigure', label: 'Survey Figures' },
-                      {
-                        key: 'includeComparativeSummary',
-                        label: 'Comparative Summary',
-                      },
-                      {
-                        key: 'includeDataQualityLimitations',
-                        label: 'Survey Quality',
-                      },
-                      {
-                        key: 'includeResearchInterpretations',
-                        label: 'Interpretations',
-                      },
-                      {
-                        key: 'includeAnalyticalOverview',
-                        label: 'Analytical Overview',
-                      },
-                      {
-                        key: 'includeCalibrationRecords',
-                        label: 'Calibration & OLS',
-                      },
-                      {
-                        key: 'includeAnalyticalFigures',
-                        label: 'Analytical Figures',
-                      },
-                      {
-                        key: 'includeAnalyticalRecords',
-                        label: 'Analytical Samples',
-                      },
-                      {
-                        key: 'includeDilutionRecords',
-                        label: 'Dilution Records',
-                      },
-                      {
-                        key: 'includeAnalyticalQualityReview',
-                        label: 'Analytical Quality',
-                      },
-                      {
-                        key: 'includeSurveyAnalyticalLinks',
-                        label: 'Survey–Analytical Links',
-                      },
-                      {
-                        key: 'includeScientificReferences',
-                        label: 'References',
-                      },
-                      { key: 'includeObservations', label: 'Lab Log Notes' },
-                      {
-                        key: 'includeBenchChecklist',
-                        label: 'Milestones / Checklist',
-                      },
-                      {
-                        key: 'includeCrossExperimentSummary',
-                        label: 'Cross-Exp Summary',
-                      },
-                      { key: 'includeResearchMatrix', label: 'Research Matrix' },
-                      {
-                        key: 'includeAdvancedStatistics',
-                        label: 'Quartiles / IQR / MAD',
-                      },
-                      {
-                        key: 'includeMeasurementUncertainty',
-                        label: 'Measurement Uncertainty',
-                      },
-                      {
-                        key: 'includeSnapshotMetadata',
-                        label: 'Provenance Block',
-                      },
-                    ].map((opt) => {
-                      const rawVal =
-                        reportConfig[opt.key as keyof ReportConfiguration];
-                      const checked =
-                        typeof rawVal === 'boolean'
-                          ? rawVal
-                          : opt.key === 'includeAnalyticalOverview' ||
-                              opt.key === 'includeDilutionRecords' ||
-                              opt.key === 'includeAnalyticalQualityReview' ||
-                              opt.key === 'includeSurveyAnalyticalLinks'
-                            ? reportConfig.includeAnalyticalRecords
-                            : opt.key === 'includeCalibrationRecords' ||
-                                opt.key === 'includeAnalyticalFigures'
-                              ? reportConfig.includeRegressionSummary
-                              : false;
-                      const checkboxId = `report-sec-toggle-${opt.key}`;
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {REPORT_SECTION_CLUSTERS.map((cluster) => {
+                      const isCollapsed = Boolean(collapsedClusters[cluster.id]);
+                      const activeInCluster = cluster.options.filter((opt) =>
+                        isReportSectionOptionChecked(reportConfig, opt.key)
+                      ).length;
                       return (
-                        <label
-                          key={opt.key}
-                          htmlFor={checkboxId}
-                          className="inline-flex items-center gap-1.5 cursor-pointer select-none"
+                        <div
+                          key={cluster.id}
+                          data-testid={`report-cluster-${cluster.id}`}
+                          className="rounded-[5px] border border-[#E5E7EB] bg-[#F8FAFC]/60"
                         >
-                          <input
-                            id={checkboxId}
-                            type="checkbox"
-                            checked={checked}
-                            onChange={(e) => {
-                              const patch: Partial<ReportConfiguration> = {
-                                [opt.key]: e.target.checked,
-                              };
-                              if (opt.key === 'includeCalibrationRecords') {
-                                patch.includeRegressionSummary =
-                                  e.target.checked;
-                              }
-                              onUpdateReportConfig(patch);
-                            }}
-                            className="accent-[#0F52BA]"
-                          />
-                          <span>{opt.label}</span>
-                        </label>
+                          <button
+                            type="button"
+                            aria-expanded={!isCollapsed}
+                            onClick={() =>
+                              setCollapsedClusters((prev) => ({
+                                ...prev,
+                                [cluster.id]: !prev[cluster.id],
+                              }))
+                            }
+                            className="w-full px-2.5 py-1.5 flex items-center justify-between gap-2 text-left hover:bg-[#F3F4F6] rounded-t-[5px] cursor-pointer"
+                          >
+                            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-[#374151]">
+                              {isCollapsed ? (
+                                <ChevronRight
+                                  className="w-3.5 h-3.5 text-[#6B7280]"
+                                  strokeWidth={1.75}
+                                />
+                              ) : (
+                                <ChevronDown
+                                  className="w-3.5 h-3.5 text-[#6B7280]"
+                                  strokeWidth={1.75}
+                                />
+                              )}
+                              <span>{cluster.title}</span>
+                            </span>
+                            <span className="text-[10.5px] font-mono tabular-nums text-[#6B7280]">
+                              {activeInCluster}/{cluster.options.length}
+                            </span>
+                          </button>
+                          {!isCollapsed && (
+                            <div className="px-2.5 py-2 border-t border-[#E5E7EB] bg-white rounded-b-[5px] grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-1.5 text-[12px] text-[#4B5563]">
+                              {cluster.options.map((opt) => {
+                                const checked = isReportSectionOptionChecked(
+                                  reportConfig,
+                                  opt.key
+                                );
+                                const checkboxId = `report-sec-toggle-${opt.key}`;
+                                return (
+                                  <label
+                                    key={opt.key}
+                                    htmlFor={checkboxId}
+                                    className="inline-flex items-center gap-1.5 cursor-pointer select-none min-w-0"
+                                  >
+                                    <input
+                                      id={checkboxId}
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={(e) => {
+                                        const patch: Partial<ReportConfiguration> =
+                                          {
+                                            [opt.key]: e.target.checked,
+                                          };
+                                        if (
+                                          opt.key === 'includeCalibrationRecords'
+                                        ) {
+                                          patch.includeRegressionSummary =
+                                            e.target.checked;
+                                        }
+                                        onUpdateReportConfig(patch);
+                                      }}
+                                      className="accent-[#0F52BA] shrink-0"
+                                    />
+                                    <span className="truncate">{opt.label}</span>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
                       );
                     })}
                   </div>
@@ -1986,29 +2065,55 @@ export function LabReportWorkspace({
                             </div>
                             {suppLot &&
                               (suppLot.batchNo ||
+                                suppLot.commercialGradeNote ||
                                 suppLot.measuredBetSurfaceAreaM2G !== null ||
                                 suppLot.measuredPzcPh !== null ||
-                                suppLot.lotHistoryOrPretreatment) && (
-                                <div className="pt-1 mt-1 border-t border-[#E5E7EB] font-mono text-[11px] text-[#111827]">
-                                  Physical Lot:{' '}
-                                  <strong>{suppLot.batchNo || 'Unspecified'}</strong>
-                                  {suppLot.measuredBetSurfaceAreaM2G !== null
-                                    ? ` · Lot BET: ${formatScientificNumber(
-                                        suppLot.measuredBetSurfaceAreaM2G,
-                                        1
-                                      )} m²/g`
-                                    : ''}
-                                  {suppLot.measuredPzcPh !== null
-                                    ? ` · Lot PZC: ${formatScientificNumber(
-                                        suppLot.measuredPzcPh,
-                                        2
-                                      )}`
-                                    : ''}
-                                  {suppLot.lotHistoryOrPretreatment
-                                    ? ` · History: ${suppLot.lotHistoryOrPretreatment}`
-                                    : ''}
-                                </div>
-                              )}
+                                suppLot.lotHistoryOrPretreatment) && (() => {
+                                const explicitBatchNo = suppLot.batchNo?.trim() || '';
+                                const explicitLotLabel =
+                                  suppLot.commercialGradeNote?.trim() || '';
+                                const gradeLotFallback =
+                                  supportSnap.supplierOrGrade &&
+                                  /\blot\b/i.test(supportSnap.supplierOrGrade)
+                                    ? supportSnap.supplierOrGrade.trim()
+                                    : '';
+                                const resolvedLot =
+                                  explicitBatchNo ||
+                                  explicitLotLabel ||
+                                  gradeLotFallback ||
+                                  null;
+                                return (
+                                  <div className="pt-1 mt-1 border-t border-[#E5E7EB] font-mono text-[11px] text-[#111827]">
+                                    Physical Lot:{' '}
+                                    <strong
+                                      title={
+                                        !explicitBatchNo &&
+                                        !explicitLotLabel &&
+                                        gradeLotFallback
+                                          ? 'Derived from catalog Grade/Lot label'
+                                          : undefined
+                                      }
+                                    >
+                                      {resolvedLot || 'Unspecified'}
+                                    </strong>
+                                    {suppLot.measuredBetSurfaceAreaM2G !== null
+                                      ? ` · Lot BET: ${formatScientificNumber(
+                                          suppLot.measuredBetSurfaceAreaM2G,
+                                          1
+                                        )} m²/g`
+                                      : ''}
+                                    {suppLot.measuredPzcPh !== null
+                                      ? ` · Lot PZC: ${formatScientificNumber(
+                                          suppLot.measuredPzcPh,
+                                          2
+                                        )}`
+                                      : ''}
+                                    {suppLot.lotHistoryOrPretreatment
+                                      ? ` · History: ${suppLot.lotHistoryOrPretreatment}`
+                                      : ''}
+                                  </div>
+                                );
+                              })()}
                             <div className="text-[11px] text-[#6B7280]">
                               Verification:{' '}
                               {VERIFICATION_LABELS[supportSnap.verificationStatus]}{' '}

@@ -387,6 +387,10 @@ export interface SynthesisTrialRecord {
   solutionVolumeMl: number | null;
   initialPh: number | null;
   finalPh: number | null;
+  /** Trial-specific bench conditions (Phase 2 F-06) */
+  temperatureC?: number | null;
+  contactTimeMin?: number | null;
+  agitationRpm?: number | null;
   /** Associated sample identifiers from Survey Data / Sample Registry */
   associatedSampleIds: string[];
   /** Per-component measurement associations and recorded results */

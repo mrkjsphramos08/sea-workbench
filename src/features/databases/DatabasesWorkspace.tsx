@@ -133,18 +133,25 @@ function ReferencePropertyBlock({
   title,
   prop,
   decimals = 2,
+  parentVerificationStatus,
 }: {
   title: string;
   prop: ReferenceProperty<number | null>;
   decimals?: number;
+  parentVerificationStatus?: VerificationStatus;
 }) {
+  const hideDuplicateSyntheticBadge =
+    parentVerificationStatus === 'synthetic_fixture' &&
+    prop.verificationStatus === 'synthetic_fixture';
   return (
     <div className="p-3 bg-[#F8F9FA] border border-[#E5E7EB] rounded-[6px] space-y-1.5 text-[12px]">
       <div className="flex items-center justify-between gap-2">
         <span className="text-[11px] uppercase tracking-[0.05em] font-medium text-[#4B5563]">
           {title}
         </span>
-        <VerificationIndicator status={prop.verificationStatus} />
+        {!hideDuplicateSyntheticBadge && (
+          <VerificationIndicator status={prop.verificationStatus} />
+        )}
       </div>
       <div className="font-mono tabular-nums text-[15px] font-semibold text-[#111827]">
         {formatScientificNumber(prop.value, decimals)}{' '}
@@ -1291,7 +1298,7 @@ export function DatabasesWorkspace({
                     </th>
                     <th
                       scope="col"
-                      className="py-2.5 px-2.5 font-semibold text-right"
+                      className="sticky right-0 z-10 bg-[#F3F4F6] border-l border-[#E5E7EB] shadow-[-2px_0_4px_-2px_rgba(0,0,0,0.06)] py-2 px-2 font-semibold text-right"
                     >
                       Actions
                     </th>
@@ -1303,9 +1310,13 @@ export function DatabasesWorkspace({
                     return (
                       <tr
                         key={p.id}
-                        className={selected ? 'bg-[#EFF6FF]/60' : 'hover:bg-[#F8F9FA]'}
+                        className={`group ${
+                          selected
+                            ? 'bg-[#F5F9FF]'
+                            : 'bg-white hover:bg-[#F8F9FA]'
+                        }`}
                       >
-                        <td className="py-2.5 px-3">
+                        <td className="py-2 px-2.5">
                           <button
                             type="button"
                             onClick={() => setSelectedPrecursorId(p.id)}
@@ -1320,7 +1331,7 @@ export function DatabasesWorkspace({
                             </div>
                           </button>
                         </td>
-                        <td className="py-2.5 px-2.5 text-[#4B5563] whitespace-nowrap">
+                        <td className="py-2 px-2 text-[#4B5563] whitespace-nowrap">
                           <div>
                             <span className="font-mono font-medium text-[#111827]">
                               {p.metalIdentity || '—'}
@@ -1333,13 +1344,19 @@ export function DatabasesWorkspace({
                             </div>
                           )}
                         </td>
-                        <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-[#111827]">
+                        <td className="py-2 px-2 text-right font-mono tabular-nums text-[#111827]">
                           {formatScientificNumber(p.molarMass.value, 2)}
                         </td>
-                        <td className="py-2.5 px-2.5">
+                        <td className="py-2 px-2">
                           <VerificationIndicator status={p.verificationStatus} />
                         </td>
-                        <td className="py-2.5 px-2.5 text-right whitespace-nowrap">
+                        <td
+                          className={`sticky right-0 z-10 border-l border-[#E5E7EB] shadow-[-2px_0_4px_-2px_rgba(0,0,0,0.06)] py-2 px-2 text-right whitespace-nowrap ${
+                            selected
+                              ? 'bg-[#F5F9FF]'
+                              : 'bg-white group-hover:bg-[#F8F9FA]'
+                          }`}
+                        >
                           <div className="inline-flex items-center gap-1">
                             <Button
                               variant="ghost"
@@ -1407,7 +1424,7 @@ export function DatabasesWorkspace({
                     </th>
                     <th
                       scope="col"
-                      className="py-2.5 px-2.5 font-semibold text-right"
+                      className="sticky right-0 z-10 bg-[#F3F4F6] border-l border-[#E5E7EB] shadow-[-2px_0_4px_-2px_rgba(0,0,0,0.06)] py-2 px-2 font-semibold text-right"
                     >
                       Actions
                     </th>
@@ -1419,9 +1436,13 @@ export function DatabasesWorkspace({
                     return (
                       <tr
                         key={s.id}
-                        className={selected ? 'bg-[#EFF6FF]/60' : 'hover:bg-[#F8F9FA]'}
+                        className={`group ${
+                          selected
+                            ? 'bg-[#F5F9FF]'
+                            : 'bg-white hover:bg-[#F8F9FA]'
+                        }`}
                       >
-                        <td className="py-2.5 px-3">
+                        <td className="py-2 px-2.5">
                           <button
                             type="button"
                             onClick={() => setSelectedSupportId(s.id)}
@@ -1442,16 +1463,22 @@ export function DatabasesWorkspace({
                             )}
                           </button>
                         </td>
-                        <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-[#111827]">
+                        <td className="py-2 px-2 text-right font-mono tabular-nums text-[#111827]">
                           {formatScientificNumber(s.betSurfaceArea.value, 1)}
                         </td>
-                        <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-[#0F52BA] font-medium">
+                        <td className="py-2 px-2 text-right font-mono tabular-nums text-[#0F52BA] font-medium">
                           {formatScientificNumber(s.pzc.value, 2)}
                         </td>
-                        <td className="py-2.5 px-2.5">
+                        <td className="py-2 px-2">
                           <VerificationIndicator status={s.verificationStatus} />
                         </td>
-                        <td className="py-2.5 px-2.5 text-right whitespace-nowrap">
+                        <td
+                          className={`sticky right-0 z-10 border-l border-[#E5E7EB] shadow-[-2px_0_4px_-2px_rgba(0,0,0,0.06)] py-2 px-2 text-right whitespace-nowrap ${
+                            selected
+                              ? 'bg-[#F5F9FF]'
+                              : 'bg-white group-hover:bg-[#F8F9FA]'
+                          }`}
+                        >
                           <div className="inline-flex items-center gap-1">
                             <Button
                               variant="ghost"
@@ -1520,7 +1547,12 @@ export function DatabasesWorkspace({
                   <VerificationIndicator
                     status={activePrecursor.verificationStatus}
                   />
-                  <ProvenanceIndicator provenance={activePrecursor.provenance} />
+                  {!(
+                    activePrecursor.verificationStatus === 'synthetic_fixture' &&
+                    activePrecursor.provenance === 'synthetic_demo'
+                  ) && (
+                    <ProvenanceIndicator provenance={activePrecursor.provenance} />
+                  )}
                   <span className="text-[12px] text-[#4B5563]">
                     {activePrecursor.metalIdentity} ·{' '}
                     {activePrecursor.chargeClassification}
@@ -1562,14 +1594,17 @@ export function DatabasesWorkspace({
                 <ReferencePropertyBlock
                   title="Molar Mass"
                   prop={activePrecursor.molarMass}
+                  parentVerificationStatus={activePrecursor.verificationStatus}
                 />
                 <ReferencePropertyBlock
                   title="Metal Weight Fraction"
                   prop={activePrecursor.metalWeightFraction}
+                  parentVerificationStatus={activePrecursor.verificationStatus}
                 />
                 <ReferencePropertyBlock
                   title="Purity"
                   prop={activePrecursor.purity}
+                  parentVerificationStatus={activePrecursor.verificationStatus}
                 />
 
                 {activePrecursor.solubilityNotes && (
@@ -1612,7 +1647,12 @@ export function DatabasesWorkspace({
                   <VerificationIndicator
                     status={activeSupport.verificationStatus}
                   />
-                  <ProvenanceIndicator provenance={activeSupport.provenance} />
+                  {!(
+                    activeSupport.verificationStatus === 'synthetic_fixture' &&
+                    activeSupport.provenance === 'synthetic_demo'
+                  ) && (
+                    <ProvenanceIndicator provenance={activeSupport.provenance} />
+                  )}
                   {activeSupport.materialFamily && (
                     <span className="text-[12px] font-medium text-[#111827]">
                       {activeSupport.materialFamily}
@@ -1668,16 +1708,19 @@ export function DatabasesWorkspace({
                   title="BET Surface Area"
                   prop={activeSupport.betSurfaceArea}
                   decimals={1}
+                  parentVerificationStatus={activeSupport.verificationStatus}
                 />
                 <ReferencePropertyBlock
                   title="Point of Zero Charge (PZC)"
                   prop={activeSupport.pzc}
                   decimals={2}
+                  parentVerificationStatus={activeSupport.verificationStatus}
                 />
                 <ReferencePropertyBlock
                   title="Pore Volume"
                   prop={activeSupport.poreVolume}
                   decimals={2}
+                  parentVerificationStatus={activeSupport.verificationStatus}
                 />
                 {activeSupport.poreDiameter &&
                   activeSupport.poreDiameter.value !== null && (
@@ -1685,6 +1728,7 @@ export function DatabasesWorkspace({
                       title="Pore Diameter"
                       prop={activeSupport.poreDiameter}
                       decimals={2}
+                      parentVerificationStatus={activeSupport.verificationStatus}
                     />
                   )}
 

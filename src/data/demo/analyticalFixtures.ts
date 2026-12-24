@@ -62,6 +62,8 @@ export function createBlankAnalyticalSession(params: {
   customTechniqueName?: string;
   analyst: string;
   analysisDate?: string;
+  defaultAnalyteSymbol?: string;
+  defaultAnalyteName?: string;
 }): AnalyticalSession {
   const now = new Date().toISOString();
   const today = params.analysisDate || now.slice(0, 10);
@@ -69,10 +71,13 @@ export function createBlankAnalyticalSession(params: {
   const analyteId = makeUuid('an');
   const calId = makeUuid('calds');
 
+  const inheritedSymbol = params.defaultAnalyteSymbol?.trim() ?? '';
+  const inheritedName = params.defaultAnalyteName?.trim() || inheritedSymbol || 'Primary Analyte';
+
   const defaultAnalyte: AnalyticalAnalyte = {
     id: analyteId,
-    name: 'Primary Analyte',
-    symbol: '',
+    name: inheritedName,
+    symbol: inheritedSymbol,
     wavelengthNm: null,
     measurementUnit: 'ppm',
     methodReference: '',

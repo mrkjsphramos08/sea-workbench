@@ -1139,31 +1139,6 @@ export function MeasurementDataTab({
                 <span>Replicates ({liveAnalysis.replicateGroups.length})</span>
               </button>
             )}
-            {onSwitchSurveyTab && (
-              <div className="inline-flex items-center gap-2 text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => onSwitchSurveyTab('figures')}
-                  className="text-[#0F52BA] hover:underline cursor-pointer"
-                >
-                  Figure
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onSwitchSurveyTab('analysis')}
-                  className="text-[#0F52BA] hover:underline cursor-pointer"
-                >
-                  Stats
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onSwitchSurveyTab('interpretation')}
-                  className="text-[#0F52BA] hover:underline cursor-pointer"
-                >
-                  Notes
-                </button>
-              </div>
-            )}
             {onNavigateToContext &&
               (experiment.uncertaintyRecords?.length ?? 0) > 0 && (
                 <button
@@ -1470,7 +1445,11 @@ export function MeasurementDataTab({
                 {visibleCols.notes && (
                   <th scope="col" className="py-2 px-2 min-w-[160px]">Notes</th>
                 )}
-                <th scope="col" className="py-2 px-2 w-9" aria-label="Row actions" />
+                <th
+                  scope="col"
+                  className="py-2 px-2 w-9 sticky right-0 z-20 bg-[#F3F4F6] border-l border-[#E5E7EB] shadow-[-2px_0_4px_-2px_rgba(0,0,0,0.06)]"
+                  aria-label="Row actions"
+                />
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E5E7EB]">
@@ -1923,7 +1902,11 @@ export function MeasurementDataTab({
                           ariaLabel: `Notes for ${row.sampleId}`,
                           value: row.notes,
                         })}
-                      <td className="py-1 px-2 text-right">
+                      <td
+                        className={`py-1 px-2 text-right sticky right-0 z-10 border-l border-[#E5E7EB] shadow-[-2px_0_4px_-2px_rgba(0,0,0,0.06)] ${
+                          isHighlighted ? 'bg-[#EFF6FF]' : stickyBg
+                        }`}
+                      >
                         <button
                           type="button"
                           onClick={() => onDeleteRow(row.id)}

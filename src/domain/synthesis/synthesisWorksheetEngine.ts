@@ -980,6 +980,10 @@ export function updateSynthesisTrial(
       | 'postSynthesisTimestamp'
       | 'observations'
       | 'deviationNotes'
+      | 'temperatureC'
+      | 'contactTimeMin'
+      | 'agitationRpm'
+      | 'metalBalanceBasis'
     >
   >,
   precursors: Precursor[] = []
