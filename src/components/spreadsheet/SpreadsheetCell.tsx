@@ -88,7 +88,7 @@ export function SpreadsheetCell({
       data-grid-selected={isSelected ? 'true' : undefined}
       data-grid-editing={isEditing ? 'true' : undefined}
       data-grid-readonly={isReadOnly ? 'true' : undefined}
-      tabIndex={isActive && !isEditing ? 0 : -1}
+      tabIndex={isEditing ? -1 : !isReadOnly || isActive ? 0 : -1}
       aria-label={ariaLabel}
       aria-readonly={isReadOnly ? true : undefined}
       aria-selected={isSelected ? true : undefined}
@@ -104,9 +104,28 @@ export function SpreadsheetCell({
               target.tagName === 'INPUT')
         );
         if (!isInteractiveChild && !isEditing) {
+          e.preventDefault();
           e.currentTarget.focus({ preventScroll: true });
         }
         onMouseDown(coord, e);
+      }}
+      onClick={(e) => {
+        const target = e.target as HTMLElement | null;
+        const isInteractiveChild = Boolean(
+          target &&
+            (target.closest('button') ||
+              target.closest('a') ||
+              target.closest('[data-grid-embedded="true"]') ||
+              target.tagName === 'SELECT' ||
+              target.tagName === 'INPUT')
+        );
+        if (
+          !isInteractiveChild &&
+          !isEditing &&
+          document.activeElement !== e.currentTarget
+        ) {
+          e.currentTarget.focus({ preventScroll: true });
+        }
       }}
       onMouseEnter={() => onMouseEnter(coord)}
       onDoubleClick={() => {
@@ -114,7 +133,7 @@ export function SpreadsheetCell({
           onDoubleClick(coord);
         }
       }}
-      className={`py-1 px-2 outline-none select-none align-middle ${
+      className={`py-1 px-2 outline-none select-none align-middle scroll-ml-[160px] ${
         align === 'right' ? 'text-right' : 'text-left'
       } ${mono ? 'font-mono tabular-nums' : ''} ${stickyLeftClass} ${stateBg} ${activeRing} ${className}`}
     >
@@ -131,7 +150,7 @@ export function SpreadsheetCell({
           onBlur={() => {
             onCommitEdit?.();
           }}
-          className={`w-full min-w-0 h-7 px-1.5 text-[12px] leading-normal text-[#111827] bg-white border rounded-[3px] outline-none select-text ${
+          className={`w-full min-w-0 h-7 px-1.5 text-[12px] leading-normal text-[#111827] bg-white border rounded-[3px] outline-none select-text scroll-ml-[160px] ${
             editError ? 'border-[#DC2626]' : 'border-[#0F52BA]'
           } ${mono ? 'font-mono tabular-nums' : ''} ${
             align === 'right' ? 'text-right' : 'text-left'

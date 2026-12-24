@@ -534,7 +534,7 @@ export function UptakeSurveyWorkspace(props: UptakeSurveyWorkspaceProps) {
             data-testid="survey-material-context-strip"
             className="bg-[#F8F9FA] border border-[#E5E7EB] rounded-[6px] px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11.5px]"
           >
-            <div className="flex flex-wrap xl:flex-nowrap items-center gap-x-2 gap-y-1 min-w-0 overflow-hidden">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
               <span
                 className={`inline-flex items-center px-1.5 py-0.5 text-[10.5px] font-medium rounded-[4px] border shrink-0 ${
                   isPzcMode
@@ -547,12 +547,12 @@ export function UptakeSurveyWorkspace(props: UptakeSurveyWorkspaceProps) {
                   : 'Uptake Survey · Adsorption Series'}
               </span>
               {support && (
-                <span className="text-[#374151] truncate min-w-0">
+                <span className="text-[#374151] min-w-0">
                   <span className="text-[#6B7280]">Support:</span>{' '}
                   <span className="font-medium text-[#111827]">{support.name}</span>
                   {support.betSurfaceArea?.value !== null &&
                     support.betSurfaceArea?.value !== undefined && (
-                      <span className="font-mono text-[#4B5563]">
+                      <span className="font-mono text-[#4B5563] whitespace-nowrap">
                         {' '}
                         · BET {support.betSurfaceArea.value}{' '}
                         {support.betSurfaceArea.unit || 'm²/g'}
@@ -560,7 +560,7 @@ export function UptakeSurveyWorkspace(props: UptakeSurveyWorkspaceProps) {
                     )}
                   {support.pzc?.value !== null &&
                     support.pzc?.value !== undefined && (
-                      <span className="font-mono text-[#4B5563]">
+                      <span className="font-mono text-[#4B5563] whitespace-nowrap">
                         {' '}
                         · Ref. PZC {support.pzc.value}
                       </span>
@@ -568,12 +568,12 @@ export function UptakeSurveyWorkspace(props: UptakeSurveyWorkspaceProps) {
                 </span>
               )}
               {precursor && !isPzcMode && (
-                <span className="text-[#374151] truncate shrink-0">
+                <span className="text-[#374151] min-w-0">
                   <span className="text-[#6B7280]">Precursor:</span>{' '}
-                  <span className="font-mono font-medium text-[#111827]">
+                  <span className="font-mono font-medium text-[#111827] whitespace-nowrap">
                     {precursor.formula}
                   </span>
-                  <span className="font-mono text-[#4B5563]">
+                  <span className="font-mono text-[#4B5563] whitespace-nowrap">
                     {' '}
                     ({precursor.metalIdentity}
                     {precursor.molarMass?.value !== null &&

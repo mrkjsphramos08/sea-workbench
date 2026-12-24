@@ -3356,9 +3356,9 @@ export function ResearchAnalyticsWorkspace() {
                     </div>
                   </div>
 
-                  {/* Terms Editor (full-width below xl:, 65/35 split on xl: beside Propagated Result) */}
-                  <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)] gap-5 items-start">
-                  <div className="space-y-2 min-w-0">
+                  {/* Terms Editor (full-width below 2xl:, 8/4 split on 2xl: beside Propagated Result) */}
+                  <div className="grid grid-cols-1 2xl:grid-cols-12 gap-5 items-start">
+                  <div className="2xl:col-span-8 space-y-2 min-w-0">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold text-[#111827]">
                         Input Quantity Terms (x<sub>i</sub>, u(x<sub>i</sub>),
@@ -3410,7 +3410,7 @@ export function ResearchAnalyticsWorkspace() {
                           <tr className="bg-[#F3F4F6] border-b border-[#E5E7EB] text-[11px] font-mono text-[#4B5563]">
                             <th
                               scope="col"
-                              className="py-1.5 px-2 font-medium min-w-[150px]"
+                              className="py-1.5 px-2 font-medium min-w-[210px]"
                             >
                               Label
                             </th>
@@ -3442,7 +3442,7 @@ export function ResearchAnalyticsWorkspace() {
                             </th>
                             <th
                               scope="col"
-                              className="py-1.5 px-2 font-medium min-w-[140px]"
+                              className="py-1.5 px-2 font-medium min-w-[170px]"
                             >
                               Type
                             </th>
@@ -3457,7 +3457,7 @@ export function ResearchAnalyticsWorkspace() {
                         <tbody className="divide-y divide-[#E5E7EB]">
                           {propTerms.map((term, idx) => (
                             <tr key={term.id}>
-                              <td className="py-1.5 px-2 min-w-[150px]">
+                              <td className="py-1.5 px-2 min-w-[210px]">
                                 <Input
                                   aria-label={`Term ${idx + 1} label`}
                                   value={term.label}
@@ -3537,7 +3537,7 @@ export function ResearchAnalyticsWorkspace() {
                                   }
                                 />
                               </td>
-                              <td className="py-1.5 px-2 min-w-[140px]">
+                              <td className="py-1.5 px-2 min-w-[170px]">
                                 <Select
                                   aria-label={`Term ${idx + 1} uncertainty type`}
                                   value={term.uncertaintyType}
@@ -3609,7 +3609,7 @@ export function ResearchAnalyticsWorkspace() {
                   </div>
 
                   {/* Propagation Output Summary */}
-                  <div className="min-w-0">
+                  <div className="2xl:col-span-4 min-w-0">
                   {propagationResult.data ? (
                     <div className="p-3.5 bg-[#EFF6FF] border border-[#BFDBFE] rounded-[6px] space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3621,7 +3621,7 @@ export function ResearchAnalyticsWorkspace() {
                         <Badge variant="info">First-Order Taylor</Badge>
                       </div>
 
-                      <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-2 gap-2.5 font-mono tabular-nums">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 2xl:grid-cols-2 gap-2.5 font-mono tabular-nums">
                         <div className="bg-white p-2 border border-[#DBEAFE] rounded-[4px]">
                           <div className="text-[10px] text-[#6B7280]">
                             Combined Value (y)

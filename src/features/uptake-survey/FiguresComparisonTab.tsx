@@ -80,10 +80,25 @@ function buildSyncedPlotTitle(
 ): string {
   const nextLabel = DEFAULT_PLOT_TITLE_LABELS[nextType];
   const trimmed = (currentTitle || '').trim();
-  const parenMatch = trimmed.match(/^(.*?\S)\s+\(([^()]+)\)$/);
+  if (
+    nextType === 'pzc_final_vs_initial' ||
+    nextType === 'pzc_delta_vs_initial'
+  ) {
+    const pzcSuffixRe =
+      /\(\s*(?:Final\s+pH\s+vs\.?\s+Initial\s+pH|(?:Δ|Delta\s*)pH\s+vs\.?\s+Initial\s+pH)\s*\)/i;
+    if (pzcSuffixRe.test(trimmed)) {
+      return trimmed.replace(pzcSuffixRe, `(${nextLabel})`);
+    }
+    const barePzcRe =
+      /^(?:Final\s+pH\s+vs\.?\s+Initial\s+pH|(?:Δ|Delta\s*)pH\s+vs\.?\s+Initial\s+pH)$/i;
+    if (barePzcRe.test(trimmed)) {
+      return nextLabel;
+    }
+  }
+  const parenMatch = trimmed.match(/^(.*?\S)\s*\(([^()]+)\)$/);
   if (
     parenMatch &&
-    /(?:pH|ΔpH|Uptake|Distribution|Quartile|Comparative|Scatter|Replicate|pHf)/i.test(
+    /(?:pH|ΔpH|Delta\s*pH|Uptake|Distribution|Quartile|Comparative|Scatter|Replicate|pHf)/i.test(
       parenMatch[2]
     )
   ) {

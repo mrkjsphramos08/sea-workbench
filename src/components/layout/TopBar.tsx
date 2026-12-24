@@ -94,10 +94,10 @@ export function TopBar({
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setMenuOpen(false);
     };
-    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('click', handleClickOutside, true);
     window.addEventListener('keydown', handleKey);
     return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('click', handleClickOutside, true);
       window.removeEventListener('keydown', handleKey);
     };
   }, [menuOpen]);
@@ -246,6 +246,7 @@ export function TopBar({
             <div
               role="menu"
               aria-label="Workspace actions"
+              onMouseDown={(e) => e.stopPropagation()}
               className="absolute right-0 mt-1.5 w-56 bg-white border border-[#E5E7EB] rounded-[8px] shadow-md py-1.5 z-50 text-[12.5px]"
             >
               {activeExperiment && (
@@ -305,9 +306,11 @@ export function TopBar({
               <button
                 type="button"
                 role="menuitem"
-                onClick={() => {
-                  setMenuOpen(false);
+                data-testid="topbar-backup-menu-item"
+                onClick={(e) => {
+                  e.stopPropagation();
                   onOpenLoadRun();
+                  setMenuOpen(false);
                 }}
                 className="w-full px-3 py-1.5 text-left text-[#111827] hover:bg-[#F3F4F6] flex items-center gap-2 cursor-pointer"
               >

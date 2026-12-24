@@ -47,7 +47,7 @@ export default function RootLayout({
       className={`${ibmPlexSans.variable} ${ibmPlexMono.variable}`}
     >
       <body
-        className="bg-[#F8F9FA] text-[#111827] font-sans antialiased selection:bg-[#0F52BA]/15 selection:text-[#0F52BA]"
+        className="bg-[#F7F8FA] text-[#0F172A] font-sans antialiased selection:bg-[#1D4ED8]/15 selection:text-[#1D4ED8]"
         suppressHydrationWarning
       >
         {children}

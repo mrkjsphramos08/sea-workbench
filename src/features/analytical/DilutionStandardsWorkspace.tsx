@@ -45,6 +45,7 @@ import {
   evaluateAnalyticalSessionOverview,
   evaluateDilutionConsistency,
 } from '../../domain/calculations/seaMath';
+import { lookupElementReference } from '../../domain/synthesis/synthesisWorksheetEngine';
 import { AnalyticalOverviewTab } from './AnalyticalOverviewTab';
 import { CalibrationRegressionTab } from './CalibrationRegressionTab';
 import { SampleMeasurementsTab } from './SampleMeasurementsTab';
@@ -373,6 +374,41 @@ export function DilutionStandardsWorkspace({
   const activeCalDataset = activeSession
     ? getActiveCalibrationDataset(activeSession)
     : null;
+
+  const autoSeededRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!activeSession || activeSession.analytes.length === 0) return;
+    const first = activeSession.analytes[0];
+    if (first.symbol.trim()) return;
+    const key = `${experiment.uuid}:${activeSession.id}:${first.id}`;
+    if (autoSeededRef.current.has(key)) return;
+    const m1 = experiment.batch.metalComponents?.[0];
+    const fallbackMetal =
+      experiment.batch.precursorSnapshot?.precursorData?.metalIdentity?.trim() ||
+      '';
+    const candidateSymbol =
+      m1?.elementSymbol?.trim() ||
+      fallbackMetal.split(/[\s(,]/)[0]?.trim() ||
+      '';
+    if (!candidateSymbol) return;
+    const elRef = lookupElementReference(candidateSymbol);
+    const symbol = elRef?.symbol || candidateSymbol;
+    const isPlaceholderName =
+      !first.name.trim() ||
+      /^primary\s+analyte$/i.test(first.name.trim()) ||
+      /^analyte\s*1$/i.test(first.name.trim());
+    const name = isPlaceholderName
+      ? m1?.elementName?.trim() || elRef?.name || symbol
+      : first.name;
+    autoSeededRef.current.add(key);
+    onUpdateAnalyte(first.id, { symbol, name });
+  }, [
+    activeSession,
+    experiment.uuid,
+    experiment.batch.metalComponents,
+    experiment.batch.precursorSnapshot,
+    onUpdateAnalyte,
+  ]);
 
   const filteredSessions = useMemo(() => {
     return sessions.filter((s) => {

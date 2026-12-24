@@ -1302,14 +1302,20 @@ export function BenchRunnerWorkspace({
             <PanelHeader title={`Observations (${experiment.observations.length})`} />
             <div className="p-3 space-y-2.5">
               <form onSubmit={handleAddObs} className="space-y-2">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div
+                  className={
+                    compact
+                      ? 'grid grid-cols-1 gap-2'
+                      : 'grid grid-cols-1 sm:grid-cols-12 gap-2'
+                  }
+                >
                   <select
                     aria-label="Observation category"
                     value={obsCategory}
                     onChange={(e) =>
                       setObsCategory(e.target.value as ObservationCategory)
                     }
-                    className={inputBaseClass}
+                    className={`${inputBaseClass} min-w-0 w-full ${compact ? '' : 'sm:col-span-4'}`}
                   >
                     {OBSERVATION_CATEGORIES.map((cat) => (
                       <option key={cat} value={cat}>
@@ -1321,7 +1327,7 @@ export function BenchRunnerWorkspace({
                     aria-label="Link observation to record"
                     value={obsRefValue}
                     onChange={(e) => setObsRefValue(e.target.value)}
-                    className={inputBaseClass}
+                    className={`${inputBaseClass} min-w-0 w-full ${compact ? '' : 'sm:col-span-8'}`}
                   >
                     <option value="">— Optional Linked Record —</option>
                     {referenceOptions.map((opt) => (

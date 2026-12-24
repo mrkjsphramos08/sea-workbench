@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import {
   AnalysisStalenessStatus,
@@ -28,7 +29,7 @@ export function Panel({
 }) {
   return (
     <section
-      className={`bg-white border border-[#E5E7EB] rounded-[8px] ${className}`}
+      className={`bg-white border border-[#E2E8F0] rounded-[6px] ${className}`}
     >
       {title ? (
         <>
@@ -52,14 +53,14 @@ export function PanelHeader({
   actions?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 border-b border-[#E5E7EB]">
+    <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 border-b border-[#E2E8F0]">
       <div className="min-w-0 flex items-baseline gap-2">
-        <h2 className="text-[12.5px] font-semibold text-[#111827] leading-tight">
+        <h2 className="text-[12.5px] font-semibold text-[#0F172A] leading-tight">
           {title}
         </h2>
         {subtitle && (
           <span
-            className="hidden sm:inline text-[11.5px] text-[#6B7280] truncate max-w-md"
+            className="hidden sm:inline text-[11.5px] text-[#64748B] truncate max-w-md"
             title={subtitle}
           >
             {subtitle}
@@ -83,16 +84,16 @@ export function WorkspaceHeader({
   actions?: React.ReactNode;
 }) {
   return (
-    <div className="pb-2 mb-2.5 border-b border-[#E5E7EB] flex flex-wrap items-center justify-between gap-2">
+    <div className="pb-2 mb-2.5 border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-2">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
         <h1
-          className="text-[16px] font-semibold tracking-[-0.015em] text-[#111827] leading-tight"
+          className="text-[16px] font-semibold tracking-[-0.015em] text-[#0F172A] leading-tight"
           title={description}
         >
           {title}
         </h1>
         {metadata && (
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11.5px] text-[#6B7280]">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11.5px] text-[#64748B]">
             {metadata}
           </div>
         )}
@@ -120,14 +121,14 @@ export function FieldLabel({
   return (
     <label
       htmlFor={htmlFor}
-      className="flex items-baseline justify-between gap-2 text-[11px] uppercase tracking-[0.05em] font-medium text-[#4B5563] mb-1"
+      className="flex items-baseline justify-between gap-2 text-[11px] uppercase tracking-[0.05em] font-medium text-[#475569] mb-1"
     >
       <span>
         {children}
-        {required && <span className="text-[#991B1B] ml-0.5">*</span>}
+        {required && <span className="text-[#B91C1C] ml-0.5">*</span>}
       </span>
       {unit && (
-        <span className="font-mono normal-case tracking-normal text-[11px] text-[#6B7280]">
+        <span className="font-mono normal-case tracking-normal text-[11px] text-[#64748B]">
           {unit}
         </span>
       )}
@@ -136,10 +137,213 @@ export function FieldLabel({
 }
 
 export const inputBaseClass =
-  'w-full min-w-0 h-8 px-2.5 text-[13px] leading-normal text-[#111827] bg-white border border-[#D1D5DB] rounded-[6px] hover:border-[#9CA3AF] focus:bg-white focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/20 focus:outline-none transition-colors placeholder:text-[#6B7280] disabled:opacity-60 disabled:bg-[#F8FAFC] disabled:cursor-not-allowed';
+  'w-full min-w-0 h-8 px-2.5 text-[13px] leading-normal text-[#0F172A] bg-white border border-[#CBD5E1] rounded-[6px] hover:border-[#94A3B8] focus:bg-white focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#2563EB]/30 focus:outline-none transition-colors placeholder:text-[#64748B] disabled:opacity-60 disabled:bg-[#F8FAFC] disabled:cursor-not-allowed';
 
 export const compactCellInputClass =
-  'w-full min-w-0 h-7 px-2 text-[12px] leading-normal text-[#111827] bg-white border border-[#D1D5DB] hover:border-[#9CA3AF] focus:bg-white focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/20 focus:outline-none rounded-[4px] transition-colors placeholder:text-[#6B7280] disabled:opacity-60 disabled:bg-[#F8FAFC]';
+  'w-full min-w-0 h-7 px-2 text-[12px] leading-normal text-[#0F172A] bg-white border border-[#CBD5E1] hover:border-[#94A3B8] focus:bg-white focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#2563EB]/30 focus:outline-none rounded-[4px] transition-colors placeholder:text-[#64748B] disabled:opacity-60 disabled:bg-[#F8FAFC]';
+
+export const tableHeaderBandClass =
+  'bg-[#F1F5F9] text-[11px] font-semibold uppercase tracking-wider text-[#475569] border-b border-[#E2E8F0]';
+
+export const tableRowDenseClass =
+  'min-h-[32px] h-[34px] border-t border-[#E2E8F0]';
+
+export function FormulaInspect({
+  equation,
+  inputs,
+  exactValue,
+  unit,
+  label,
+  unavailableReason,
+  align = 'right',
+  className = '',
+  testId,
+  children,
+}: {
+  equation: string;
+  inputs?: ReadonlyArray<string>;
+  exactValue?: number | string | null;
+  unit?: string;
+  label?: string;
+  unavailableReason?: string;
+  align?: 'left' | 'right';
+  className?: string;
+  testId?: string;
+  children: React.ReactNode;
+}) {
+  const triggerRef = useRef<HTMLSpanElement | null>(null);
+  const tooltipId = useId();
+  const [open, setOpen] = useState(false);
+  const [coords, setCoords] = useState<{ top: number; left: number; placeAbove: boolean } | null>(null);
+
+  const updatePosition = useCallback(() => {
+    const el = triggerRef.current;
+    if (!el || typeof window === 'undefined') return;
+    const rect = el.getBoundingClientRect();
+    const popWidth = 300;
+    const popHeightEst = 148;
+    const margin = 12;
+    const placeAbove = window.innerHeight - rect.bottom < popHeightEst && rect.top > popHeightEst;
+    const rawLeft = align === 'right' ? rect.right - popWidth : rect.left;
+    const left = Math.max(margin, Math.min(rawLeft, window.innerWidth - popWidth - margin));
+    const top = placeAbove ? Math.max(margin, rect.top - 6) : Math.min(window.innerHeight - margin, rect.bottom + 6);
+    setCoords({ top, left, placeAbove });
+  }, [align]);
+
+  useEffect(() => {
+    if (!open) return;
+    updatePosition();
+    const onScrollOrResize = () => updatePosition();
+    window.addEventListener('scroll', onScrollOrResize, true);
+    window.addEventListener('resize', onScrollOrResize);
+    return () => {
+      window.removeEventListener('scroll', onScrollOrResize, true);
+      window.removeEventListener('resize', onScrollOrResize);
+    };
+  }, [open, updatePosition]);
+
+  const hasExact =
+    exactValue !== null &&
+    exactValue !== undefined &&
+    (typeof exactValue === 'number' ? Number.isFinite(exactValue) : exactValue.trim() !== '');
+  const filteredInputs = (inputs ?? []).filter((item) => item && item.trim().length > 0);
+
+  return (
+    <span
+      ref={triggerRef}
+      tabIndex={0}
+      data-testid={testId}
+      aria-describedby={open ? tooltipId : undefined}
+      onMouseEnter={() => {
+        setOpen(true);
+        updatePosition();
+      }}
+      onMouseLeave={() => setOpen(false)}
+      onFocus={() => {
+        setOpen(true);
+        updatePosition();
+      }}
+      onBlur={() => setOpen(false)}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && open) {
+          e.stopPropagation();
+          setOpen(false);
+        }
+      }}
+      className={`group/fx inline-flex items-center gap-1 max-w-full rounded-[3px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/30 ${className}`}
+    >
+      {children}
+      <span
+        aria-hidden="true"
+        className="text-[9.5px] leading-none font-mono italic text-[#94A3B8] opacity-55 group-hover/fx:opacity-100 group-hover/fx:text-[#1D4ED8] group-focus-within/fx:opacity-100 group-focus-within/fx:text-[#1D4ED8] transition-opacity select-none shrink-0"
+      >
+        fx
+      </span>
+      {open &&
+        coords &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            id={tooltipId}
+            role="tooltip"
+            data-testid="formula-inspect-popover"
+            style={{
+              position: 'fixed',
+              left: coords.left,
+              top: coords.top,
+              transform: coords.placeAbove ? 'translateY(-100%)' : 'none',
+              width: 300,
+              zIndex: 9999,
+            }}
+            className="pointer-events-none rounded-[6px] border border-[#E2E8F0] bg-white p-2.5 text-left text-[11px] leading-snug text-[#0F172A] shadow-md"
+          >
+            <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-[#E2E8F0]">
+              <span className="font-semibold text-[#0F172A] truncate">
+                {label || 'Formula Inspection'}
+              </span>
+              <span className="font-mono italic text-[10px] text-[#1D4ED8] shrink-0">
+                fx
+              </span>
+            </div>
+            <div className="font-mono text-[10.5px] text-[#0F172A] bg-[#F8FAFC] border border-[#E2E8F0] rounded-[4px] px-2 py-1 break-words">
+              {equation}
+            </div>
+            {filteredInputs.length > 0 && (
+              <div className="mt-1.5 space-y-0.5 text-[10.5px] text-[#475569]">
+                <div className="text-[9.5px] uppercase tracking-wider font-semibold text-[#64748B]">
+                  Inputs / Basis
+                </div>
+                {filteredInputs.slice(0, 6).map((inp, idx) => (
+                  <div key={idx} className="font-mono break-words">
+                    {inp}
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="mt-1.5 pt-1.5 border-t border-[#E2E8F0] flex items-baseline justify-between gap-2">
+              <span className="text-[9.5px] uppercase tracking-wider font-semibold text-[#64748B] shrink-0">
+                {hasExact ? 'Exact IEEE-754' : 'Status'}
+              </span>
+              {hasExact ? (
+                <span className="font-mono tabular-nums text-[10.5px] font-medium text-[#1D4ED8] text-right break-all">
+                  {String(exactValue)}
+                  {unit ? ` ${unit}` : ''}
+                </span>
+              ) : (
+                <span className="text-[10.5px] text-[#B91C1C] text-right break-words">
+                  {unavailableReason || 'Unavailable'}
+                </span>
+              )}
+            </div>
+          </div>,
+          document.body
+        )}
+    </span>
+  );
+}
+
+export function CalculatedCellPrimitive({
+  display,
+  exactValue,
+  unit,
+  equation,
+  inputs,
+  label,
+  unavailableReason,
+  align = 'right',
+  className = '',
+  testId,
+}: {
+  display: React.ReactNode;
+  exactValue?: number | string | null;
+  unit?: string;
+  equation: string;
+  inputs?: ReadonlyArray<string>;
+  label?: string;
+  unavailableReason?: string;
+  align?: 'left' | 'right';
+  className?: string;
+  testId?: string;
+}) {
+  const isUnavailable = exactValue === null || exactValue === undefined;
+  return (
+    <FormulaInspect
+      equation={equation}
+      inputs={inputs}
+      exactValue={exactValue}
+      unit={unit}
+      label={label}
+      unavailableReason={unavailableReason}
+      align={align}
+      testId={testId}
+      className={`px-1.5 py-0.5 rounded-[3px] bg-[#F8FAFC] border border-transparent hover:border-[#E2E8F0] font-mono tabular-nums ${
+        isUnavailable ? 'text-[#64748B]' : 'text-[#0F172A] font-medium'
+      } ${align === 'right' ? 'justify-end text-right' : 'justify-start text-left'} ${className}`}
+    >
+      <span>{display}</span>
+    </FormulaInspect>
+  );
+}
 
 export function NumericInput({
   id,
@@ -386,14 +590,14 @@ export function ProvenanceIndicator({
 }) {
   const tone =
     provenance === 'synthetic_demo'
-      ? 'text-[#92400E] bg-[#FFFBEB] border-[#FDE68A]'
+      ? 'text-[#B45309] bg-[#FFFBEB] border-[#FDE68A]'
       : provenance === 'unavailable'
-        ? 'text-[#6B7280] bg-[#F3F4F6] border-[#E5E7EB]'
+        ? 'text-[#475569] bg-[#F1F5F9] border-[#E2E8F0]'
         : provenance === 'measured_experimental'
-          ? 'text-[#065F46] bg-[#ECFDF5] border-[#A7F3D0]'
+          ? 'text-[#047857] bg-[#ECFDF5] border-[#A7F3D0]'
           : provenance === 'derived_calculated'
-            ? 'text-[#0F52BA] bg-[#EFF6FF] border-[#BFDBFE]'
-            : 'text-[#4B5563] bg-[#F8F9FA] border-[#E5E7EB]';
+            ? 'text-[#1D4ED8] bg-[#EFF6FF] border-[#BFDBFE]'
+            : 'text-[#475569] bg-[#F8FAFC] border-[#E2E8F0]';
 
   return (
     <span
@@ -418,10 +622,10 @@ export function VerificationIndicator({
 }) {
   const tone =
     status === 'literature_verified'
-      ? 'text-[#065F46] bg-[#ECFDF5] border-[#A7F3D0]'
+      ? 'text-[#047857] bg-[#ECFDF5] border-[#A7F3D0]'
       : status === 'synthetic_fixture' || status === 'unverified'
-        ? 'text-[#92400E] bg-[#FFFBEB] border-[#FDE68A]'
-        : 'text-[#0F52BA] bg-[#EFF6FF] border-[#BFDBFE]';
+        ? 'text-[#B45309] bg-[#FFFBEB] border-[#FDE68A]'
+        : 'text-[#1D4ED8] bg-[#EFF6FF] border-[#BFDBFE]';
 
   return (
     <span
@@ -444,25 +648,25 @@ export function StatusText({
   const text = label ?? status ?? '';
   const color = tone
     ? tone === 'success'
-      ? 'text-[#065F46]'
+      ? 'text-[#047857]'
       : tone === 'info'
-        ? 'text-[#0F52BA]'
+        ? 'text-[#1D4ED8]'
         : tone === 'warning'
-          ? 'text-[#92400E]'
+          ? 'text-[#B45309]'
           : tone === 'danger'
-            ? 'text-[#991B1B]'
-            : 'text-[#4B5563]'
+            ? 'text-[#B91C1C]'
+            : 'text-[#475569]'
     : text === 'Completed'
-      ? 'text-[#065F46]'
+      ? 'text-[#047857]'
       : text === 'In Progress' || text === 'Analysis in Progress'
-        ? 'text-[#0F52BA]'
+        ? 'text-[#1D4ED8]'
         : text === 'Planned' ||
             text === 'Measurements Pending' ||
             text === 'Under Review'
-          ? 'text-[#92400E]'
+          ? 'text-[#B45309]'
           : text === 'Archived'
-            ? 'text-[#6B7280]'
-            : 'text-[#4B5563]';
+            ? 'text-[#64748B]'
+            : 'text-[#475569]';
 
   return (
     <span className={`text-[12px] font-medium whitespace-nowrap ${color}`}>
@@ -494,13 +698,13 @@ export function Button({
 }) {
   const variantClasses = {
     primary:
-      'bg-[#111827] text-white border border-[#111827] hover:bg-[#1F2937] hover:border-[#1F2937]',
+      'bg-[#1D4ED8] text-white border border-[#1D4ED8] hover:bg-[#1E40AF] hover:border-[#1E40AF] focus-visible:ring-2 focus-visible:ring-[#2563EB]/30',
     secondary:
-      'bg-white text-[#111827] border border-[#E5E7EB] hover:bg-[#F8F9FA] hover:border-[#D1D5DB]',
+      'bg-white text-[#0F172A] border border-[#CBD5E1] hover:bg-[#F8FAFC] hover:border-[#94A3B8] focus-visible:ring-2 focus-visible:ring-[#2563EB]/30',
     danger:
-      'bg-[#FEF2F2] text-[#991B1B] border border-[#FECACA] hover:bg-[#FEE2E2]',
+      'bg-[#FEF2F2] text-[#B91C1C] border border-[#FECACA] hover:bg-[#FEE2E2] focus-visible:ring-2 focus-visible:ring-[#B91C1C]/25',
     ghost:
-      'bg-transparent text-[#4B5563] border border-transparent hover:bg-[#F3F4F6] hover:text-[#111827]',
+      'bg-transparent text-[#475569] border border-transparent hover:bg-[#F1F5F9] hover:text-[#0F172A] focus-visible:ring-2 focus-visible:ring-[#2563EB]/30',
   }[variant];
 
   const sizeClasses =
@@ -690,14 +894,14 @@ export function Badge({
   className?: string;
 }) {
   const tone = {
-    neutral: 'text-[#4B5563] bg-[#F3F4F6] border-[#E5E7EB]',
-    info: 'text-[#0F52BA] bg-[#EFF6FF] border-[#BFDBFE]',
-    success: 'text-[#065F46] bg-[#ECFDF5] border-[#A7F3D0]',
-    valid: 'text-[#065F46] bg-[#ECFDF5] border-[#A7F3D0]',
-    warning: 'text-[#92400E] bg-[#FFFBEB] border-[#FDE68A]',
-    demo: 'text-[#92400E] bg-[#FFFBEB] border-[#FDE68A]',
-    danger: 'text-[#991B1B] bg-[#FEF2F2] border-[#FECACA]',
-    error: 'text-[#991B1B] bg-[#FEF2F2] border-[#FECACA]',
+    neutral: 'text-[#475569] bg-[#F1F5F9] border-[#E2E8F0]',
+    info: 'text-[#1D4ED8] bg-[#EFF6FF] border-[#BFDBFE]',
+    success: 'text-[#047857] bg-[#ECFDF5] border-[#A7F3D0]',
+    valid: 'text-[#047857] bg-[#ECFDF5] border-[#A7F3D0]',
+    warning: 'text-[#B45309] bg-[#FFFBEB] border-[#FDE68A]',
+    demo: 'text-[#B45309] bg-[#FFFBEB] border-[#FDE68A]',
+    danger: 'text-[#B91C1C] bg-[#FEF2F2] border-[#FECACA]',
+    error: 'text-[#B91C1C] bg-[#FEF2F2] border-[#FECACA]',
   }[variant];
 
   return (
@@ -718,7 +922,7 @@ export function Card({
 }) {
   return (
     <section
-      className={`bg-white border border-[#E5E7EB] rounded-[8px] ${className}`}
+      className={`bg-white border border-[#E2E8F0] rounded-[6px] ${className}`}
     >
       {children}
     </section>
@@ -735,13 +939,13 @@ export function CardHeader({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-[#E5E7EB]">
+    <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-[#E2E8F0]">
       <div className="min-w-0">
-        <h2 className="text-[13px] font-semibold text-[#111827] leading-tight">
+        <h2 className="text-[13px] font-semibold text-[#0F172A] leading-tight">
           {title}
         </h2>
         {subtitle && (
-          <p className="text-[12px] text-[#6B7280] mt-0.5 leading-snug">
+          <p className="text-[12px] text-[#64748B] mt-0.5 leading-snug">
             {subtitle}
           </p>
         )}
@@ -773,7 +977,7 @@ export function Label({
   return (
     <label
       htmlFor={htmlFor}
-      className={`block text-[11px] uppercase tracking-[0.05em] font-medium text-[#4B5563] mb-1 ${className}`}
+      className={`block text-[11px] uppercase tracking-[0.05em] font-medium text-[#475569] mb-1 ${className}`}
     >
       {children}
     </label>
@@ -811,12 +1015,12 @@ export function NoticeBanner({
   className?: string;
 }) {
   const tone = {
-    info: 'bg-[#EFF6FF] border-[#BFDBFE] text-[#1E3A8A]',
-    warning: 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]',
-    danger: 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]',
-    error: 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]',
-    success: 'bg-[#ECFDF5] border-[#A7F3D0] text-[#065F46]',
-    valid: 'bg-[#ECFDF5] border-[#A7F3D0] text-[#065F46]',
+    info: 'bg-[#EFF6FF] border-[#BFDBFE] text-[#1D4ED8]',
+    warning: 'bg-[#FFFBEB] border-[#FDE68A] text-[#B45309]',
+    danger: 'bg-[#FEF2F2] border-[#FECACA] text-[#B91C1C]',
+    error: 'bg-[#FEF2F2] border-[#FECACA] text-[#B91C1C]',
+    success: 'bg-[#ECFDF5] border-[#A7F3D0] text-[#047857]',
+    valid: 'bg-[#ECFDF5] border-[#A7F3D0] text-[#047857]',
   }[variant];
 
   return (

@@ -1149,8 +1149,8 @@ export function LabReportWorkspace({
         {!isViewingFinalized && showCustomization && (
           <div className="bg-white border border-[#E5E7EB] rounded-[6px] p-3.5 space-y-3.5">
             {/* Metadata & Cover Controls */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-[12px]">
-                  <div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[12px]">
+                  <div className="md:col-span-2">
                     <label
                       htmlFor="report-meta-title"
                       className="block text-[10.5px] uppercase tracking-[0.04em] font-semibold text-[#4B5563] mb-1"
@@ -1168,7 +1168,7 @@ export function LabReportWorkspace({
                       className={inputBaseClass}
                     />
                   </div>
-                  <div>
+                  <div className="md:col-span-2">
                     <label
                       htmlFor="report-meta-subtitle"
                       className="block text-[10.5px] uppercase tracking-[0.04em] font-semibold text-[#4B5563] mb-1"
@@ -1221,7 +1221,7 @@ export function LabReportWorkspace({
                       className={inputBaseClass}
                     />
                   </div>
-                  <div>
+                  <div className="md:col-span-2">
                     <label
                       htmlFor="report-meta-institution"
                       className="block text-[10.5px] uppercase tracking-[0.04em] font-semibold text-[#4B5563] mb-1"

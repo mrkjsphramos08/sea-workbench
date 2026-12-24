@@ -20,7 +20,14 @@ import {
 import type { ModelValue } from '../../domain/calculations/synthesisModels';
 import { asPercentage } from '../../domain/calculations/synthesisModels';
 import { formatScientificNumber } from '../../domain/calculations/numericValidation';
-import { inputBaseClass, NumericInput } from '../../components/ui/Primitives';
+import {
+  CalculatedCellPrimitive,
+  FormulaInspect,
+  inputBaseClass,
+  NumericInput,
+  tableHeaderBandClass,
+  tableRowDenseClass,
+} from '../../components/ui/Primitives';
 
 export type LabPrecisionKind =
   | 'volume'
@@ -104,31 +111,38 @@ export function ScientificNumber({
 export function CalculatedCell({
   result,
   precisionKind = 'default',
+  label,
+  equationOverride,
+  testId,
 }: {
   result: ModelValue;
   precisionKind?: LabPrecisionKind;
+  label?: string;
+  equationOverride?: string;
+  testId?: string;
 }) {
-  const tooltip =
-    result.value === null
-      ? result.reason || 'Unavailable'
-      : `Exact: ${String(result.value)}${result.unit ? ` ${result.unit}` : ''}\n${result.equation}\n${result.inputRefs.join('; ')}`;
   return (
-    <span
-      title={tooltip}
-      className={
-        result.value === null
-          ? 'inline-block px-1.5 py-0.5 rounded-[3px] bg-[#F8FAFC] text-[#6B7280] font-mono tabular-nums'
-          : 'inline-block px-1.5 py-0.5 rounded-[3px] bg-[#F8FAFC] text-[#1E3A8A] font-mono tabular-nums font-medium'
+    <CalculatedCellPrimitive
+      label={label}
+      equation={equationOverride || result.equation || 'Derived calculation'}
+      inputs={result.inputRefs}
+      exactValue={result.value}
+      unit={result.unit}
+      unavailableReason={result.reason || 'Unavailable'}
+      testId={testId}
+      display={
+        result.value === null ? (
+          <span
+            aria-label={`Unavailable: ${result.reason}`}
+            className="text-[11px]"
+          >
+            —
+          </span>
+        ) : (
+          formatLabDisplayNumber(result.value, precisionKind)
+        )
       }
-    >
-      {result.value === null ? (
-        <span aria-label={`Unavailable: ${result.reason}`} className="text-[11px]">
-          —
-        </span>
-      ) : (
-        formatLabDisplayNumber(result.value, precisionKind)
-      )}
-    </span>
+    />
   );
 }
 
@@ -425,20 +439,34 @@ export function ScientificPlanWorksheet({
       </div>
 
       {/* Derived sizing KPI strip */}
-      <div className="flex flex-wrap items-center gap-4 px-2.5 py-2 border-b border-[#E5E7EB] bg-white">
-        <span className="inline-flex items-center gap-1.5 text-[#374151]">
+      <div className="flex flex-wrap items-center gap-4 px-2.5 py-2 border-b border-[#E2E8F0] bg-white">
+        <span className="inline-flex items-center gap-1.5 text-[#475569]">
           Required support (g):{' '}
-          <CalculatedCell result={plan.sizing.mass} precisionKind="salt_mass" />
+          <CalculatedCell
+            result={plan.sizing.mass}
+            precisionKind="salt_mass"
+            label="Required Support Mass"
+            testId="fx-plan-support-mass"
+          />
         </span>
-        <span className="inline-flex items-center gap-1.5 text-[#374151]">
+        <span className="inline-flex items-center gap-1.5 text-[#475569]">
           Adsorption (mL):{' '}
-          <CalculatedCell result={plan.sizing.volume} precisionKind="volume" />
+          <CalculatedCell
+            result={plan.sizing.volume}
+            precisionKind="volume"
+            label="Adsorption Volume (V_ads)"
+            equationOverride={plan.sizing.volume.equation || 'V_ads = V_prepared − V_initial_sample'}
+            testId="fx-plan-vads"
+          />
         </span>
-        <span className="inline-flex items-center gap-1.5 text-[#374151]">
+        <span className="inline-flex items-center gap-1.5 text-[#475569]">
           SL (m²/L):{' '}
           <CalculatedCell
             result={plan.sizing.surfaceLoading}
             precisionKind="surface_loading"
+            label="Surface Loading (SL)"
+            equationOverride={plan.sizing.surfaceLoading.equation || 'SL = (m_support × SA_BET) / V_ads'}
+            testId="fx-plan-sl"
           />
         </span>
       </div>
@@ -548,20 +576,25 @@ export function ScientificPlanWorksheet({
 
       <div className="overflow-x-auto">
         <table className="w-full text-xs">
-          <thead className="bg-[#F8FAFC] text-left text-[11px] text-[#4B5563] border-b border-[#E5E7EB]">
+          <thead className={tableHeaderBandClass}>
             <tr>
               {[
-                'Metal / preparation',
-                'Elemental ppm',
-                'Offered Γ µmol/m²',
-                'Molar ratio to reference',
-                'Required salt g / stock mL',
-                'Offered metal mg',
-                'Prepared metal mg',
-                'Offered molar / mass ratio',
+                { label: 'Metal / preparation', align: 'left' },
+                { label: 'Elemental ppm', align: 'right' },
+                { label: 'Offered Γ µmol/m²', align: 'right' },
+                { label: 'Molar ratio to ref', align: 'right' },
+                { label: 'Required salt g / stock mL', align: 'right' },
+                { label: 'Offered metal mg', align: 'right' },
+                { label: 'Prepared metal mg', align: 'right' },
+                { label: 'Offered mol / mass ratio', align: 'right' },
               ].map((h) => (
-                <th className="p-2 font-semibold" key={h}>
-                  {h}
+                <th
+                  className={`py-2 px-2 whitespace-nowrap ${
+                    h.align === 'right' ? 'text-right' : 'text-left'
+                  }`}
+                  key={h.label}
+                >
+                  {h.label}
                 </th>
               ))}
             </tr>
@@ -576,8 +609,6 @@ export function ScientificPlanWorksheet({
                 identityConfirmed: false,
                 compositionSource: '',
               };
-              const editQ = (patch: Partial<typeof q>) =>
-                editComp(c.id, { precursorQuantityBasis: { ...q, ...patch } });
               const reqResult =
                 c.precursorForm === 'stock_solution'
                   ? r.stockAliquotMl
@@ -594,278 +625,299 @@ export function ScientificPlanWorksheet({
                       q.compositionFraction === null ||
                       (q.compositionRoute === 'identity_purity' &&
                         q.metalAtomsPerFormulaUnit === null)));
-              const isBasisExpanded = Boolean(basisExpandedByComp[c.id]);
               const feedComp = plan.feedComposition.find((x) => x.id === c.id)!;
 
               return (
-                <React.Fragment key={c.id}>
-                  <tr className="border-t border-[#E5E7EB] align-top">
-                    <td className="p-2">
-                      <strong className="text-[#111827]">{c.elementSymbol}</strong>{' '}
-                      <select
-                        aria-label={`${c.elementSymbol} preparation form`}
-                        className={selectClass}
-                        value={c.precursorForm}
-                        onChange={(e) =>
-                          editComp(c.id, {
-                            precursorForm: e.target
-                              .value as typeof c.precursorForm,
-                          })
-                        }
+                <tr key={c.id} className={`${tableRowDenseClass} align-top`}>
+                  <td className="p-2">
+                    <strong className="text-[#111827]">{c.elementSymbol}</strong>{' '}
+                    <select
+                      aria-label={`${c.elementSymbol} preparation form`}
+                      className={selectClass}
+                      value={c.precursorForm}
+                      onChange={(e) =>
+                        editComp(c.id, {
+                          precursorForm: e.target
+                            .value as typeof c.precursorForm,
+                        })
+                      }
+                    >
+                      <option value="solid_salt">Solid</option>
+                      <option value="stock_solution">Stock</option>
+                      <option value="unspecified">Unknown</option>
+                    </select>
+                  </td>
+                  <td className="p-2">
+                    <ScientificNumber
+                      label={`${c.elementSymbol} target ppm metal`}
+                      value={c.plannedInitialConcPpm}
+                      onChange={(v) =>
+                        editComp(c.id, { plannedInitialConcPpm: v })
+                      }
+                    />
+                    <div className="mt-1 text-[10.5px] text-[#4B5563]">
+                      Calc. mg metal/L:{' '}
+                      <CalculatedCell
+                        result={r.concentration}
+                        precisionKind="concentration"
+                      />
+                    </div>
+                  </td>
+                  <td className="p-2">
+                    <ScientificNumber
+                      label={`${c.elementSymbol} offered Γ (µmol/m²)`}
+                      value={c.plannedSurfaceDensityUmolM2}
+                      onChange={(v) =>
+                        editComp(c.id, { plannedSurfaceDensityUmolM2: v })
+                      }
+                    />
+                  </td>
+                  <td className="p-2">
+                    {c.id === p.referenceComponentId ? (
+                      <span
+                        className="inline-block px-1.5 py-0.5 rounded-[3px] bg-[#F8FAFC] font-mono text-[11px] text-[#374151]"
+                        title="Reference component ratio"
                       >
-                        <option value="solid_salt">Solid</option>
-                        <option value="stock_solution">Stock</option>
-                        <option value="unspecified">Unknown</option>
-                      </select>
-                    </td>
-                    <td className="p-2">
+                        1 (reference)
+                      </span>
+                    ) : (
                       <ScientificNumber
-                        label={`${c.elementSymbol} target ppm metal`}
-                        value={c.plannedInitialConcPpm}
+                        label={`${c.elementSymbol} molar ratio`}
+                        value={
+                          c.id === p.referenceComponentId
+                            ? 1
+                            : c.targetRatioWrtM1
+                        }
                         onChange={(v) =>
-                          editComp(c.id, { plannedInitialConcPpm: v })
+                          editComp(c.id, { targetRatioWrtM1: v })
                         }
                       />
-                      <div className="mt-1 text-[10.5px] text-[#4B5563]">
-                        Calc. mg metal/L:{' '}
-                        <CalculatedCell
-                          result={r.concentration}
-                          precisionKind="concentration"
-                        />
-                      </div>
-                    </td>
-                    <td className="p-2">
-                      <ScientificNumber
-                        label={`${c.elementSymbol} offered Γ (µmol/m²)`}
-                        value={c.plannedSurfaceDensityUmolM2}
-                        onChange={(v) =>
-                          editComp(c.id, { plannedSurfaceDensityUmolM2: v })
+                    )}
+                  </td>
+                  <td className="p-2 text-right">
+                    <div className="flex flex-col items-end gap-1">
+                      <CalculatedCell
+                        result={reqResult}
+                        precisionKind={reqPrecision}
+                        label={
+                          c.precursorForm === 'stock_solution'
+                            ? `${c.elementSymbol} Required Stock Aliquot`
+                            : `${c.elementSymbol} Required Salt Mass`
                         }
+                        testId={`fx-plan-req-${c.id}`}
                       />
-                    </td>
-                    <td className="p-2">
-                      {c.id === p.referenceComponentId ? (
-                        <span
-                          className="inline-block px-1.5 py-0.5 rounded-[3px] bg-[#F8FAFC] font-mono text-[11px] text-[#374151]"
-                          title="Reference component ratio"
+                      {needsReagentBasis && (
+                        <button
+                          type="button"
+                          data-testid={`confirm-reagent-basis-${c.id}`}
+                          onClick={() => openAndFocusReagentBasis(c.id)}
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] bg-[#FFFBEB] border border-[#FDE68A] text-[#B45309] hover:bg-[#FEF3C7] text-[10.5px] font-medium whitespace-nowrap cursor-pointer"
+                          title={
+                            reqResult.reason ||
+                            'Bottle hydration/assay confirmation required to compute salt mass or stock aliquot'
+                          }
                         >
-                          1 (reference)
-                        </span>
-                      ) : (
-                        <ScientificNumber
-                          label={`${c.elementSymbol} molar ratio`}
-                          value={
-                            c.id === p.referenceComponentId
-                              ? 1
-                              : c.targetRatioWrtM1
-                          }
-                          onChange={(v) =>
-                            editComp(c.id, { targetRatioWrtM1: v })
-                          }
-                        />
+                          ⚠ Confirm reagent basis →
+                        </button>
                       )}
-                    </td>
-                    <td className="p-2">
-                      <div className="flex flex-col items-start gap-1">
-                        <CalculatedCell
-                          result={reqResult}
-                          precisionKind={reqPrecision}
-                        />
-                        {needsReagentBasis && (
-                          <button
-                            type="button"
-                            data-testid={`confirm-reagent-basis-${c.id}`}
-                            onClick={() => openAndFocusReagentBasis(c.id)}
-                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E] hover:bg-[#FEF3C7] text-[10.5px] font-medium whitespace-nowrap cursor-pointer"
-                            title={
-                              reqResult.reason ||
-                              'Bottle hydration/assay confirmation required to compute salt mass or stock aliquot'
-                            }
-                          >
-                            ⚠ Confirm reagent basis →
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                    <td className="p-2">
-                      <CalculatedCell
-                        result={r.offeredMetalMg}
-                        precisionKind="mass_mg"
-                      />
-                    </td>
-                    <td className="p-2">
-                      <CalculatedCell
-                        result={r.preparedMetalMg}
-                        precisionKind="mass_mg"
-                      />
-                    </td>
-                    <td className="p-2">
+                    </div>
+                  </td>
+                  <td className="p-2 text-right">
+                    <CalculatedCell
+                      result={r.offeredMetalMg}
+                      precisionKind="mass_mg"
+                      label={`${c.elementSymbol} Offered Metal Mass`}
+                    />
+                  </td>
+                  <td className="p-2 text-right">
+                    <CalculatedCell
+                      result={r.preparedMetalMg}
+                      precisionKind="mass_mg"
+                      label={`${c.elementSymbol} Prepared Metal Mass`}
+                    />
+                  </td>
+                  <td className="p-2 text-right">
+                    <div className="inline-flex items-center gap-1 justify-end">
                       <CalculatedCell
                         result={feedComp.molarRatio}
                         precisionKind="ratio"
-                      />{' '}
-                      /{' '}
+                        label={`${c.elementSymbol} Offered Molar Ratio`}
+                      />
+                      <span className="text-[#94A3B8]">/</span>
                       <CalculatedCell
                         result={feedComp.massRatio}
                         precisionKind="ratio"
+                        label={`${c.elementSymbol} Offered Mass Ratio`}
                       />
-                      <div className="text-[10px] text-[#4B5563] mt-0.5 space-y-0.5">
-                        <div>
-                          Metal-only wt%:{' '}
-                          <CalculatedCell
-                            result={asPercentage(
-                              feedComp.massFraction,
-                              '% metal-only mass'
-                            )}
-                            precisionKind="pct"
-                          />
-                        </div>
-                        <div>
-                          Metal+support wt%:{' '}
-                          <CalculatedCell
-                            result={feedComp.loading}
-                            precisionKind="pct"
-                          />
-                        </div>
-                      </div>
-                    </td>
-                  </tr>
-                  <tr className="bg-[#FAFBFC]">
-                    <td colSpan={8} className="px-2.5 py-1.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setBasisExpandedByComp((prev) => ({
-                              ...prev,
-                              [c.id]: !isBasisExpanded,
-                            }))
-                          }
-                          aria-expanded={isBasisExpanded}
-                          className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#374151] hover:text-[#111827] cursor-pointer"
-                        >
-                          <span className="font-mono text-[10px]">
-                            {isBasisExpanded ? '▾' : '▸'}
-                          </span>
-                          <span>{c.elementSymbol} reagent basis / source</span>
-                          {q.identityConfirmed ? (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] bg-[#ECFDF5] border border-[#A7F3D0] text-[#065F46] font-mono text-[10.5px]">
-                              ✓ Confirmed:{' '}
-                              {c.precursorSnapshot?.precursorData?.formula ??
-                                'bottle'}
-                              {q.compositionFraction !== null
-                                ? ` · assay ${q.compositionFraction}`
-                                : ''}
-                              {q.compositionSource.trim()
-                                ? ` · ${q.compositionSource.trim()}`
-                                : ''}
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E] text-[10.5px]">
-                              Bottle confirmation required
-                            </span>
+                    </div>
+                    <div className="text-[10px] text-[#475569] mt-0.5 space-y-0.5">
+                      <div>
+                        Metal-only wt%:{' '}
+                        <CalculatedCell
+                          result={asPercentage(
+                            feedComp.massFraction,
+                            '% metal-only mass'
                           )}
-                        </button>
-                        <span className="font-mono text-[10.5px] text-[#6B7280]">
-                          MW{' '}
-                          {c.precursorSnapshot?.precursorData?.molarMass.value ??
-                            '—'}{' '}
-                          g/mol · M {c.atomicWeightGPerMol ?? '—'} g/mol
-                        </span>
+                          precisionKind="pct"
+                          label={`${c.elementSymbol} Metal-Only wt%`}
+                        />
                       </div>
-
-                      {isBasisExpanded && (
-                        <div className="mt-2 pt-2 border-t border-[#E5E7EB] flex flex-wrap items-end gap-2.5">
-                          {c.precursorForm === 'stock_solution' ? (
-                            <ScientificNumber
-                              label={`${c.elementSymbol} stock ppm metal`}
-                              value={c.stockSolutionConcPpm}
-                              onChange={(v) =>
-                                editComp(c.id, { stockSolutionConcPpm: v })
-                              }
-                            />
-                          ) : (
-                            <>
-                              <ScientificNumber
-                                label={`${c.elementSymbol} metal atoms / formula`}
-                                value={q.metalAtomsPerFormulaUnit}
-                                onChange={(v) =>
-                                  editQ({ metalAtomsPerFormulaUnit: v })
-                                }
-                              />
-                              <label className="inline-flex flex-col gap-0.5 text-[11px] text-[#4B5563]">
-                                <span className="font-medium">
-                                  Assay meaning
-                                </span>
-                                <select
-                                  aria-label={`${c.elementSymbol} assay route`}
-                                  className={selectClass}
-                                  value={q.compositionRoute}
-                                  onChange={(e) =>
-                                    editQ({
-                                      compositionRoute: e.target
-                                        .value as typeof q.compositionRoute,
-                                    })
-                                  }
-                                >
-                                  <option value="unspecified">
-                                    Select meaning
-                                  </option>
-                                  <option value="identity_purity">
-                                    Exact-identity purity
-                                  </option>
-                                  <option value="elemental_assay">
-                                    Direct elemental mass assay
-                                  </option>
-                                </select>
-                              </label>
-                              <ScientificNumber
-                                label={`${c.elementSymbol} composition fraction (0–1)`}
-                                value={q.compositionFraction}
-                                onChange={(v) =>
-                                  editQ({ compositionFraction: v })
-                                }
-                              />
-                            </>
-                          )}
-                          <label className="inline-flex flex-col gap-0.5 text-[11px] text-[#4B5563]">
-                            <span className="font-medium">Source / lot</span>
-                            <input
-                              aria-label={`${c.elementSymbol} composition source`}
-                              className={selectClass}
-                              value={q.compositionSource}
-                              placeholder="e.g., Sigma Lot MKBR1234V"
-                              onChange={(e) =>
-                                editQ({ compositionSource: e.target.value })
-                              }
-                            />
-                          </label>
-                          <label className="inline-flex items-center gap-1.5 h-7 px-2 rounded-[4px] bg-white border border-[#D1D5DB] text-[11px] text-[#111827] cursor-pointer">
-                            <input
-                              type="checkbox"
-                              data-reagent-confirm-id={c.id}
-                              checked={q.identityConfirmed}
-                              onChange={(e) =>
-                                editQ({ identityConfirmed: e.target.checked })
-                              }
-                            />
-                            <span>
-                              Bottle identity / hydration matches{' '}
-                              <strong className="font-mono">
-                                {c.precursorSnapshot?.precursorData?.formula ??
-                                  'select precursor'}
-                              </strong>
-                            </span>
-                          </label>
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                </React.Fragment>
+                      <div>
+                        Metal+support wt%:{' '}
+                        <CalculatedCell
+                          result={feedComp.loading}
+                          precisionKind="pct"
+                          label={`${c.elementSymbol} Metal + Support wt%`}
+                        />
+                      </div>
+                    </div>
+                  </td>
+                </tr>
               );
             })}
           </tbody>
         </table>
+      </div>
+
+      {/* Full-width reagent-basis strips rendered outside horizontal table scroller */}
+      <div className="divide-y divide-[#E5E7EB] border-t border-[#E5E7EB]">
+        {plan.rows.map((r) => {
+          const c = r.component;
+          const q = c.precursorQuantityBasis ?? {
+            compositionRoute: 'unspecified' as const,
+            compositionFraction: null,
+            metalAtomsPerFormulaUnit: null,
+            identityConfirmed: false,
+            compositionSource: '',
+          };
+          const editQ = (patch: Partial<typeof q>) =>
+            editComp(c.id, { precursorQuantityBasis: { ...q, ...patch } });
+          const isBasisExpanded = Boolean(basisExpandedByComp[c.id]);
+
+          return (
+            <div key={`basis-${c.id}`} className="bg-[#FAFBFC] px-3 py-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setBasisExpandedByComp((prev) => ({
+                      ...prev,
+                      [c.id]: !isBasisExpanded,
+                    }))
+                  }
+                  aria-expanded={isBasisExpanded}
+                  className="inline-flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-[#374151] hover:text-[#111827] cursor-pointer"
+                >
+                  <span className="font-mono text-[10px]">
+                    {isBasisExpanded ? '▾' : '▸'}
+                  </span>
+                  <span>{c.elementSymbol} reagent basis / source</span>
+                  {q.identityConfirmed ? (
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] bg-[#ECFDF5] border border-[#A7F3D0] text-[#065F46] font-mono text-[10.5px]">
+                      ✓ Confirmed:{' '}
+                      {c.precursorSnapshot?.precursorData?.formula ?? 'bottle'}
+                      {q.compositionFraction !== null
+                        ? ` · assay ${q.compositionFraction}`
+                        : ''}
+                      {q.compositionSource.trim()
+                        ? ` · ${q.compositionSource.trim()}`
+                        : ''}
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E] text-[10.5px]">
+                      Bottle confirmation required
+                    </span>
+                  )}
+                </button>
+                <span className="font-mono text-[10.5px] text-[#6B7280] whitespace-nowrap">
+                  MW{' '}
+                  {c.precursorSnapshot?.precursorData?.molarMass.value ?? '—'}{' '}
+                  g/mol · M {c.atomicWeightGPerMol ?? '—'} g/mol
+                </span>
+              </div>
+
+              {isBasisExpanded && (
+                <div className="mt-2 pt-2 border-t border-[#E5E7EB] flex flex-wrap items-end gap-2.5">
+                  {c.precursorForm === 'stock_solution' ? (
+                    <ScientificNumber
+                      label={`${c.elementSymbol} stock ppm metal`}
+                      value={c.stockSolutionConcPpm}
+                      onChange={(v) =>
+                        editComp(c.id, { stockSolutionConcPpm: v })
+                      }
+                    />
+                  ) : (
+                    <>
+                      <ScientificNumber
+                        label={`${c.elementSymbol} metal atoms / formula`}
+                        value={q.metalAtomsPerFormulaUnit}
+                        onChange={(v) =>
+                          editQ({ metalAtomsPerFormulaUnit: v })
+                        }
+                      />
+                      <label className="inline-flex flex-col gap-0.5 text-[11px] text-[#4B5563]">
+                        <span className="font-medium">Assay meaning</span>
+                        <select
+                          aria-label={`${c.elementSymbol} assay route`}
+                          className={selectClass}
+                          value={q.compositionRoute}
+                          onChange={(e) =>
+                            editQ({
+                              compositionRoute: e.target
+                                .value as typeof q.compositionRoute,
+                            })
+                          }
+                        >
+                          <option value="unspecified">Select meaning</option>
+                          <option value="identity_purity">
+                            Exact-identity purity
+                          </option>
+                          <option value="elemental_assay">
+                            Direct elemental mass assay
+                          </option>
+                        </select>
+                      </label>
+                      <ScientificNumber
+                        label={`${c.elementSymbol} composition fraction (0–1)`}
+                        value={q.compositionFraction}
+                        onChange={(v) => editQ({ compositionFraction: v })}
+                      />
+                    </>
+                  )}
+                  <label className="inline-flex flex-col gap-0.5 text-[11px] text-[#4B5563] min-w-[200px] flex-1 max-w-[280px]">
+                    <span className="font-medium">Source / lot</span>
+                    <input
+                      aria-label={`${c.elementSymbol} composition source`}
+                      className={`${selectClass} w-full`}
+                      value={q.compositionSource}
+                      placeholder="e.g., Sigma Lot MKBR1234V"
+                      onChange={(e) =>
+                        editQ({ compositionSource: e.target.value })
+                      }
+                    />
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 h-7 px-2 rounded-[4px] bg-white border border-[#D1D5DB] text-[11px] text-[#111827] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      data-reagent-confirm-id={c.id}
+                      checked={q.identityConfirmed}
+                      onChange={(e) =>
+                        editQ({ identityConfirmed: e.target.checked })
+                      }
+                    />
+                    <span>
+                      Bottle identity / hydration matches{' '}
+                      <strong className="font-mono">
+                        {c.precursorSnapshot?.precursorData?.formula ??
+                          'select precursor'}
+                      </strong>
+                    </span>
+                  </label>
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
     </section>
   );
@@ -874,9 +926,11 @@ export function ScientificPlanWorksheet({
 export function BalanceInputs({
   basis,
   onChange,
+  hidePreparedVolume = false,
 }: {
   basis: MetalBalanceBasis;
   onChange: (p: Partial<MetalBalanceBasis>) => void;
+  hidePreparedVolume?: boolean;
 }) {
   return (
     <div className="flex flex-wrap gap-2.5 items-end text-[11px]">
@@ -896,13 +950,24 @@ export function BalanceInputs({
           <option value="adsorption">Recorded adsorption volume</option>
         </select>
       </label>
-      {basis.volumeMode === 'prepared' && (
-        <ScientificNumber
-          label="Actual prepared (mL)"
-          value={basis.preparedVolumeMl}
-          onChange={(v) => onChange({ preparedVolumeMl: v })}
-        />
-      )}
+      {basis.volumeMode === 'prepared' &&
+        (hidePreparedVolume ? (
+          <div className="inline-flex flex-col gap-0.5 text-[#4B5563]">
+            <span className="font-medium">Actual prepared (mL)</span>
+            <span className="h-[28px] inline-flex items-center px-2 rounded-[4px] border border-[#E5E7EB] bg-[#F3F4F6] font-mono tabular-nums text-[#374151]">
+              {basis.preparedVolumeMl ?? '—'} mL
+              <span className="ml-1.5 text-[10px] font-sans text-[#6B7280]">
+                (synced above)
+              </span>
+            </span>
+          </div>
+        ) : (
+          <ScientificNumber
+            label="Actual prepared (mL)"
+            value={basis.preparedVolumeMl}
+            onChange={(v) => onChange({ preparedVolumeMl: v })}
+          />
+        ))}
       <ScientificNumber
         label="Actual initial sample (mL)"
         value={basis.initialSampleMl}
@@ -1134,7 +1199,7 @@ export function ScientificResultsTable({
 
       <div className="overflow-x-auto">
         <table className="w-full">
-          <thead className="bg-[#F8FAFC] text-[11px] text-[#4B5563] border-b border-[#E5E7EB]">
+          <thead className={tableHeaderBandClass}>
             <tr>
               {[
                 'Trial / metal',
@@ -1142,6 +1207,7 @@ export function ScientificResultsTable({
                 'Remaining mL',
                 'Actual SL m²/L',
                 'Apparent mg',
+                'Removal %',
                 'Inferred mg',
                 'µmol',
                 'Γ µmol/m²',
@@ -1152,9 +1218,14 @@ export function ScientificResultsTable({
                 'Uptake mol/mol',
                 'Uptake g/g',
               ]
-                .filter((_, i) => onUpdateBatch || i < 10)
-                .map((x) => (
-                  <th key={x} className="p-1.5 text-left font-semibold whitespace-nowrap">
+                .filter((_, i) => onUpdateBatch || i < 11)
+                .map((x, idx) => (
+                  <th
+                    key={x}
+                    className={`py-2 px-1.5 whitespace-nowrap ${
+                      idx === 0 ? 'text-left' : 'text-right'
+                    }`}
+                  >
                     {x}
                   </th>
                 ))}
@@ -1167,6 +1238,7 @@ export function ScientificResultsTable({
                 'volume',
                 'surface_loading',
                 'mass_mg',
+                'pct',
                 'mass_mg',
                 'amount',
                 'density',
@@ -1177,12 +1249,33 @@ export function ScientificResultsTable({
                 'ratio',
                 'ratio',
               ];
+              const cInit = r.row.initialSummary.mean;
+              const cFinal = r.row.finalSummary.mean;
+              const removalReady =
+                r.row.verifiedDeltaConcStatus === 'ready' &&
+                r.row.initialSummary.status === 'ready' &&
+                r.row.finalSummary.status === 'ready' &&
+                cInit !== null &&
+                cFinal !== null &&
+                Number.isFinite(cInit) &&
+                Number.isFinite(cFinal) &&
+                cInit > 0;
+              const removalPct = removalReady
+                ? ((cInit - cFinal) / cInit) * 100
+                : null;
+              const removalTitle =
+                removalPct !== null
+                  ? `Exact: ${String(removalPct)}% ((C_i − C_f) / C_i × 100)`
+                  : r.row.verifiedDeltaConcReason ??
+                    (cInit !== null && cInit <= 0
+                      ? 'Initial concentration C_i must be greater than 0'
+                      : 'Unverified or incomplete C_i / C_f pair');
               const isPairingBlocked =
                 r.row.verifiedDeltaConcStatus === 'distinct_samples';
               return (
                 <tr
                   key={r.row.rowKey}
-                  className="border-t border-[#E5E7EB] align-top"
+                  className={`${tableRowDenseClass} align-top hover:bg-[#F8FAFC]/60`}
                 >
                   <td className="p-1.5">
                     <div className="font-medium text-[#111827]">
@@ -1295,6 +1388,7 @@ export function ScientificResultsTable({
                     r.volumes.remaining,
                     r.actualSurfaceLoading,
                     r.apparent,
+                    null,
                     r.inferredMass,
                     r.amount,
                     r.density,
@@ -1305,14 +1399,75 @@ export function ScientificResultsTable({
                     r.composition.molarRatio,
                     r.composition.massRatio,
                   ]
-                    .filter((_, i) => onUpdateBatch || i < 9)
-                    .map((v, i) => (
-                      <td key={i} className="p-1.5 whitespace-nowrap">
-                        <CalculatedCell
-                          result={v}
-                          precisionKind={precisions[i] ?? 'default'}
-                        />
-                        {i === 12 && (
+                    .filter((_, i) => onUpdateBatch || i < 10)
+                    .map((v, i) => {
+                      const colLabels = [
+                        'Adsorption Volume (V_ads)',
+                        'Remaining Volume',
+                        'Actual Surface Loading (SL)',
+                        'Apparent Metal Removed',
+                        'Apparent Removal %',
+                        'Inferred Uptake Mass',
+                        'Molar Uptake (µmol)',
+                        'Surface Density (Γ)',
+                        'Metal + Support wt%',
+                        'Support-Only Loading %',
+                        'Initial Molar Ratio',
+                        'Initial Mass Ratio',
+                        'Uptake Molar Ratio',
+                        'Uptake Mass Ratio',
+                      ];
+                      return (
+                        <td
+                          key={i}
+                          className="p-1.5 whitespace-nowrap text-right font-mono tabular-nums"
+                        >
+                          {i === 4 ? (
+                            <FormulaInspect
+                              label={`${r.row.trialLabel} · ${r.row.elementSymbol} Removal %`}
+                              equation="Removal % = ((C_i − C_f) / C_i) × 100"
+                              inputs={[
+                                `C_i = ${cInit !== null ? String(cInit) : '—'} ${r.row.initialSummary.unit || ''}`.trim(),
+                                `C_f = ${cFinal !== null ? String(cFinal) : '—'} ${r.row.finalSummary.unit || ''}`.trim(),
+                                `Pairing status: ${r.row.verifiedDeltaConcStatus}`,
+                              ]}
+                              exactValue={removalPct}
+                              unit="%"
+                              unavailableReason={removalTitle}
+                              testId={`removal-pct-${r.row.trialId}-${r.row.componentId}`}
+                              className={`px-1.5 py-0.5 rounded-[3px] bg-[#F8FAFC] border border-transparent hover:border-[#E2E8F0] justify-end ${
+                                removalPct !== null
+                                  ? 'text-[#0F172A] font-medium'
+                                  : 'text-[#64748B]'
+                              }`}
+                            >
+                              <span>
+                                {removalPct !== null
+                                  ? `${removalPct.toFixed(1)}%`
+                                  : '—'}
+                              </span>
+                            </FormulaInspect>
+                          ) : (
+                            v && (
+                              <CalculatedCell
+                                result={v}
+                                precisionKind={precisions[i] ?? 'default'}
+                                label={`${r.row.trialLabel} · ${r.row.elementSymbol} ${colLabels[i]}`}
+                                testId={
+                                  i === 0
+                                    ? `fx-res-vads-${r.row.trialId}-${r.row.componentId}`
+                                    : i === 2
+                                      ? `fx-res-sl-${r.row.trialId}-${r.row.componentId}`
+                                      : i === 7
+                                        ? `fx-res-gamma-${r.row.trialId}-${r.row.componentId}`
+                                        : i === 8
+                                          ? `fx-res-wtpct-${r.row.trialId}-${r.row.componentId}`
+                                          : undefined
+                                }
+                              />
+                            )
+                          )}
+                          {i === 13 && (
                           <div className="text-[10px] text-[#4B5563] mt-0.5 space-y-0.5">
                             <div>
                               Metal-only wt%:{' '}
@@ -1337,7 +1492,8 @@ export function ScientificResultsTable({
                           </div>
                         )}
                       </td>
-                    ))}
+                      );
+                    })}
                 </tr>
               );
             })}
@@ -1347,7 +1503,7 @@ export function ScientificResultsTable({
       {!onUpdateBatch && (
         <div className="overflow-x-auto border-t border-[#E5E7EB]">
           <table className="w-full">
-            <thead className="bg-[#F8FAFC] text-[11px] text-[#4B5563]">
+            <thead className={tableHeaderBandClass}>
               <tr>
                 {[
                   'Trial / metal',
@@ -1357,8 +1513,13 @@ export function ScientificResultsTable({
                   'Uptake g/g',
                   'Metal-only wt%',
                   'Metal-only mol%',
-                ].map((h) => (
-                  <th key={h} className="p-1.5 text-left font-semibold">
+                ].map((h, idx) => (
+                  <th
+                    key={h}
+                    className={`py-2 px-1.5 whitespace-nowrap ${
+                      idx === 0 ? 'text-left' : 'text-right'
+                    }`}
+                  >
                     {h}
                   </th>
                 ))}
@@ -1366,8 +1527,8 @@ export function ScientificResultsTable({
             </thead>
             <tbody>
               {results.map((r) => (
-                <tr key={r.row.rowKey} className="border-t border-[#E5E7EB]">
-                  <td className="p-1.5">
+                <tr key={r.row.rowKey} className={tableRowDenseClass}>
+                  <td className="p-1.5 text-[#0F172A]">
                     {r.row.trialLabel} · {r.row.elementSymbol}
                   </td>
                   {[
@@ -1384,7 +1545,7 @@ export function ScientificResultsTable({
                       '% metal-only amount'
                     ),
                   ].map((v, i) => (
-                    <td key={i} className="p-1.5">
+                    <td key={i} className="p-1.5 text-right font-mono tabular-nums">
                       <CalculatedCell
                         result={v}
                         precisionKind={i < 4 ? 'ratio' : 'pct'}

@@ -154,9 +154,9 @@ function loadSurveyVisibleCols(): Record<ColumnKey, boolean> {
 const COLUMN_LABELS: Record<ColumnKey, string> = {
   group: 'Group ID',
   replicate: 'Replicate',
-  targetPh: 'Target pHi (pH)',
-  initialPh: 'pHi (pH)',
-  finalPh: 'pHf (pH)',
+  targetPh: 'Target pHi',
+  initialPh: 'pHi',
+  finalPh: 'pHf',
   deltaPh: 'ΔpH (calc.)',
   initialConc: 'C₀ (ppm)',
   finalConc: 'Cf (ppm)',
@@ -1345,7 +1345,7 @@ export function MeasurementDataTab({
                 )}
                 {visibleCols.targetPh && (
                   <th scope="col" className="py-2 px-2 text-right min-w-[82px]">
-                    Target pHi (pH)
+                    Target pHi
                   </th>
                 )}
                 {visibleCols.initialPh && (
@@ -1356,7 +1356,7 @@ export function MeasurementDataTab({
                       className="inline-flex items-center gap-1 hover:text-[#111827] cursor-pointer"
                       title="Recorded initial pH (pH units)"
                     >
-                      <span>pHi (pH)</span>
+                      <span>pHi</span>
                       <ArrowUpDown className="w-3 h-3" strokeWidth={1.75} />
                     </button>
                   </th>
@@ -1369,7 +1369,7 @@ export function MeasurementDataTab({
                       className="inline-flex items-center gap-1 hover:text-[#111827] cursor-pointer"
                       title="Recorded final pH (pH units)"
                     >
-                      <span>pHf (pH)</span>
+                      <span>pHf</span>
                       <ArrowUpDown className="w-3 h-3" strokeWidth={1.75} />
                     </button>
                   </th>

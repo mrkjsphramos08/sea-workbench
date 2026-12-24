@@ -1357,7 +1357,7 @@ test('25. performance benchmark on 100, 500, and 1,000 survey measurement rows c
  * ============================================================================ */
 
 test('26. Phase 4 multi-session architecture ships 2 labeled synthetic sessions, blank creation, and independent deep duplication', () => {
-  assert.equal(APP_VERSION, '1.0.0-rc.5');
+  assert.equal(APP_VERSION, '1.0.0-rc.6');
   assert.equal(WORKSPACE_SCHEMA_VERSION, '7.0.0');
 
   const demo = createInitialDemoWorkspace();
@@ -6363,14 +6363,14 @@ test('96. Phase 9.3: Side-by-side literature comparison preserves uncertainty, m
 
 test('97. v1.0.0-rc.4 Release Consolidation: 12-workflow integrated verification, historical calcEngineVersion preservation, schema 6.0.0 compatibility, and literature baseline audit', () => {
   // §2 Versioning & historical provenance checks
-  assert.equal(APP_VERSION, '1.0.0-rc.5');
+  assert.equal(APP_VERSION, '1.0.0-rc.6');
   assert.equal(CALC_ENGINE_VERSION, '1.0.0-rc.5-phase10.4b-r1');
   assert.equal(WORKSPACE_SCHEMA_VERSION, '7.0.0');
   assert.equal(CURATED_LITERATURE_SEED_VERSION, '2026.12-phase9.3');
 
   // Clean installation workspace + existing schema 6.0.0 workspace with historical calcEngineVersion records
   const cleanWorkspace = createInitialDemoWorkspace();
-  assert.equal(cleanWorkspace.appVersion, '1.0.0-rc.5');
+  assert.equal(cleanWorkspace.appVersion, '1.0.0-rc.6');
   assert.equal(cleanWorkspace.schemaVersion, '7.0.0');
 
   const historicalWorkspace = structuredClone(cleanWorkspace);
@@ -6382,7 +6382,7 @@ test('97. v1.0.0-rc.4 Release Consolidation: 12-workflow integrated verification
   const loadedV6 = migrateWorkspaceToCurrentSchema(historicalWorkspace);
   assert.equal(loadedV6.ok, true);
   assert.ok(loadedV6.data);
-  assert.equal(loadedV6.data.appVersion, '1.0.0-rc.5');
+  assert.equal(loadedV6.data.appVersion, '1.0.0-rc.6');
   assert.equal(loadedV6.data.schemaVersion, '7.0.0');
   assert.equal(
     loadedV6.data.experiments[0].calcEngineVersion,
@@ -6714,7 +6714,7 @@ test('97. v1.0.0-rc.4 Release Consolidation: 12-workflow integrated verification
   const backupPayload = serializeWorkspaceBackup(workspaceForBackup);
   const restoredBackup = parseWorkspaceBackup(backupPayload);
   assert.equal(restoredBackup.valid, true);
-  assert.equal(restoredBackup.data?.workspace.appVersion, '1.0.0-rc.5');
+  assert.equal(restoredBackup.data?.workspace.appVersion, '1.0.0-rc.6');
   assert.equal(restoredBackup.data?.workspace.schemaVersion, '7.0.0');
   assert.ok(
     restoredBackup.data?.workspace.experiments.some(

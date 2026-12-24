@@ -107,13 +107,74 @@ import {
   loadWorkspaceFromStorage,
   saveWorkspaceToStorage,
 } from '../services/persistence/storage';
-import { applyBatchConfigurationPatch } from '../domain/synthesis/synthesisWorksheetEngine';
+import {
+  applyBatchConfigurationPatch,
+  lookupElementReference,
+} from '../domain/synthesis/synthesisWorksheetEngine';
 import { normalizeAnalyteToken } from '../domain/calculations/seaMath';
 import {
   ExperimentMergeResult,
   ExperimentMergeSelection,
   mergeExperimentsIntoWorkspace,
 } from '../services/import-export/backup';
+
+function resolveExperimentPrimaryAnalyte(exp: Experiment): {
+  symbol: string;
+  name: string;
+} | null {
+  const m1 = exp.batch.metalComponents?.[0];
+  const rawSymbol = m1?.elementSymbol?.trim() || '';
+  const fallbackMetal =
+    exp.batch.precursorSnapshot?.precursorData?.metalIdentity?.trim() || '';
+  const candidateSymbol =
+    rawSymbol || fallbackMetal.split(/[\s(,]/)[0]?.trim() || '';
+  if (!candidateSymbol) return null;
+  const elRef = lookupElementReference(candidateSymbol);
+  const symbol = elRef?.symbol || candidateSymbol;
+  const name = m1?.elementName?.trim() || elRef?.name || symbol;
+  return { symbol, name };
+}
+
+function seedEmptySessionPrimaryAnalyte(
+  exp: Experiment,
+  targetSessionId?: string | null
+): Experiment {
+  const primary = resolveExperimentPrimaryAnalyte(exp);
+  if (!primary) return exp;
+  const sessions = exp.analyticalSessions ?? [];
+  if (sessions.length === 0) return exp;
+  const activeId = targetSessionId ?? exp.activeAnalyticalSessionId;
+  let changed = false;
+  const nextSessions = sessions.map((sess) => {
+    if (activeId && sess.id !== activeId) return sess;
+    if (!sess.analytes || sess.analytes.length === 0) return sess;
+    const first = sess.analytes[0];
+    if (first.symbol.trim()) return sess;
+    changed = true;
+    const isPlaceholderName =
+      !first.name.trim() ||
+      /^primary\s+analyte$/i.test(first.name.trim()) ||
+      /^analyte\s*1$/i.test(first.name.trim());
+    const nextAnalytes = sess.analytes.map((a, idx) =>
+      idx === 0
+        ? {
+            ...a,
+            symbol: primary.symbol,
+            name: isPlaceholderName ? primary.name : a.name,
+          }
+        : a
+    );
+    return {
+      ...sess,
+      analytes: nextAnalytes,
+    };
+  });
+  if (!changed) return exp;
+  return projectExperimentCompatibilityMirrors({
+    ...exp,
+    analyticalSessions: nextSessions,
+  });
+}
 
 function extractNextSequentialIndex(
   existingIds: string[],
@@ -1436,6 +1497,9 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
       const exists = state.experiments.some((e) => e.uuid === uuid);
       if (!exists) return state;
       return {
+        experiments: updateExperimentInList(state.experiments, uuid, (exp) =>
+          seedEmptySessionPrimaryAnalyte(exp)
+        ),
         activeExperimentUuid: uuid,
         activeModule: targetModule ?? state.activeModule,
       };
@@ -1456,12 +1520,20 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
               nextStatus === 'Completed') ||
             (exp.status === 'In Progress' &&
               (nextStatus === 'Under Review' || nextStatus === 'Completed')));
-        const snapshots = isMeaningfulStatusTransition
+        const recent = exp.snapshots?.at(-1);
+        const snapName = `Before status → ${nextStatus}`;
+        const captureTransition =
+          isMeaningfulStatusTransition &&
+          !(
+            recent?.name === snapName &&
+            Date.now() - Date.parse(recent.capturedAt) < 60_000
+          );
+        const snapshots = captureTransition
           ? [
               ...(exp.snapshots ?? []),
               createExperimentSnapshotRecord(exp, {
                 snapshotId: generateUuid('snap'),
-                name: `Before status → ${nextStatus}`,
+                name: snapName,
                 description: `Automatic milestone snapshot captured before transitioning status from ${exp.status} to ${nextStatus}.`,
               }),
             ]
@@ -1542,9 +1614,10 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
         const recent = exp.snapshots?.at(-1);
         const capture =
           betChanged &&
+          exp.status !== 'Draft' &&
           !(
             recent?.name === 'Before BET basis revision' &&
-            Date.now() - Date.parse(recent.capturedAt) < 5000
+            Date.now() - Date.parse(recent.capturedAt) < 60_000
           );
         const snapshots = capture
           ? [
@@ -2340,10 +2413,14 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
     set((state) => ({
       experiments: updateExperimentInList(state.experiments, uuid, (exp) => {
         if (!exp.analyticalSessions.some((s) => s.id === sessionId)) return exp;
-        return projectExperimentCompatibilityMirrors({
-          ...exp,
-          activeAnalyticalSessionId: sessionId,
-        });
+        const seeded = seedEmptySessionPrimaryAnalyte(
+          {
+            ...exp,
+            activeAnalyticalSessionId: sessionId,
+          },
+          sessionId
+        );
+        return projectExperimentCompatibilityMirrors(seeded);
       }),
     }));
     schedulePersist(get, set);
@@ -2355,16 +2432,9 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
     const sessionCode =
       input.sessionId?.trim() ||
       generateUniqueSessionId(exp.analyticalSessions ?? [], input.technique);
-    const m1 = exp.batch.metalComponents?.[0];
-    const fallbackMetal =
-      exp.batch.precursorSnapshot?.precursorData?.metalIdentity?.trim() || '';
-    const defaultAnalyteSymbol =
-      m1?.elementSymbol?.trim() ||
-      fallbackMetal.split(/[\s(]/)[0]?.trim() ||
-      undefined;
-    const defaultAnalyteName =
-      m1?.elementName?.trim() ||
-      (fallbackMetal || defaultAnalyteSymbol || undefined);
+    const primaryAnalyte = resolveExperimentPrimaryAnalyte(exp);
+    const defaultAnalyteSymbol = primaryAnalyte?.symbol || undefined;
+    const defaultAnalyteName = primaryAnalyte?.name || undefined;
     const created = createBlankAnalyticalSession({
       experimentUuid: exp.uuid,
       sessionId: sessionCode,
@@ -3485,7 +3555,10 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
             linkedSurveyMeasurementId: null,
             linkedSurveySampleId: '',
             stage,
-            analyte: activeAn?.symbol || activeAn?.name || '',
+            analyte:
+              activeAn?.symbol.trim() ||
+              resolveExperimentPrimaryAnalyte(exp)?.symbol ||
+              '',
             replicateId: 'R1',
             dilutionFactor: null,
             reportedValueBasis: 'unspecified',

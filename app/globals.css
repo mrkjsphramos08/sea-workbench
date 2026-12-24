@@ -4,13 +4,53 @@
 @theme inline {
   --font-sans: var(--font-sans), "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: var(--font-mono), "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --color-canvas: #F7F8FA;
+  --color-surface: #FFFFFF;
+  --color-surface-subtle: #F8FAFC;
+  --color-table-header: #F1F5F9;
+  --color-border-hairline: #E2E8F0;
+  --color-border-input: #CBD5E1;
+  --color-cobalt: #1D4ED8;
+  --color-cobalt-ring: rgba(37, 99, 235, 0.3);
+  --color-ink: #0F172A;
+  --color-ink-secondary: #475569;
+  --color-ink-muted: #64748B;
+  --color-status-verified-fg: #047857;
+  --color-status-verified-bg: #ECFDF5;
+  --color-status-caution-fg: #B45309;
+  --color-status-caution-bg: #FFFBEB;
+  --color-status-blocked-fg: #B91C1C;
+  --color-status-blocked-bg: #FEF2F2;
+}
+
+:root {
+  --sea-canvas: #F7F8FA;
+  --sea-surface: #FFFFFF;
+  --sea-surface-calc: #F8FAFC;
+  --sea-table-head: #F1F5F9;
+  --sea-hairline: #E2E8F0;
+  --sea-input-border: #CBD5E1;
+  --sea-accent: #1D4ED8;
+  --sea-accent-ring: rgba(37, 99, 235, 0.3);
+  --sea-text: #0F172A;
+  --sea-text-secondary: #475569;
+  --sea-text-muted: #64748B;
+  --sea-verified-fg: #047857;
+  --sea-verified-bg: #ECFDF5;
+  --sea-verified-border: #A7F3D0;
+  --sea-caution-fg: #B45309;
+  --sea-caution-bg: #FFFBEB;
+  --sea-caution-border: #FDE68A;
+  --sea-blocked-fg: #B91C1C;
+  --sea-blocked-bg: #FEF2F2;
+  --sea-blocked-border: #FECACA;
 }
 
 @layer base {
   html,
   body {
-    background-color: #F8F9FA;
-    color: #111827;
+    background-color: var(--sea-canvas);
+    color: var(--sea-text);
     color-scheme: light;
   }
 
@@ -25,10 +65,39 @@
     overscroll-behavior: contain;
   }
 
-  /* Focus ring standard: Laboratory Cobalt */
+  /* Focus ring standard: Deep Lab Cobalt */
   *:focus-visible {
-    outline: 2px solid #0F52BA;
-    outline-offset: 2px;
+    outline: 2px solid var(--sea-accent-ring);
+    outline-offset: 1px;
+  }
+}
+
+@layer components {
+  .ws-table-head {
+    background-color: var(--sea-table-head);
+    color: var(--sea-text-secondary);
+    border-bottom: 1px solid var(--sea-hairline);
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+
+  .ws-row {
+    min-height: 32px;
+    border-top: 1px solid var(--sea-hairline);
+  }
+
+  .ws-input-cell {
+    background-color: var(--sea-surface);
+    border: 1px solid var(--sea-input-border);
+    color: var(--sea-text);
+  }
+
+  .ws-calc-cell {
+    background-color: var(--sea-surface-calc);
+    color: var(--sea-text);
+    font-variant-numeric: tabular-nums;
   }
 }
 

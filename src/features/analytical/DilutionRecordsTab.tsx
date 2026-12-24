@@ -159,9 +159,9 @@ export function DilutionRecordsTab({
               <tr className="text-left text-[11px] font-semibold tracking-[0.01em] text-[#4B5563]">
                 <th scope="col" className="px-3 py-2 min-w-[155px]">Linked Sample</th>
                 <th scope="col" className="px-2 py-2 min-w-[90px]">Stage</th>
-                <th scope="col" className="px-2 py-2 text-right w-24">Factor (×)</th>
-                <th scope="col" className="px-2 py-2 text-right w-24">Source (mL)</th>
-                <th scope="col" className="px-2 py-2 text-right w-24">Final (mL)</th>
+                <th scope="col" className="px-2 py-2 text-right min-w-[84px]">Factor (×)</th>
+                <th scope="col" className="px-2 py-2 text-right min-w-[92px]">Source (mL)</th>
+                <th scope="col" className="px-2 py-2 text-right min-w-[92px]">Final (mL)</th>
                 <th scope="col" className="px-2 py-2 text-right w-20">Ratio</th>
                 <th scope="col" className="px-2 py-2 min-w-[175px]">Instrument Output Basis</th>
                 <th scope="col" className="px-2 py-2 min-w-[125px]">Prep Ref</th>
@@ -234,7 +234,7 @@ export function DilutionRecordsTab({
                           <option value="Other">Other</option>
                         </select>
                       </td>
-                      <td className="px-2 py-1.5">
+                      <td className="px-2 py-1.5 min-w-[84px]">
                         <NumericInput
                           compact
                           min={0}
@@ -245,27 +245,31 @@ export function DilutionRecordsTab({
                           }
                         />
                       </td>
-                      <td className="px-2 py-1.5">
-                        <NumericInput
-                          compact
-                          min={0}
-                          ariaLabel={`Source volume in mL for ${rec.sampleId}`}
-                          value={rec.sourceVolumeMl}
-                          onChange={(v) =>
-                            onUpdateDilutionRecord(rec.id, { sourceVolumeMl: v })
-                          }
-                        />
+                      <td className="px-2 py-1.5 min-w-[92px]">
+                        <div className="min-w-[76px]">
+                          <NumericInput
+                            compact
+                            min={0}
+                            ariaLabel={`Source volume in mL for ${rec.sampleId}`}
+                            value={rec.sourceVolumeMl}
+                            onChange={(v) =>
+                              onUpdateDilutionRecord(rec.id, { sourceVolumeMl: v })
+                            }
+                          />
+                        </div>
                       </td>
-                      <td className="px-2 py-1.5">
-                        <NumericInput
-                          compact
-                          min={0}
-                          ariaLabel={`Final volume in mL for ${rec.sampleId}`}
-                          value={rec.finalVolumeMl}
-                          onChange={(v) =>
-                            onUpdateDilutionRecord(rec.id, { finalVolumeMl: v })
-                          }
-                        />
+                      <td className="px-2 py-1.5 min-w-[92px]">
+                        <div className="min-w-[76px]">
+                          <NumericInput
+                            compact
+                            min={0}
+                            ariaLabel={`Final volume in mL for ${rec.sampleId}`}
+                            value={rec.finalVolumeMl}
+                            onChange={(v) =>
+                              onUpdateDilutionRecord(rec.id, { finalVolumeMl: v })
+                            }
+                          />
+                        </div>
                       </td>
                       <td className="px-2 py-1.5 font-mono text-right tabular-nums text-[#4B5563]">
                         {implied !== null ? `${implied.toFixed(2)}×` : '—'}

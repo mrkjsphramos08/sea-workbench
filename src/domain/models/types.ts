@@ -1,4 +1,4 @@
-export const APP_VERSION = '1.0.0-rc.5';
+export const APP_VERSION = '1.0.0-rc.6';
 // Major boundary prevents older 6.x readers from silently dropping scientific inputs.
 export const WORKSPACE_SCHEMA_VERSION = '7.0.0';
 export const EXPERIMENT_DATA_VERSION = '7.0.0';

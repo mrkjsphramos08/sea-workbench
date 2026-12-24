@@ -236,7 +236,7 @@ export function useSpreadsheetGrid<TRow extends { id: string }, TContext = unkno
   }, [activeCell, rawSelection, normalizedSelection]);
 
   const focusCellDom = useCallback(
-    (coord: GridCellCoord | null) => {
+    (coord: GridCellCoord | null, preventScroll = false) => {
       if (!coord || !containerRef.current) return;
       window.requestAnimationFrame(() => {
         const root = containerRef.current;
@@ -244,8 +244,10 @@ export function useSpreadsheetGrid<TRow extends { id: string }, TContext = unkno
         const selector = `td[data-grid-row="${CSS.escape(coord.rowId)}"][data-grid-col="${CSS.escape(coord.colId)}"]`;
         const td = root.querySelector<HTMLElement>(selector);
         if (td) {
-          td.focus({ preventScroll: false });
-          td.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+          td.focus({ preventScroll: true });
+          if (!preventScroll) {
+            td.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+          }
         }
       });
     },
@@ -342,7 +344,7 @@ export function useSpreadsheetGrid<TRow extends { id: string }, TContext = unkno
       setEditError(null);
       setActiveCell(coord);
       setSelection({ anchor: coord, focus: coord });
-      focusCellDom(coord);
+      focusCellDom(coord, true);
     },
     [editingCell, selection, selectCell, focusCellDom]
   );
@@ -1067,7 +1069,17 @@ export function useSpreadsheetGrid<TRow extends { id: string }, TContext = unkno
         return;
       }
 
-      if (!activeCell) return;
+      const focusedTd = target.closest('td[data-grid-row][data-grid-col]') as HTMLElement | null;
+      const effectiveCell: GridCellCoord | null =
+        activeCell ??
+        (focusedTd?.dataset.gridRow && focusedTd?.dataset.gridCol
+          ? {
+              rowId: focusedTd.dataset.gridRow,
+              colId: focusedTd.dataset.gridCol,
+            }
+          : null);
+
+      if (!effectiveCell) return;
 
       if (
         e.key === 'ArrowUp' ||
@@ -1085,7 +1097,7 @@ export function useSpreadsheetGrid<TRow extends { id: string }, TContext = unkno
                 ? 'left'
                 : 'right';
         const next = moveGridCell(
-          activeCell,
+          effectiveCell,
           dir,
           visibleRowIds,
           visibleColumns
@@ -1097,7 +1109,7 @@ export function useSpreadsheetGrid<TRow extends { id: string }, TContext = unkno
       if (e.key === 'Tab') {
         e.preventDefault();
         const next = moveGridCell(
-          activeCell,
+          effectiveCell,
           e.shiftKey ? 'tab_prev' : 'tab_next',
           visibleRowIds,
           visibleColumns
@@ -1109,7 +1121,7 @@ export function useSpreadsheetGrid<TRow extends { id: string }, TContext = unkno
       if (e.key === 'Enter') {
         e.preventDefault();
         const next = moveGridCell(
-          activeCell,
+          effectiveCell,
           e.shiftKey ? 'up' : 'down',
           visibleRowIds,
           visibleColumns
@@ -1120,14 +1132,14 @@ export function useSpreadsheetGrid<TRow extends { id: string }, TContext = unkno
 
       if (e.key === 'F2') {
         e.preventDefault();
-        beginEdit(activeCell);
+        beginEdit(effectiveCell);
         return;
       }
 
       if (e.key === 'Escape') {
         e.preventDefault();
         if (normalizedSelection && normalizedSelection.cellCount > 1) {
-          setSelection({ anchor: activeCell, focus: activeCell });
+          setSelection({ anchor: effectiveCell, focus: effectiveCell });
           setLiveAnnouncement('Range selection cleared.');
         } else {
           setSelection(null);
@@ -1137,7 +1149,7 @@ export function useSpreadsheetGrid<TRow extends { id: string }, TContext = unkno
       }
 
       if (e.key === 'Backspace' || e.key === 'Delete') {
-        const col = findCol(activeCell.colId);
+        const col = findCol(effectiveCell.colId);
         if (col && col.editable && col.kind !== 'select') {
           e.preventDefault();
           // Clear all editable cells in current selection (or active cell)
@@ -1148,7 +1160,7 @@ export function useSpreadsheetGrid<TRow extends { id: string }, TContext = unkno
             ).join('\n');
             handlePasteText(blankMatrix);
           } else {
-            commitDirectFieldChange(activeCell.rowId, activeCell.colId, '');
+            commitDirectFieldChange(effectiveCell.rowId, effectiveCell.colId, '');
           }
         }
         return;
@@ -1156,10 +1168,10 @@ export function useSpreadsheetGrid<TRow extends { id: string }, TContext = unkno
 
       // Printable character immediately enters edit mode (Excel-style rapid data entry)
       if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        const col = findCol(activeCell.colId);
+        const col = findCol(effectiveCell.colId);
         if (col && col.editable && col.kind !== 'select') {
           e.preventDefault();
-          beginEdit(activeCell, e.key);
+          beginEdit(effectiveCell, e.key);
         }
       }
     },

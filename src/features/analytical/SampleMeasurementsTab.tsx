@@ -1591,7 +1591,7 @@ export function SampleMeasurementsTab({
           onKeyDown={grid.handleGridKeyDown}
           onCopy={grid.handleGridCopy}
           onPaste={grid.handleGridPaste}
-          className="overflow-x-auto max-h-[calc(100vh-225px)] min-h-[380px] overflow-y-auto"
+          className="overflow-x-auto max-h-[calc(100vh-225px)] min-h-[380px] overflow-y-auto scroll-pl-[180px]"
         >
           <table className="w-full text-[12px] border-collapse">
             <thead className="bg-[#F8F9FA] sticky top-0 z-20 border-b border-[#E5E7EB]">
@@ -1607,7 +1607,7 @@ export function SampleMeasurementsTab({
                     onChange={toggleSelectAllPage}
                   />
                 </th>
-                <th scope="col" className="px-2 py-2 sticky left-8 bg-[#F8F9FA] z-30 border-r border-[#E5E7EB] min-w-[140px]">
+                <th scope="col" className="px-2 py-2 sticky left-8 bg-[#F8F9FA] z-30 border-r border-[#E5E7EB] shadow-[2px_0_6px_-3px_rgba(0,0,0,0.08)] min-w-[140px]">
                   <button
                     type="button"
                     onClick={() => toggleSort('sampleId')}
@@ -1790,7 +1790,7 @@ export function SampleMeasurementsTab({
                             isSelected={st.isSelected}
                             isEditing={st.isEditing}
                             mono
-                            stickyLeftClass="sticky left-8 bg-white z-10 border-r border-[#E5E7EB]"
+                            stickyLeftClass="sticky left-8 bg-white z-10 border-r border-[#E5E7EB] shadow-[2px_0_6px_-3px_rgba(0,0,0,0.08)]"
                             editDraft={grid.editDraft}
                             editError={st.isEditing ? grid.editError : null}
                             onEditDraftChange={grid.setEditDraft}
@@ -2039,7 +2039,7 @@ export function SampleMeasurementsTab({
                                     e.target.value
                                   )
                                 }
-                                className="h-7 px-1.5 text-[11.5px] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[4px] w-full min-w-[110px]"
+                                className="h-7 px-1.5 text-[11.5px] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[4px] w-full min-w-[110px] scroll-ml-[160px]"
                               >
                                 {SAMPLE_STAGES.map((stOpt) => (
                                   <option key={stOpt} value={stOpt}>
@@ -2158,7 +2158,7 @@ export function SampleMeasurementsTab({
                                       e.target.value
                                     )
                                   }
-                                  className="h-7 px-1.5 text-[11px] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[4px] w-full"
+                                  className="h-7 px-1.5 text-[11px] bg-[#F3F4F6] border border-[#E5E7EB] rounded-[4px] w-full scroll-ml-[160px]"
                                 >
                                   {(
                                     Object.keys(
