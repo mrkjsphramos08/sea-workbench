@@ -1005,6 +1005,7 @@ export function SEAWorkbenchApp() {
         onImportWorkspace={store.replaceWorkspace}
         storageDiagnostics={store.storageDiagnostics}
         onBackupExported={store.markBackupExported}
+        recoveryJson={store.storageRecoveryJson}
       />
 
       <WorkspaceSearchModal

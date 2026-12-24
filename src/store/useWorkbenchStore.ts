@@ -130,6 +130,8 @@ export interface WorkbenchStore extends WorkspaceStateData {
   saveStatus: SaveStatus;
   storageBytes: number;
   storageError: string | null;
+  storageRecoveryRequired: boolean;
+  storageRecoveryJson: string | null;
   storageDiagnostics: StorageDiagnostics | null;
   navigationContext: NavigationContextState;
   statusBanner: {
@@ -836,9 +838,11 @@ function schedulePersist(
   get: () => WorkbenchStore,
   set: (partial: Partial<WorkbenchStore>) => void
 ) {
+  if (get().storageRecoveryRequired) return;
   set({ saveStatus: 'saving' });
   if (autoSaveTimer) clearTimeout(autoSaveTimer);
   autoSaveTimer = setTimeout(() => {
+    if (get().storageRecoveryRequired) return;
     const data = extractWorkspaceData(get());
     const result = saveWorkspaceToStorage(data);
     const diag = computeStorageDiagnostics(data);
@@ -994,6 +998,8 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
   saveStatus: 'idle',
   storageBytes: 0,
   storageError: null,
+  storageRecoveryRequired: false,
+  storageRecoveryJson: null,
   storageDiagnostics: null,
   navigationContext: {
     overviewTab: 'summary',
@@ -1164,6 +1170,8 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
         lastSavedAt: savedAt,
         storageBytes: byteSize,
         storageError: null,
+        storageRecoveryRequired: false,
+        storageRecoveryJson: null,
         storageDiagnostics: computeStorageDiagnostics(normalizedLoaded),
         statusBanner:
           loaded.warnings.length > 0
@@ -1184,6 +1192,8 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
         saveStatus: 'error',
         storageBytes: loaded.byteSize,
         storageError: loaded.error,
+        storageRecoveryRequired: true,
+        storageRecoveryJson: loaded.recoveryJson ?? null,
         storageDiagnostics: computeStorageDiagnostics(demo),
         statusBanner: {
           type: 'error',
@@ -1211,6 +1221,10 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
     if (autoSaveTimer) {
       clearTimeout(autoSaveTimer);
       autoSaveTimer = null;
+    }
+    if (get().storageRecoveryRequired) {
+      set({ saveStatus: 'error', statusBanner: { type: 'error', message: get().storageError ?? 'Restore a complete backup before saving. Your original saved workspace is preserved.' } });
+      return false;
     }
     const data = extractWorkspaceData(get());
     const result = saveWorkspaceToStorage(data);
@@ -4732,13 +4746,20 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
       ),
       hasInitializedDemo: true,
     };
+    if (autoSaveTimer) {
+      clearTimeout(autoSaveTimer);
+      autoSaveTimer = null;
+    }
     const saved = saveWorkspaceToStorage(normalized);
+    if (!saved.ok) throw new Error(saved.error ?? 'Workspace could not be saved. The existing workspace was preserved.');
     set({
       ...normalized,
       saveStatus: saved.ok ? 'saved' : 'error',
       lastSavedAt: saved.savedAt ?? normalized.lastSavedAt,
       storageBytes: saved.byteSize,
       storageError: saved.error,
+      storageRecoveryRequired: false,
+      storageRecoveryJson: null,
       storageDiagnostics: computeStorageDiagnostics(normalized),
       statusBanner: {
         type: 'success',

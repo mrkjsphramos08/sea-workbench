@@ -41,6 +41,8 @@ export interface LoadWorkspaceResult {
   warnings: string[];
   byteSize: number;
   recoveredFromFallback?: boolean;
+  /** Exact unreadable bytes, retained for a local recovery download. */
+  recoveryJson?: string;
 }
 
 export interface SaveWorkspaceResult {
@@ -207,9 +209,10 @@ export function loadWorkspaceFromStorage(
       status: 'corrupted',
       data: null,
       error:
-        'Stored workspace data is malformed JSON and could not be parsed. A clean fallback workspace has been initialized without overwriting your ability to import a backup.',
+        'Stored workspace data is malformed JSON. Your saved data is preserved; autosave is paused. Export the preserved JSON, then restore a complete backup through Workspace → Backup / Load JSON. The displayed demo records are temporary.',
       warnings: [],
       byteSize,
+      recoveryJson: raw,
     };
   }
 
@@ -218,9 +221,10 @@ export function loadWorkspaceFromStorage(
     return {
       status: 'corrupted',
       data: null,
-      error: `Stored workspace failed schema validation: ${validation.errors.join(' ')}`,
+      error: `Stored workspace could not be loaded (${validation.errors.length} validation issues). Your saved data is preserved; autosave is paused. Export the preserved JSON, then restore a complete backup through Workspace → Backup / Load JSON. The displayed demo records are temporary.`,
       warnings: validation.warnings,
       byteSize,
+      recoveryJson: raw,
     };
   }
 

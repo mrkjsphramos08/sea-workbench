@@ -24,6 +24,7 @@ export function WorkspaceTransferModal({
   onImportWorkspace,
   storageDiagnostics,
   onBackupExported,
+  recoveryJson,
 }: {
   open: boolean;
   onClose: () => void;
@@ -31,6 +32,7 @@ export function WorkspaceTransferModal({
   onImportWorkspace: (workspace: WorkspaceStateData) => void;
   storageDiagnostics?: StorageDiagnostics | null;
   onBackupExported?: () => void;
+  recoveryJson?: string | null;
 }) {
   const [rawText, setRawText] = useState('');
   const [validatedEnvelope, setValidatedEnvelope] =
@@ -53,6 +55,10 @@ export function WorkspaceTransferModal({
   };
 
   const handleExportJson = () => {
+    if (recoveryJson !== null && recoveryJson !== undefined) {
+      triggerFileDownload(recoveryJson, `sea-workbench-preserved-workspace-${new Date().toISOString().slice(0, 10)}.json`, 'application/json;charset=utf-8');
+      return;
+    }
     const workspace = getSerializableWorkspace();
     const json = serializeWorkspaceBackup(workspace);
     const stamp = new Date().toISOString().slice(0, 10);
@@ -102,8 +108,12 @@ export function WorkspaceTransferModal({
 
   const handleCommitImport = () => {
     if (!validatedEnvelope || !confirmOverwrite) return;
-    onImportWorkspace(validatedEnvelope.workspace);
-    handleClose();
+    try {
+      onImportWorkspace(validatedEnvelope.workspace);
+      handleClose();
+    } catch (error) {
+      setValidationErrors([error instanceof Error ? error.message : 'Backup could not be imported. The existing workspace was preserved.']);
+    }
   };
 
   return (
@@ -174,15 +184,17 @@ export function WorkspaceTransferModal({
         <div className="p-4 bg-[#F8F9FA] border border-[#E5E7EB] rounded-[6px] flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-[13px] font-semibold text-[#111827]">
-              Export Full Workspace Backup
+              {recoveryJson != null ? 'Preserved Workspace JSON' : 'Export Full Workspace Backup'}
             </h3>
             <p className="text-[12px] text-[#6B7280] mt-0.5">
-              Includes projects, experiments, material databases, immutable snapshots, measurements, notes, and report settings.
+              {recoveryJson != null
+                ? 'Download the original saved JSON unchanged for recovery. The temporary demo records will not replace it.'
+                : 'Includes projects, experiments, material databases, immutable snapshots, measurements, notes, and report settings.'}
             </p>
           </div>
           <Button variant="primary" onClick={handleExportJson}>
             <Download className="w-3.5 h-3.5" strokeWidth={1.75} />
-            Export JSON
+            {recoveryJson != null ? 'Export Preserved JSON' : 'Export JSON'}
           </Button>
         </div>
 
